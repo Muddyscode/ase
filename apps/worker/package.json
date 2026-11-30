@@ -1,0 +1,19 @@
+{
+  "name": "@ase/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@ase/config": "workspace:*",
+    "@types/node": "^24.0.0"
+  }
+}

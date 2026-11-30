@@ -1,0 +1,10 @@
+{
+  "extends": "@ase/config/tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node", "react", "react-dom"],
+    "jsx": "react-jsx",
+    "allowJs": false
+  },
+  "include": ["app", "next.config.ts"]
+}
