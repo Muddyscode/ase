@@ -8,6 +8,7 @@ import {
   CannotReverseReversalError,
   DuplicateAccountError,
   DuplicateTransactionError,
+  InvalidAccountKindError,
   TransactionTooSmallError,
   UnbalancedTransactionError,
   UnknownAccountError,
@@ -182,6 +183,16 @@ describe("Ledger accounts", () => {
       currency: "NGN",
     };
     expect(() => ledger.openAccount(again)).toThrow(DuplicateAccountError);
+  });
+
+  it("rejects an account kind outside the blueprint's five", () => {
+    const bogus = {
+      id: AccountId("x"),
+      workspaceId: WS,
+      kind: "external",
+      currency: "NGN",
+    } as unknown as Account; // simulates an untyped caller, e.g. a database row
+    expect(() => new Ledger(WS).openAccount(bogus)).toThrow(InvalidAccountKindError);
   });
 
   it("rejects the balance of an unknown account", () => {

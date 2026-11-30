@@ -58,6 +58,14 @@ export class AccountCurrencyMismatchError extends DomainError {
   }
 }
 
+export class InvalidAccountKindError extends DomainError {
+  readonly code = "invalid_account_kind";
+
+  constructor(readonly kind: unknown) {
+    super(`Unknown ledger account kind: ${String(kind)}`);
+  }
+}
+
 export class WorkspaceMismatchError extends DomainError {
   readonly code = "workspace_mismatch";
 

@@ -6,6 +6,7 @@ import {
   CannotReverseReversalError,
   DuplicateAccountError,
   DuplicateTransactionError,
+  InvalidAccountKindError,
   TransactionTooSmallError,
   UnbalancedTransactionError,
   UnknownAccountError,
@@ -18,6 +19,10 @@ import type { AccountId, TransactionId, WorkspaceId } from "./ids";
 /** Blueprint section 5: ledger_accounts.kind. */
 export const ACCOUNT_KINDS = ["wallet", "hold", "issuer_float", "fx_clearing", "fees"] as const;
 export type AccountKind = (typeof ACCOUNT_KINDS)[number];
+
+export function isAccountKind(value: unknown): value is AccountKind {
+  return typeof value === "string" && (ACCOUNT_KINDS as readonly string[]).includes(value);
+}
 
 /** One single-currency bucket of money inside a workspace. */
 export interface Account {
@@ -107,6 +112,10 @@ export class Ledger {
     }
     if (this.#accounts.has(account.id)) {
       throw new DuplicateAccountError(account.id);
+    }
+    if (!isAccountKind(account.kind)) {
+      // Guards untyped callers (later: rows read from the database).
+      throw new InvalidAccountKindError(account.kind);
     }
     assertCurrency(account.currency);
     const frozen: Account = Object.freeze({
