@@ -1,0 +1,20 @@
+{
+  "name": "@ase/application",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ase/domain": "workspace:*"
+  },
+  "devDependencies": {
+    "@ase/config": "workspace:*"
+  }
+}

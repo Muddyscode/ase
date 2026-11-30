@@ -1,0 +1,4 @@
+{
+  "extends": "@ase/config/tsconfig.base.json",
+  "include": ["*.ts"]
+}
