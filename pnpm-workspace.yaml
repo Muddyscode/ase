@@ -1,0 +1,23 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# pnpm blocks dependency install scripts unless they are listed here
+# (strictDepBuilds is on by default). Each entry is a reviewed decision.
+allowBuilds:
+  # Vitest (through Vite) and tsx use esbuild; its script links the native binary.
+  esbuild: true
+
+# Windows Smart App Control on the development laptop blocks unsigned native
+# .node files. It blocked rolldown's (used by Vite 8 / Vitest 5), and rolldown's
+# WebAssembly fallback cannot read Windows paths. So (ADR 0001, revision 4):
+# - Vite stays on 7.x (esbuild + Rollup, no rolldown);
+# - Rollup is swapped for its official pure-WebAssembly build, which does its
+#   file access in JavaScript, so no native Rollup binary is ever loaded.
+# Revisit when rolldown's Windows binaries are signed or Smart App Control allows them.
+#
+# rollup is pinned to a release old enough for pnpm's minimum-release-age
+# supply-chain rule, instead of adding an exception to that rule.
+overrides:
+  vite: ^7.3.8
+  rollup: npm:@rollup/wasm-node@4.68.8
