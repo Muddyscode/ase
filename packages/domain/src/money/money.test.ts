@@ -136,6 +136,14 @@ describe("Money arithmetic", () => {
 });
 
 describe("Money allocation", () => {
+  it("gives the leftover unit to the share that lost most in rounding (ADR 0002, A5)", () => {
+    // 5 split 1:3 is exactly 1.25 and 3.75; the closest whole split is 1 and 4.
+    const parts = Money.of(5n, "NGN")
+      .allocate([1n, 3n])
+      .map((m) => m.minor);
+    expect(parts).toEqual([1n, 4n]);
+  });
+
   it("splits 100 kobo three ways as 34, 33, 33", () => {
     expect(
       naira(100n)
