@@ -118,7 +118,8 @@ shape without parsing messages. Codes in this unit:
 `unsupported_currency`, `invalid_decimal`, `invalid_allocation`,
 `transaction_too_small`, `zero_entry`, `unknown_account`,
 `account_currency_mismatch`, `unbalanced_transaction`,
-`duplicate_transaction`, `duplicate_account`, `workspace_mismatch`,
+`duplicate_transaction`, `duplicate_account`, `invalid_account_kind`,
+`workspace_mismatch`,
 `unknown_transaction`, `already_reversed`, `cannot_reverse_reversal`.
 
 ### 2.4 Tests
@@ -211,3 +212,13 @@ that are not part of any `tsconfig.json`.
   tests, before any database or issuer exists.
 - Every later unit composes these pieces instead of re-deriving money rules.
 - Typed lint makes `lint` slower; the Optimizer measures by how much.
+
+## 6. Revisions from the Reviewer phase
+
+- **`invalid_account_kind`.** `openAccount` rejects a kind outside the
+  blueprint's five at runtime, not only at compile time, because from Unit 4
+  accounts arrive from database rows the compiler never sees.
+- **Decimal input length (A3).** `parseDecimal` refuses input longer than 64
+  characters before parsing. The longest valid amount is 21 characters; a
+  million-digit string used to cost about 260 ms of CPU before it was
+  rejected as out of range.
