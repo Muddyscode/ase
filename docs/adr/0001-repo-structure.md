@@ -1,6 +1,7 @@
 # ADR 0001: Repository structure (Unit 1, repo skeleton)
 
-- Status: Accepted (2026-11-30, revision 3)
+- Status: Accepted (2026-11-30, revision 4: tooling changes found while building,
+  sections 2.3, 2.7 and 3)
 - Date: 2026-11-29, revised 2026-11-30
 - Unit: 1 (repo skeleton)
 - Deciders: Muddyscode (final say), Claude (proposal)
@@ -78,15 +79,15 @@ flowchart LR
 
 Arrows mean "is allowed to import". Anything not drawn is forbidden. In words:
 
-| Package        | May import (internal)                     |
-| -------------- | ----------------------------------------- |
-| `domain`       | nothing                                   |
-| `application`  | `domain`                                  |
-| `adapters`     | `application`, `domain`                   |
-| `contracts`    | nothing (assumption A12)                  |
-| `ui`           | nothing                                   |
-| `config`       | nothing (tooling only)                    |
-| `apps/*`       | anything above                            |
+| Package       | May import (internal)    |
+| ------------- | ------------------------ |
+| `domain`      | nothing                  |
+| `application` | `domain`                 |
+| `adapters`    | `application`, `domain`  |
+| `contracts`   | nothing (assumption A12) |
+| `ui`          | nothing                  |
+| `config`      | nothing (tooling only)   |
+| `apps/*`      | anything above           |
 
 ### 2.3 How the rule is enforced (two locks, not one)
 
@@ -106,6 +107,15 @@ through its Node API on small fixture files that break the rule (for example
 also lints one legal fixture and asserts zero errors, so the rule is not just
 "block everything". This runs in CI on every push, so if someone weakens the
 rule, CI goes red.
+
+Revision 4: the first lint run showed the rule also blocked each package's own
+`eslint.config.js` and `vitest.config.js` from importing the shared presets
+in `@ase/config`. Tool config files (`*.config.js`, `*.config.mjs`,
+`*.config.ts`) may now import `@ase/config`; source files still may not. Both
+sides of that exception are in the fixture test.
+
+Known gap: `no-restricted-imports` does not see dynamic `import("...")`. Lock 1
+(pnpm resolution) still blocks an undeclared `@ase/*` package there.
 
 Why not `eslint-plugin-boundaries`: it is more expressive (it understands
 element types and can draw the rule as a matrix), but it needs an import
@@ -170,6 +180,14 @@ parallel across packages and are cached locally in `.turbo/`. A second run with
 no changes should be close to instant. Concurrency is capped (A15) so 4 GB of
 RAM is not flooded by ten Node processes at once.
 
+Revision 4: each task depends on a `transit` task that itself depends on
+`^transit` (Turborepo's documented "transit node" pattern). Measured: with no
+`dependsOn` at all, changing a file in `domain` left `application#test` with
+the same cache hash, so Turborepo would have replayed a stale pass. With
+`^test`-style chaining the hash is right but each package waits for its
+dependencies' tests to finish first. The transit node gives the correct hash
+(verified: the hash changed when `domain` changed) without that waiting.
+
 Root scripts: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm check` (all
 three), `pnpm format`, `pnpm format:check`, `pnpm dev:api`, `pnpm dev:web`.
 There is deliberately no "run every dev server" script (one dev server at a
@@ -214,23 +232,25 @@ Versions are the current stable releases checked with `npm view` on
 2026-11-29. Exact versions are pinned in the lockfile; `package.json` uses
 caret ranges.
 
-| Tool                     | Version I will use | Why this one                                      |
-| ------------------------ | ------------------ | ------------------------------------------------- |
-| Node                     | 24 LTS (24.20.0)   | Active LTS; Node 20 is end of life (A1)           |
-| pnpm                     | 12.14.0            | The version already on your machine (A2)          |
-| Turborepo (`turbo`)      | 2.11.x             | Latest stable                                     |
-| TypeScript               | 6.0.3              | What typescript-eslint and Next.js can use        |
-| ESLint                   | 10.x               | Latest; flat config is the only format            |
-| typescript-eslint        | 8.74.x             | Latest; supports ESLint 10                        |
-| Prettier                 | 3.10.x             | Latest stable                                     |
-| Vitest                   | 5.1.x              | Latest; needs Node 22.12+ or 24, which we have    |
-| Hono                     | 4.13.x             | Latest stable                                     |
-| `@hono/node-server`      | 2.1.x              | Runs Hono on Node                                 |
-| `tsx`                    | 4.23.x             | Runs TypeScript directly for `api` dev            |
-| Next.js                  | 16.4.x             | Latest stable; App Router                         |
-| React / React DOM        | 19.3.x             | What Next 16 expects                              |
-| Zod                      | 4.6.x              | Latest stable                                     |
-| `@types/node`            | matched to Node 24 | Types should describe the runtime we actually use |
+| Tool                | Version I will use         | Why this one                                      |
+| ------------------- | -------------------------- | ------------------------------------------------- |
+| Node                | 24 LTS (24.20.0)           | Active LTS; Node 20 is end of life (A1)           |
+| pnpm                | 12.14.0                    | The version already on your machine (A2)          |
+| Turborepo (`turbo`) | 2.11.x                     | Latest stable                                     |
+| TypeScript          | 6.0.3                      | What typescript-eslint and Next.js can use        |
+| ESLint              | 10.x                       | Latest; flat config is the only format            |
+| typescript-eslint   | 8.74.x                     | Latest; supports ESLint 10                        |
+| Prettier            | 3.10.x                     | Latest stable                                     |
+| Vitest              | 4.1.x (not 5)              | Revision 4: see "Smart App Control" below         |
+| Vite (via Vitest)   | 7.3.x, pinned              | esbuild + Rollup; avoids rolldown                 |
+| Rollup (via Vite)   | `@rollup/wasm-node` 4.68.8 | Pure WebAssembly; no native binary                |
+| Hono                | 4.13.x                     | Latest stable                                     |
+| `@hono/node-server` | 2.1.x                      | Runs Hono on Node                                 |
+| `tsx`               | 4.23.x                     | Runs TypeScript directly for `api` dev            |
+| Next.js             | 16.4.x                     | Latest stable; App Router                         |
+| React / React DOM   | 19.3.x                     | What Next 16 expects                              |
+| Zod                 | 4.6.x                      | Latest stable                                     |
+| `@types/node`       | matched to Node 24         | Types should describe the runtime we actually use |
 
 **What it takes to run TypeScript 7 (investigated 2026-11-30).**
 
@@ -258,6 +278,34 @@ needs, and simplicity wins.
 typescript-eslint and Next.js support it.** To keep that move cheap, the
 shared tsconfig uses no option that TypeScript 6.0 deprecates (6.0 was the
 bridge release; what it warns about, 7 removes).
+
+**Smart App Control (revision 4, found while building).** Windows Smart App
+Control is on and enforcing on the development laptop (registry
+`VerifiedAndReputablePolicyState = 1`). It blocked rolldown's unsigned native
+binary with "An Application Control policy has blocked this file", sometimes
+and not other times, which first looked like an environment problem. Vitest 5
+runs on Vite 8, which is built on rolldown. rolldown's WebAssembly fallback
+loads, but cannot read Windows paths, so it cannot resolve the files it must
+test. Turning Smart App Control off is not an option I take: it is a security
+protection, and Windows cannot turn it back on without a reinstall. Instead:
+
+- Vitest 4.1 (still maintained) with Vite pinned to 7.x, which transforms with
+  esbuild (its executable has loaded every time so far);
+- Rollup swapped for `@rollup/wasm-node`, its official pure-WebAssembly build,
+  through a pnpm override, so no native Rollup binary is loaded locally or in
+  CI;
+- pinned to a version old enough for pnpm 12's minimum-release-age
+  supply-chain rule, rather than adding an exception to that rule (pnpm added
+  one automatically when 4.69.1, published the same day, was first chosen).
+
+Revisit when rolldown's Windows binaries are signed or reputable. Risk to
+watch: esbuild and Next's SWC compiler are also native binaries; if Smart App
+Control ever blocks them, `esbuild-wasm` and Next's WebAssembly SWC are the
+equivalent escape hatches.
+
+**Build scripts.** pnpm 12 refuses to run dependencies' install scripts unless
+they are approved in `pnpm-workspace.yaml` under `allowBuilds`. Only `esbuild`
+is approved.
 
 **How sure I am.** ESLint 10, Vitest 5, Next 16.4, TypeScript 7 and pnpm 12
 are newer than most of what I learned from. I checked versions, peer
@@ -371,14 +419,14 @@ Costs and risks
 
 All closed on 2026-11-30:
 
-| Question             | Decision                                                    |
-| -------------------- | ----------------------------------------------------------- |
-| Q1 Blueprint         | Real blueprint now in `docs/blueprint.md`                   |
-| Q2 Boundary tool     | Built-in `no-restricted-imports`                            |
-| Q3 Commit email      | GitHub noreply address, local config only (A4)              |
-| Q4 Node / pnpm       | Node 24, pnpm 12.14.0, no `corepack enable` (A2)            |
-| Q5 TypeScript        | 6.0.3 only; move to 7 when typescript-eslint and Next do    |
-| Pushing              | Straight to `main` (A6), gh on Muddyscode only for the push |
+| Question         | Decision                                                    |
+| ---------------- | ----------------------------------------------------------- |
+| Q1 Blueprint     | Real blueprint now in `docs/blueprint.md`                   |
+| Q2 Boundary tool | Built-in `no-restricted-imports`                            |
+| Q3 Commit email  | GitHub noreply address, local config only (A4)              |
+| Q4 Node / pnpm   | Node 24, pnpm 12.14.0, no `corepack enable` (A2)            |
+| Q5 TypeScript    | 6.0.3 only; move to 7 when typescript-eslint and Next do    |
+| Pushing          | Straight to `main` (A6), gh on Muddyscode only for the push |
 
 ## 7. What I will not do in Unit 1
 
