@@ -50,11 +50,12 @@ class Money {
   throws `CurrencyMismatchError`. There is no division; splitting is done by
   allocation.
 - **Allocation:** `allocate(ratios: bigint[])` and `split(parts: number)`.
-  Each share is rounded down, then the leftover minor units are handed out
-  one at a time to the shares from first to last. The parts always add up
-  exactly to the original. Same input, same output, every time. Negative
-  amounts allocate their absolute value and negate the parts, so the
-  remainder rule is symmetric.
+  Largest-remainder method: each share is rounded down, then the leftover
+  minor units go one each to the shares that lost the most in rounding
+  (ties to the earliest). Every part is its exact share rounded down or up,
+  never further. The parts always add up exactly to the original. Same
+  input, same output, every time. Negative amounts allocate their absolute
+  value and negate the parts, so the rule is symmetric.
 - **Edges only:** `parseDecimal("1500.50", "NGN")` gives `150050n` kobo, and
   `toDecimalString(money)` gives `"1500.50"`. Both are plain-string
   conversions for the API boundary, done with string and bigint operations
@@ -163,9 +164,12 @@ that are not part of any `tsconfig.json`.
   exponents and an empty string.
 - **A4.** `Money` allows negative amounts. Ledger entries are signed, and a
   refund or reversal is a negative movement.
-- **A5.** Allocation hands leftover units to the earliest shares
-  (Fowler's allocation). Callers choose the order of ratios, so they control
-  who gets the extra kobo. Ratios must be non-negative bigints with a
+- **A5.** Allocation uses the largest-remainder method, ties to the
+  earliest share. (First draft handed leftovers to the earliest shares,
+  Fowler-style; a fast-check property found that this can give an extra kobo
+  to a share that was already exact, leaving it a full unit above its fair
+  share. No money was lost, but it was unfair, so the rule changed.) Ratios
+  must be non-negative bigints with a
   positive total; zero ratios are allowed and get nothing (unless all other
   shares are zero, which the positive-total rule forbids).
 - **A6.** The ledger enforces balance (sum to zero per currency), not
