@@ -1,3 +1,48 @@
 // Pure domain: entities, value objects and invariants. No I/O, no internal imports.
-// Money and the ledger arrive in Unit 2.
 export { assertNever } from "./assert-never";
+export { DomainError } from "./errors";
+
+export {
+  SUPPORTED_CURRENCIES,
+  UnsupportedCurrencyError,
+  assertCurrency,
+  isCurrency,
+  minorUnitExponent,
+  type Currency,
+} from "./money/currency";
+export {
+  AmountOutOfRangeError,
+  CurrencyMismatchError,
+  InvalidAllocationError,
+  InvalidAmountError,
+  MAX_MINOR,
+  MIN_MINOR,
+  Money,
+} from "./money/money";
+export { InvalidDecimalError, parseDecimal, toDecimalString } from "./money/decimal";
+
+export { AccountId, TransactionId, WorkspaceId } from "./ledger/ids";
+export {
+  AccountCurrencyMismatchError,
+  AlreadyReversedError,
+  CannotReverseReversalError,
+  DuplicateAccountError,
+  DuplicateTransactionError,
+  TransactionTooSmallError,
+  UnbalancedTransactionError,
+  UnknownAccountError,
+  UnknownTransactionError,
+  WorkspaceMismatchError,
+  ZeroEntryError,
+} from "./ledger/errors";
+export {
+  ACCOUNT_KINDS,
+  Ledger,
+  assertBalanced,
+  sumByCurrency,
+  type Account,
+  type AccountKind,
+  type Entry,
+  type NewTransaction,
+  type Transaction,
+} from "./ledger/ledger";
