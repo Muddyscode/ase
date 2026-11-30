@@ -1,123 +1,445 @@
-# Àṣẹ — Claude Code brief (Unit 1: repo skeleton)
+# Àṣẹ — Product & Technical Blueprint
 
-You are working on **Àṣẹ** (written `ase` in code), an agent spend layer: businesses give AI agents authority to spend (a mandate). Àṣẹ checks each purchase's intent, converts naira to dollars, issues a single-use card on the healthiest issuer, and seals an auditable receipt. Nigerian startups and agencies are the first users.
+Source of truth for building Àṣẹ (`ase` in code). If code, an ADR or a brief disagrees with this file, stop and ask.
 
-The full blueprint is in `docs/blueprint.md` (PRD, domain model, architecture, schema, API, design language, plan). Read it fully before doing anything. It is the source of truth; if this brief and the blueprint disagree, stop and ask me.
+## 1. Story and positioning
 
----
+**Àṣẹ lets a business hand spending to its AI agents, the last kind of work nobody could safely delegate.**
 
-## 0. GitHub account switching (mandatory, do not skip)
+Agents can already research, write, code and book. They stop at the checkout, because handing over the company card means handing over everything.
 
-This repo belongs to my **Muddyscode** GitHub account. My default `gh` account is **usesoulstay**, which must never be used for this repo.
+Àṣẹ is the Yoruba word for authority: the power to make things happen, and "so be it." You grant an agent àṣẹ to spend, for a purpose, within limits. Àṣẹ then:
 
-**At the very start of the session, before any git or gh command:**
+- checks every purchase against that purpose;
+- pays through whichever rail is working today;
+- seals a receipt an auditor can follow.
 
-```cmd
-gh auth status
-gh auth switch --user Muddyscode
-gh auth status
+**Positioning line:** Give your agents the authority to spend. Keep the authority to say why.
+
+### The launch story
+
+1. **Before: the founder is the bottleneck.**
+   - It's 1:40am. Six agents finished their work hours ago, and all of them are waiting on one person.
+   - They need the OpenAI key renewed, Vercel topped up, a dataset paid for.
+   - The founder tries one card, then another. Declined. One issuer shut down last month without warning.
+   - Every dollar bill in the company waits for one human with one card.
+2. **The shift: authority, granted once.**
+   - The founder writes one mandate: "Keep our infrastructure paid. Up to $400 a month. Ask me above $100."
+   - A seal closes. Àṣẹ granted.
+3. **After: the agents pay, and every payment explains itself.**
+   - At 3am an agent asks to pay Vercel $20 "to keep the production deploy running."
+   - Àṣẹ checks the reason against the mandate, converts naira to dollars, issues a single-use card, and seals the receipt.
+   - When a card issuer goes down mid-payment, Àṣẹ routes to another, and the agent never notices.
+   - In the morning the founder reads a calm trail of sealed receipts: what, why, who allowed it, at what rate.
+
+The transformation is the hero: from "I am the only one who can pay" to "I set the rules once, and the work keeps moving."
+
+### Why now, and why here
+
+- Agents are crossing from advising to acting, and paying is the next step. The global players (Ramp, Mercury, Visa, Mastercard) are building for US companies first.
+- Nigerian businesses face a harder version of the problem. Dollar spending rails have changed repeatedly since 2022, and card issuers have shut down without warning. A single rail is a single point of failure.
+- Àṣẹ treats the rails as replaceable and the authority as permanent. The mandate, the reasons and the receipts stay the same, whichever issuer moves the money.
+
+## 2. PRD
+
+**The MVP ships one complete loop:** a mandate, an agent asking to spend, an intent decision, a naira-to-dollar card on the healthiest issuer, and a sealed receipt. Everything else waits.
+
+### Problem
+
+- Agents can't pay without being handed the company card, and a card has no idea why it's being used.
+- Nigerian businesses depend on dollar rails that change or vanish without notice.
+- When money does move, nobody can later reconstruct why. The reason lives in a chat log, the rate on a bank statement, the invoice in an inbox.
+
+### First users
+
+| Who | What they need |
+| --- | --- |
+| Founder or finance lead at a Nigerian startup or agency | Set rules once, approve only the exceptions, close the books without chasing anyone |
+| Developer wiring up agents | One MCP server or REST call so any agent can request spend in minutes |
+| The agent itself | A clear yes, no or wait, with the reason, fast enough to finish its task |
+
+### Goals for the MVP
+
+1. An agent connected over MCP or REST can request, receive and use a single-use card in under 3 seconds when the request is auto-approved (mock issuer).
+2. Every request ends in exactly one sealed receipt, including blocked ones.
+3. If the chosen issuer fails, the payment completes on another issuer with no duplicate card or double charge.
+4. A human sees and resolves an approval from the dashboard in two taps.
+
+### Non-goals for the MVP
+
+- Holding real customer money or moving real funds. Mock and sandbox rails only.
+- Our own card issuing, BIN sponsorship or a licence.
+- Multi-currency beyond NGN and USD.
+- Mobile apps. The dashboard is responsive web.
+
+### MVP scope
+
+- **Workspace and members:** owner and approver roles.
+- **Wallet:** naira balance, funded by a mock Paystack or Monnify top-up, recorded in a double-entry ledger.
+- **Agents and mandates:** purpose, budgets, merchant rules, approval threshold.
+- **Spend intents and the intent engine:**
+  - hard rules;
+  - intent match (LLM, can only make a decision stricter);
+  - anomaly checks;
+  - FX checks.
+- **FX:** quote with expiry, locked on approval.
+- **Issuer layer:**
+  - `IssuerAdapter`;
+  - a mock issuer with controllable failures;
+  - a router with health scores, failover and a circuit breaker;
+  - a real sandbox issuer later (planned at Unit 6, built at Unit 8).
+- **Receipts:** sealed, hash-chained, exportable as PDF and CSV.
+- **Interfaces:** REST API, MCP server, dashboard.
+
+### Success metrics
+
+- p95 decision time:
+  - under 800 ms for decisions made on hard rules only;
+  - under 2.5 s when the intent check runs.
+- 0 duplicate cards across 1,000 simulated failover runs.
+- 100% of receipts verify against the hash chain.
+- Five founders or finance leads see the demo and describe it back in their own words.
+
+## 3. Domain model
+
+**Eleven entities, one central rule:** money only moves after a Spend Intent is approved, and every Spend Intent ends in exactly one Receipt.
+
+### Entities
+
+| Entity | What it is | Key rules |
+| --- | --- | --- |
+| Workspace | One business using Àṣẹ | Owns everything below. Data never crosses workspaces |
+| Member | A human in the workspace | Role is owner or approver. Only owners change mandates |
+| Wallet | The workspace's naira balance | The balance is never stored. It's derived from ledger entries |
+| Ledger entry | One line of money moving | Every movement is lines that sum to zero per currency (double entry) |
+| Agent | Software allowed to ask for money | Has its own API key. Can be paused instantly |
+| Mandate | The authority given to an agent | Holds a purpose in words, a budget per period, merchant rules and an approval threshold. Edits create a new version, never an overwrite |
+| Spend Intent | One request from an agent to pay | Carries amount, merchant, task and reason. Immutable once submitted |
+| Decision | The engine's verdict on an intent | approve, review or block, with every rule that fired and why |
+| FX quote | A naira-to-dollar price with an expiry | Locked on approval. Expires after 60 s if unused |
+| Card | A single-use virtual card from an issuer | Locked to one merchant and amount. Closed after one charge or 30 min |
+| Receipt | The sealed record of what happened | Links intent, decision, approver, FX, card, charge and invoice. Hashed and chained to the previous receipt |
+
+### Vocabulary
+
+- **Entity:** has an identity that persists over time.
+- **Value object:** defined only by its values, like `Money(2000n, "USD")`.
+- **Aggregate:** a cluster that changes as one unit, through one entry point.
+  - Spend Intent is an aggregate root: its Decision, FX lock and Card change only through it.
+- **Invariant:** a rule that must always hold.
+- **Minor units:** money stored as whole numbers of kobo and cents. ₦1,500.50 is stored as `150050n`.
+
+### Spend Intent lifecycle
+
+- `submitted` → `evaluating` → one of:
+  - `blocked` (final);
+  - `awaiting_approval`;
+  - `approved`.
+- `awaiting_approval` → one of:
+  - `approved`;
+  - `rejected` (final);
+  - `expired` after 24 h (final).
+- `approved` → `funding` (FX locked, wallet debited into a hold) → `card_issued` → one of:
+  - `settled`: the merchant was charged within the locked amount;
+  - `voided`: the card was unused or expired, and the hold is released.
+
+Every final state writes the Receipt. A refund later creates new ledger entries linked to the same Receipt. It never edits old ones.
+
+### Business rules the engine enforces
+
+1. **Hard rules**, run in this order (cheapest first):
+   1. agent active;
+   2. mandate active;
+   3. amount within the single-payment cap;
+   4. period budget not exceeded;
+   5. merchant allowed;
+   6. velocity (maximum requests per hour);
+   7. time window.
+2. **Intent match:** does the stated task and reason serve the mandate's purpose?
+   - The LLM (Claude) returns `consistent`, `unclear` or `inconsistent`, with a short reason.
+   - `unclear` turns approve into review.
+   - `inconsistent` turns approve into block.
+   - It can never turn a block into an approval.
+   - A timeout means review.
+3. **Anomaly** → review if any of these hold:
+   - the amount is more than 2× this merchant's median for this agent;
+   - it's a duplicate (same merchant and amount within 10 min);
+   - it's a first-time merchant.
+4. **FX guard:** if the rate moves more than the workspace's tolerance (default 2%) between quote and charge → review.
+5. **Threshold:** anything above the mandate's approval threshold → review.
+
+**The outcome is the strictest result of all checks:** block beats review, and review beats approve.
+
+### Edge cases
+
+- **Issuer fails during card creation:**
+  - Retry on the next healthy issuer.
+  - The failed attempt can never produce a live card.
+- **Merchant charges more than the card:**
+  - The issuer declines it.
+  - We log a receipt event and notify the agent.
+- **Merchant charges less:** settle at the actual amount and release the rest of the hold.
+- **Wallet too low:**
+  - Block with `insufficient_funds`.
+  - Suggest a top-up.
+- **Approver absent:** the intent expires after 24 h, and no money moves.
+
+## 4. Architecture
+
+**One API, one core, replaceable rails.** The core never knows which issuer, FX source or funding rail is in use.
+
+### Layers, top to bottom
+
+- **Entry points:**
+  - AI agents, through the MCP server;
+  - developers, through the REST API;
+  - humans, through the dashboard (Next.js).
+- **Àṣẹ API:** handles auth, rate limits, idempotency keys and validation.
+- **Core (domain and use cases):**
+  - the intent engine;
+  - the ledger;
+  - the receipt sealer.
+- **Adapters:**
+  - issuer router;
+  - FX provider;
+  - funding rails (Paystack, Monnify);
+  - LLM checker (Claude).
+- **Rails and storage:**
+  - card issuers: the mock first, a real sandbox at Unit 8;
+  - Supabase Postgres, which also holds the outbox and the job queue.
+
+### Stack (approved)
+
+- **Monorepo:** pnpm workspaces and Turborepo, TypeScript strict.
+- **API:** Hono on Node, on Vercel.
+- **Dashboard:** Next.js App Router, on Vercel.
+- **MCP server:** a thin package exposing `request_spend`, `check_budget`, `get_intent_status` and `get_receipt`. It calls the REST API underneath.
+- **Database:** Supabase Postgres, using the hosted dev project (no Docker), with SQL migrations in the repo.
+- **Jobs:** a Postgres-backed queue, plus a transactional outbox for issuer calls and webhooks.
+- **Validation:** Zod schemas in `contracts`.
+- **LLM:** Claude, behind the `IntentChecker` port.
+
+### Clean architecture layers
+
+| Layer | Holds | May import |
+| --- | --- | --- |
+| `domain` | Entities, value objects (`Money`, `Mandate`), invariants, decision policy | Nothing internal. Pure TS, no I/O |
+| `application` | Use cases (`SubmitSpendIntent`, `ApproveIntent`, `IssueCard`) and ports (`IssuerAdapter`, `FxProvider`, `IntentChecker`, `Clock`) | `domain` |
+| `adapters` | Mock issuer, real issuers, FX, Claude checker, Postgres repositories | `application`, `domain` |
+| `contracts` | Zod wire schemas | Nothing internal |
+| `apps/*` | API, MCP, dashboard and worker. Wires adapters into use cases | Everything |
+
+### IssuerAdapter port
+
+```ts
+interface IssuerAdapter {
+  readonly id: IssuerId;
+  createCard(req: CreateCardRequest, idempotencyKey: string): Promise<IssuedCard>;
+  freezeCard(cardRef: string): Promise<void>;
+  closeCard(cardRef: string): Promise<void>;
+  getHealth(): Promise<IssuerHealth>;
+  parseWebhook(raw: RawWebhook): IssuerEvent;
+}
 ```
 
-- Confirm `Muddyscode` is the active account. If it isn't logged in at all, stop and tell me to run `gh auth login`. Don't try to log in for me.
-- Run `gh auth setup-git` so git uses the active gh account for pushes.
-- In this repo only, set the commit identity (local config, never `--global`). Ask me which email to use for Muddyscode commits if you don't know it:
+### Routing and failover
 
-```cmd
-git config user.name "Muddyscode"
-git config user.email "<Muddyscode email I give you>"
-```
+1. **Ranking:** the router ranks healthy issuers by a weighted score.
 
-**At the very end of the session (including when you stop early, hit an error, or I end the session):**
+   | Signal | Weight |
+   | --- | --- |
+   | Success rate over the last 50 calls | 0.5 |
+   | p95 latency | 0.2 |
+   | Funded balance headroom | 0.2 |
+   | Workspace preference | 0.1 |
 
-```cmd
-gh auth switch --user usesoulstay
-gh auth status
-```
+2. **Calling:** it calls the top issuer with an idempotency key built from the intent id and the attempt number.
+3. **Failing over:**
+   - A timeout (4 s) or a retryable error fails that attempt, and the router moves to the next issuer.
+   - If the failed attempt later succeeds anyway, that card is closed immediately.
+4. **Circuit breaker:**
+   - 5 failures in 60 s opens the breaker for 30 s.
+   - Then one trial call decides whether it closes.
 
-Confirm `usesoulstay` is active again, and say so in your final message. Never push anything from this repo while `usesoulstay` is active.
+### Data flow for one payment
 
----
+1. The agent calls `request_spend` (MCP) or `POST /v1/intents` (REST), with an `Idempotency-Key`.
+2. The API authenticates the agent, validates the request, and runs `SubmitSpendIntent` in one transaction: it saves the intent and evaluates the hard rules.
+3. The intent check (Claude), anomaly checks and FX checks run. The strictest result is saved as the Decision.
+4. If approved, one transaction:
+   - locks the FX quote;
+   - writes the ledger hold;
+   - enqueues `issue_card` in the outbox.
+5. The worker issues the card through the router. The agent receives it or polls for it.
+6. Issuer webhooks are verified, normalised by their adapter, matched to the intent, and then settle or void the hold.
+7. The final state triggers the receipt sealer: canonical JSON, then SHA-256, chained to the previous receipt hash.
 
-## 1. My environment (respect it)
+## 5. Database, API and performance
 
-- Windows 11, **cmd** (not PowerShell, not bash). Give every command in cmd syntax.
-- **4 GB RAM, slow Celeron CPU, 128 GB SSD.** No Docker. Never run more than one dev server at a time. Prefer light tools.
-- VS Code + Claude Code.
-- Node 20 LTS or newer, pnpm via `corepack enable`. Check versions first and tell me if anything is missing; don't install global tools without asking.
-- Repo: `https://github.com/Muddyscode/ase.git` (empty, public).
-- Supabase dev project URL: `https://idekuqyudgoszffuytyt.supabase.co`. Put it only in `.env.example` as a placeholder value. Keys never go in the repo.
+**Thirteen tables:**
 
----
+- all scoped by `workspace_id`, with row-level security;
+- money stored as `bigint` minor units;
+- financial rows append-only.
 
-## 2. How we work (four roles, every unit)
+### Tables
 
-Work through these roles in order, and label each section of your output with the role name.
+| Table | Key columns | Constraints and indexes |
+| --- | --- | --- |
+| `workspaces` | id, name, fx_tolerance_bps, created_at | |
+| `members` | id, workspace_id, user_id, role | unique (workspace_id, user_id); role in (owner, approver) |
+| `ledger_accounts` | id, workspace_id, kind, currency | kind in (wallet, hold, issuer_float, fx_clearing, fees) |
+| `ledger_entries` | id, workspace_id, txn_id, account_id, amount_minor, currency, created_at | each txn_id sums to 0 per currency (deferred trigger); index (account_id, created_at) |
+| `agents` | id, workspace_id, name, status, api_key_hash, key_prefix | unique key_prefix; status in (active, paused) |
+| `mandates` | id, agent_id, version, purpose, period, budget_minor, single_cap_minor, approval_threshold_minor, merchant_rules jsonb, active_from | unique (agent_id, version); one active per agent |
+| `spend_intents` | id, workspace_id, agent_id, mandate_id, idempotency_key, amount_minor, currency, merchant, task, reason, status, created_at | unique (agent_id, idempotency_key); index (workspace_id, status, created_at desc) |
+| `decisions` | id, intent_id, outcome, checks jsonb, decided_by, decided_at | human overrides added as new rows |
+| `fx_quotes` | id, intent_id, rate_micro, sell_minor, buy_minor, expires_at, locked_at | |
+| `issuer_attempts` | id, intent_id, issuer_id, attempt_no, idempotency_key, status, error, latency_ms | unique (intent_id, attempt_no) |
+| `cards` | id, intent_id, issuer_id, issuer_card_ref, last4, limit_minor, status, expires_at | partial unique (intent_id) where status = 'active' |
+| `receipts` | id, workspace_id, intent_id, seq, body jsonb, hash, prev_hash | unique (workspace_id, seq); append-only |
+| `outbox` | id, kind, payload jsonb, status, run_after, attempts | index (status, run_after) |
 
-1. **Architect.** Before writing code, write `docs/adr/0001-repo-structure.md`: what you'll build, why, the tools and versions, and **every assumption you are making, listed explicitly**. Then **stop and wait for my approval.** I make the final architectural decisions.
-2. **Engineer.** Build only Unit 1. Small, readable commits with clear messages.
-3. **Reviewer.** Review your own work as a strict senior engineer: correctness, security (secrets, `.gitignore`), architectural smells, anything that will hurt later. List findings by severity and fix the real ones.
-4. **Optimizer.** Check install size, task speed and caching on my weak laptop. Report what you measured and change only what the numbers justify.
+**Card numbers:** full card numbers are never stored. We keep the issuer's reference and the last 4 digits only.
 
-Rules throughout:
-- **Don't guess.** If you aren't sure how a tool behaves, check its docs or say how sure you are.
-- No emojis anywhere: code, comments, commits or docs.
-- Don't build anything beyond Unit 1.
+### REST API (v1)
 
----
+| Method and path | Who | Does |
+| --- | --- | --- |
+| `POST /v1/intents` | agent | Submit a spend intent (requires `Idempotency-Key`) |
+| `GET /v1/intents/:id` | agent, member | Status, decision reasons, card when issued |
+| `GET /v1/budget` | agent | Remaining budget for its mandate period |
+| `POST /v1/intents/:id/approve` | approver | Approve a held intent |
+| `POST /v1/intents/:id/reject` | approver | Reject with a reason |
+| `GET /v1/receipts/:id` | member | Sealed receipt with verification hash |
+| `GET /v1/receipts/verify` | member | Re-check the whole hash chain |
+| `POST /v1/agents`, `PATCH /v1/agents/:id` | owner | Create, pause, rotate key |
+| `POST /v1/agents/:id/mandates` | owner | New mandate version |
+| `POST /v1/wallet/topups` | owner | Start a top-up on a funding rail |
+| `POST /v1/webhooks/:rail/:provider` | rails | Verified issuer and funding webhooks |
 
-## 3. Unit 1 scope: the repo skeleton
+- **Errors** always have the shape `{ error: { code, message, details } }`.
+- **Lists** use cursor pagination.
 
-**Done when** `pnpm install`, `pnpm turbo run typecheck lint test` pass locally and on GitHub Actions, and the structure below exists.
+### MCP tools
 
-### Structure
+`request_spend`, `check_budget`, `get_intent_status`, `get_receipt`. Each tool's description tells the agent to state its task and reason honestly, because the reason is checked.
 
-```text
-ase/
-  apps/
-    api/          Hono REST API (placeholder: GET /health returns { ok: true })
-    worker/       placeholder entry
-    mcp/          placeholder entry
-    web/          Next.js App Router placeholder (one page that renders "àṣẹ")
-  packages/
-    domain/       pure TypeScript, no I/O, no dependencies on other packages
-    application/  depends on domain only
-    adapters/     depends on application (and domain types)
-    contracts/    Zod schemas
-    ui/           design tokens only for now
-    config/       shared tsconfig, eslint, vitest presets
-  db/migrations/  empty, with a README
-  docs/
-    blueprint.md  (I'll add this)
-    adr/
-    build-log/
-```
+### Caching
 
-### Requirements
+Balances and budgets are never cached. They are read with a row lock inside the transaction.
 
-- pnpm workspaces + Turborepo; package names scoped `@ase/*`.
-- TypeScript `strict: true` plus `noUncheckedIndexedAccess` in a shared base tsconfig.
-- ESLint (flat config) + Prettier.
-- **Enforced dependency direction.** Use a lint rule (e.g. `eslint-plugin-boundaries` or `no-restricted-imports`) so that:
-  - `domain` imports nothing internal;
-  - `application` imports only `domain`;
-  - `adapters` imports only `application` and `domain`;
-  - only `apps/*` may import adapters.
+| What | Where | TTL | Why safe |
+| --- | --- | --- | --- |
+| Active mandate per agent | In-process LRU, keyed by agent + version | 60 s, busted on new version | Versioned |
+| Agent key lookup | In-process LRU by key prefix | 5 min, busted on pause or rotate | Pause is also checked in the transaction |
+| FX quote | Database row | 60 s expiry | The lock is the source of truth |
+| Issuer health | In-process, from `issuer_attempts` | 10 s | Affects routing order only |
+| Intent-check result | Database, keyed by hash of (mandate version, merchant, normalised reason) | 24 h | Same question, same answer |
 
-  Add one deliberately failing fixture test, or a documented manual check, proving the rule catches a violation.
-- Vitest in every package, with one real test in `domain`: a tiny `assertNever` or `Money` placeholder test. Don't build the Money logic yet; that's Unit 2.
-- `packages/ui/tokens.ts` with the blueprint's colour tokens: Adire indigo `#0D1230`, Night indigo `#161D45`, Bone `#EEE7D8`, Ash `#8B91AB`, Seal vermilion `#D7391F`, Brass `#B98A3E`, Settled green `#5E9C76`. Add the font names: Instrument Serif, Geist Sans, Geist Mono.
-- `.env.example` (no secrets), a thorough `.gitignore`, `.nvmrc` or an `engines` field.
-- GitHub Actions workflow: install (with pnpm cache) → typecheck → lint → test, on push and PR.
-- `README.md`: one-paragraph pitch, the stack, how to run it on Windows cmd, and the folder map.
-- `docs/build-log/unit-01.md`: what was built, what I should learn from it (plain English, short), and one sentence I could post publicly about this milestone.
+### Performance plan
 
-### Finish
+- **Hard rules** run on one row-locked read, with a target under 50 ms before the LLM.
+- **Period spend:** a running total per agent and period, updated in the same transaction as the ledger holds.
+- **LLM:**
+  - skipped when the hard rules already block;
+  - cached;
+  - given a 1.5 s timeout, and a timeout means review.
+- **Database connections:** the Supabase pooler, in transaction mode.
+- **Dashboard:**
+  - server components;
+  - Realtime for the approval inbox only.
 
-1. Push to `main` on `Muddyscode/ase` and confirm CI is green (`gh run list` / `gh run watch`).
-2. Give me a short **report**:
-   - what was built;
-   - every assumption you made;
-   - Reviewer findings and what you fixed;
-   - Optimizer measurements;
-   - the exact commands I should run myself to learn the setup.
-3. **Switch gh back to `usesoulstay`** (section 0) and confirm it in the report's last line.
+## 6. Design language
+
+**Àṣẹ is quiet indigo and bone paper until a decision happens. Then one vermilion seal lands.**
+
+### Symbol: the underdot
+
+- **Wordmark:** `àṣẹ` in lowercase serif, with the two underdots in seal vermilion.
+- **The seal:** an open ring with a gap at the top, which is authority not yet given.
+  - On approval the ring closes and the underdot drops into its centre.
+  - This one animation is used for the logo, the approval moment, the loading state and the receipt stamp.
+- **Motifs:** the ring (authority), the dot (a decision), the torn receipt edge (the record). Nothing else decorative.
+
+### Colour
+
+| Token | Hex | Use |
+| --- | --- | --- |
+| Adire indigo | `#0D1230` | Base background |
+| Night indigo | `#161D45` | Raised surfaces |
+| Bone | `#EEE7D8` | Text on indigo; mandates and receipts printed on bone |
+| Ash | `#8B91AB` | Secondary text, rules |
+| Seal vermilion | `#D7391F` | Decisions only |
+| Brass | `#B98A3E` | Money amounts and FX rates |
+| Settled green | `#5E9C76` | Settled state only |
+
+**Rule:** vermilion never decorates.
+
+### Type
+
+- **Display:** Instrument Serif.
+- **Interface:** Geist Sans.
+- **Records:** Geist Mono, for amounts, rates and hashes.
+
+### Emotion, motion, sound
+
+- **Contrast:** screens are almost monochrome, so the seal is felt.
+- **Silence:** while the engine evaluates, the ring rotates slowly with no text.
+- **Approval in 3 beats:**
+  1. the ring closes (240 ms);
+  2. the dot drops (120 ms, with a slight overshoot);
+  3. the receipt slides up (320 ms).
+- **Block:** one short shake of the open ring.
+- **Sound:** off by default. When on, there's one soft stamp on approval.
+- **Planned delight:**
+  - the budget meter fills like ink soaking into cloth;
+  - a failover shows a rail switching tracks;
+  - a verified chain draws its links one by one;
+  - empty states show the open ring with one honest line.
+- **Icons:** SVG only, 1.5 px stroke, no emoji.
+
+### Dashboard screens
+
+| Screen | Purpose | Key components |
+| --- | --- | --- |
+| Inbox | Approve or reject in two taps | `IntentCard`, `SealButton`, `ReasonDiff` |
+| Agents | Create, pause, rotate keys | `AgentRow`, `KeyReveal` |
+| Mandate | Authority as a decree on bone | `MandateEditor`, `MerchantRules`, `BudgetMeter` |
+| Intent detail | The story of one payment | `DecisionTimeline`, `FxLock`, `IssuerTrail` |
+| Receipts | Search, export, verify | `ReceiptPaper`, `ChainVerifier` |
+| Wallet | Balance, top-ups, ledger | `LedgerTable`, `TopUpSheet` |
+| Rails | Issuer health, failovers | `IssuerHealthStrip`, `BreakerBadge` |
+
+### Landing page
+
+1. **Before:** "Your agents can do everything except pay." Below it, declined-card notices stacked through the night.
+2. **The shift:** a mandate types itself on bone, the ring closes, and the line reads "Àṣẹ granted."
+3. **After:** sealed receipts at 3am, with one showing a failover. "Set the rules once. The work keeps moving."
+4. **For developers:** a 6-line MCP config and one `request_spend` call.
+5. **Close:** "Give your agents the authority to spend. Keep the authority to say why."
+
+## 7. Implementation plan
+
+**Twelve units, one at a time.** Each unit goes through Architect, Engineer, Reviewer and Optimizer, and is done when CI is green.
+
+| # | Unit | Done when |
+| --- | --- | --- |
+| 1 | Repo skeleton, tooling, CI | Typecheck, lint and test pass locally and in CI |
+| 2 | `Money` and ledger in `domain` | Property tests prove every transaction sums to zero per currency |
+| 3 | Mandate and hard-rule policy | 30+ table-driven tests across all rules |
+| 4 | Database schema, migrations, RLS | Migrations apply on `ase-dev`; RLS tests pass |
+| 5 | `SubmitSpendIntent` and REST endpoint | Same idempotency key twice returns the same intent |
+| 6 | Intent checker (Claude) and decision merge | The LLM can't loosen a decision. Real-issuer planning starts here |
+| 7 | FX quote and lock | Expired quotes rejected; tolerance triggers review |
+| 8 | `IssuerAdapter`, mock issuer, router, failover, breaker, first real sandbox | 1,000 chaos runs with 0 duplicate live cards |
+| 9 | Webhooks, settlement, voids | Replayed webhooks change nothing |
+| 10 | Receipt sealer and chain verifier | Any tampering fails verification |
+| 11 | MCP server | Claude Desktop pays the mock Vercel end to end |
+| 12 | Dashboard and landing | Two-tap approval with the seal animation |
+
+**Every unit ends with:**
+
+- `docs/build-log/unit-NN.md`;
+- a report;
+- an offer of a brag video and the design or build of it saying what we just built, it must be interesting, we will be open about failures and successes and what we learned and what is new, you know, make it engaging.
