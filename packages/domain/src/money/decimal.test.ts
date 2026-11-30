@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { UnsupportedCurrencyError, type Currency } from "./currency";
-import { InvalidDecimalError, parseDecimal, toDecimalString } from "./decimal";
+import { InvalidDecimalError, MAX_DECIMAL_LENGTH, parseDecimal, toDecimalString } from "./decimal";
 import { AmountOutOfRangeError, MAX_MINOR, MIN_MINOR, Money } from "./money";
 
 describe("parseDecimal", () => {
@@ -45,6 +45,18 @@ describe("parseDecimal", () => {
   it("rejects amounts past the 64-bit range", () => {
     expect(() => parseDecimal("92233720368547758.08", "USD")).toThrow(AmountOutOfRangeError);
     expect(parseDecimal("92233720368547758.07", "USD").minor).toBe(MAX_MINOR);
+  });
+
+  it("refuses absurdly long input before parsing it", () => {
+    expect(() => parseDecimal("9".repeat(1_000_000), "NGN")).toThrow(InvalidDecimalError);
+    expect(() => parseDecimal("9".repeat(MAX_DECIMAL_LENGTH + 1), "NGN")).toThrow(
+      InvalidDecimalError,
+    );
+    // At the limit it still parses, and out-of-range keeps its own error code.
+    expect(() => parseDecimal("9".repeat(MAX_DECIMAL_LENGTH), "NGN")).toThrow(
+      AmountOutOfRangeError,
+    );
+    expect(parseDecimal("0".repeat(60) + "1.00", "NGN").minor).toBe(100n);
   });
 
   it("carries the invalid_decimal code", () => {

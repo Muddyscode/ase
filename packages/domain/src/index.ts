@@ -19,7 +19,12 @@ export {
   MIN_MINOR,
   Money,
 } from "./money/money";
-export { InvalidDecimalError, parseDecimal, toDecimalString } from "./money/decimal";
+export {
+  InvalidDecimalError,
+  MAX_DECIMAL_LENGTH,
+  parseDecimal,
+  toDecimalString,
+} from "./money/decimal";
 
 export { AccountId, TransactionId, WorkspaceId } from "./ledger/ids";
 export {

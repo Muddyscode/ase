@@ -21,6 +21,13 @@ export class InvalidDecimalError extends DomainError {
 const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/;
 
 /**
+ * The longest valid amount is 21 characters ("-92233720368547758.08"). Inputs
+ * far beyond that are refused before any parsing, so a megabyte of digits
+ * from an API caller costs nothing (BigInt parsing grows faster than linear).
+ */
+export const MAX_DECIMAL_LENGTH = 64;
+
+/**
  * Parse "1500.50" into Money(150050n, "NGN"). Strict (ADR 0002, A3): digits,
  * an optional leading minus, an optional fraction no longer than the
  * currency allows. More decimals are rejected, never rounded.
@@ -29,6 +36,12 @@ export function parseDecimal(input: string, currency: Currency): Money {
   assertCurrency(currency);
   if (typeof input !== "string") {
     throw new InvalidDecimalError(input, "expected a string");
+  }
+  if (input.length > MAX_DECIMAL_LENGTH) {
+    throw new InvalidDecimalError(
+      `${input.slice(0, 24)}...`,
+      `longer than ${MAX_DECIMAL_LENGTH} characters`,
+    );
   }
   const match = DECIMAL.exec(input);
   if (match === null) {
