@@ -81,10 +81,37 @@ function restrictedImportPatterns(name, toolingFile) {
 }
 
 /**
- * Build the ESLint config for one architecture layer.
- * @param {Layer} name
+ * Money safety for domain (ADR 0002, A10): the usual ways floats sneak in.
+ * @type {import("eslint").Linter.RulesRecord}
  */
-export function layer(name) {
+const NO_FLOAT_RULES = {
+  "no-restricted-globals": [
+    "error",
+    { name: "parseFloat", message: "No floats in domain. Money is bigint minor units." },
+  ],
+  "no-restricted-properties": [
+    "error",
+    { object: "Number", property: "parseFloat", message: "No floats in domain." },
+    { object: "Math", property: "round", message: "No float rounding in domain; use bigint." },
+    { object: "Math", property: "floor", message: "No float rounding in domain; use bigint." },
+    { object: "Math", property: "ceil", message: "No float rounding in domain; use bigint." },
+    { property: "toFixed", message: "No float formatting in domain; use toDecimalString." },
+  ],
+};
+
+/**
+ * Build the ESLint config for one architecture layer.
+ *
+ * Pass the package folder (`import.meta.dirname`) as `tsconfigRootDir` to turn
+ * on type-aware rules (ADR 0002, section 2.5) for that package's TypeScript
+ * files. Without it, only syntax rules run; the boundary fixture test uses
+ * that mode because its fixtures are not real files in any tsconfig.
+ *
+ * @param {Layer} name
+ * @param {{ tsconfigRootDir?: string }} [options]
+ */
+export function layer(name, options = {}) {
+  const { tsconfigRootDir } = options;
   return defineConfig(
     globalIgnores([
       "**/node_modules/",
@@ -109,5 +136,18 @@ export function layer(name) {
         "no-restricted-imports": ["error", { patterns: restrictedImportPatterns(name, true) }],
       },
     },
+    tsconfigRootDir === undefined
+      ? []
+      : {
+          files: ["**/*.{ts,tsx}"],
+          extends: [tseslint.configs.recommendedTypeChecked],
+          languageOptions: {
+            parserOptions: { projectService: true, tsconfigRootDir },
+          },
+          rules: {
+            "@typescript-eslint/switch-exhaustiveness-check": "error",
+          },
+        },
+    name === "domain" ? { files: ["**/*.{ts,tsx}"], rules: NO_FLOAT_RULES } : [],
   );
 }

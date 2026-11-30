@@ -1,3 +1,3 @@
 import { layer } from "./eslint.js";
 
-export default layer("config");
+export default layer("config", { tsconfigRootDir: import.meta.dirname });
