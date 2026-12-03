@@ -1,6 +1,6 @@
 # ADR 0003: Mandate and hard-rule policy (Unit 3)
 
-- Status: Proposed (2026-12-01). Waiting for approval; no code yet.
+- Status: Accepted (2026-12-03). Approved as proposed.
 - Date: 2026-12-01
 - Unit: 3 (mandate and hard-rule policy in `domain`)
 - Deciders: Muddyscode (final say), Claude (proposal)
