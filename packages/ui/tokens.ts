@@ -16,14 +16,15 @@ export const colors = {
   sealVermilion: "#D7391F",
   /** Money amounts and FX rates. */
   brass: "#B98A3E",
+  /** Money amounts printed on bone paper, where brass is too faint to read. */
+  brassInk: "#7E5A1E",
   /** Settled state only. */
   settledGreen: "#5E9C76",
 } as const;
 
+/** Two families only (owner decision, 2026-12-03): no display serif. */
 export const fonts = {
-  /** Display. */
-  display: "Instrument Serif",
-  /** Interface. */
+  /** Headings and interface. */
   interface: "Geist Sans",
   /** Records: amounts, rates and hashes. */
   records: "Geist Mono",

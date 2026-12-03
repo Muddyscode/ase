@@ -356,7 +356,7 @@ Balances and budgets are never cached. They are read with a row lock inside the 
 
 ### Symbol: the underdot
 
-- **Wordmark:** `àṣẹ` in lowercase serif, with the two underdots in seal vermilion.
+- **Wordmark:** `àṣẹ` in lowercase Geist Sans, with the two underdots in seal vermilion.
 - **The seal:** an open ring with a gap at the top, which is authority not yet given.
   - On approval the ring closes and the underdot drops into its centre.
   - This one animation is used for the logo, the approval moment, the loading state and the receipt stamp.
@@ -378,8 +378,9 @@ Balances and budgets are never cached. They are read with a row lock inside the 
 
 ### Type
 
-- **Display:** Instrument Serif.
-- **Interface:** Geist Sans.
+Two families only (owner decision, 2026-12-03; replaces Instrument Serif for display):
+
+- **Headings and interface:** Geist Sans. Titles 72px at most, body 18px. The bigger the type, the tighter the letter-spacing.
 - **Records:** Geist Mono, for amounts, rates and hashes.
 
 ### Emotion, motion, sound
