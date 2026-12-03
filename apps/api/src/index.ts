@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { createApp } from "./create-app";
+import { createApp } from "./create-app.js";
 
 /**
  * Entry for Vercel Functions. Vercel detects src/index.ts, requires the file

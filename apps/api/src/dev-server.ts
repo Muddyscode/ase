@@ -1,5 +1,5 @@
 import { serve } from "@hono/node-server";
-import { createApp } from "./create-app";
+import { createApp } from "./create-app.js";
 
 function readPort(raw: string | undefined): number {
   if (raw === undefined || raw === "") return 3001;
