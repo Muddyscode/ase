@@ -30,3 +30,14 @@ do not add `app.ts`, `server.ts` or `main.ts` under `apps/api/src`.
 
 No environment variables or secrets are set yet. When they arrive (Unit 4
 onwards), they go in the Vercel project settings, never in the repository.
+
+Relative imports in `apps/api/src` carry a `.js` extension
+(`import { createApp } from "./create-app.js"`), even though the file is
+`.ts`. Vercel compiles each file to JavaScript without bundling, and Node's
+ES module loader never guesses an extension. TypeScript maps `.js` back to
+the `.ts` file when type checking.
+
+Open question for Unit 5: once the API imports workspace packages such as
+`@ase/domain`, which export TypeScript source, an unbundled function may not
+be able to load them. The likely answer is a build step that bundles the API
+into one file. It will be decided in that unit's ADR, not here.
