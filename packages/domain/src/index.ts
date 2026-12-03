@@ -53,3 +53,27 @@ export {
   type NewTransaction,
   type Transaction,
 } from "./ledger/ledger";
+
+export {
+  InvalidInstantError,
+  LAGOS_OFFSET_MS,
+  MINUTES_PER_DAY,
+  instant,
+  isInstant,
+  lagosMidnight,
+  lagosParts,
+  type Instant,
+  type LagosParts,
+  type Weekday,
+} from "./time/instant";
+export {
+  InvalidTimeWindowError,
+  PERIODS,
+  isPeriod,
+  isWithinWindow,
+  periodWindow,
+  timeWindow,
+  type Period,
+  type PeriodWindow,
+  type TimeWindow,
+} from "./time/period";
