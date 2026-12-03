@@ -253,3 +253,15 @@ Decisions for you first; the rest follow from the blueprint.
 - The LLM in Unit 6 plugs into `strictest`, which is already proven never to
   loosen a decision.
 - Unit 4 inherits a precise list of mandate fields the schema must hold.
+
+## 6. Revisions from the Reviewer phase
+
+- **Merchants must be plain ASCII domain names** (A6 tightened). Letters,
+  digits, hyphens and dots only, checked in both allow and deny mode, and
+  for mandate lists at creation. This closes deny-list bypasses with a port
+  (`casino.example:443`), a path, or a look-alike letter from another
+  alphabet. The merchant is still the agent's claim; the binding check is
+  the card's merchant lock in Unit 8.
+- **The budget sum is compared as raw bigints**, so an absurd amount from an
+  agent produces `over_period_budget`, not an out-of-range error.
+- **Recorded merchant strings are bounded** to 253 characters.
