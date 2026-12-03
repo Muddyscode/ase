@@ -18,12 +18,7 @@ import {
   type TimeWindow,
 } from "../time/period";
 import type { AgentId, MandateId } from "./ids";
-import {
-  MAX_MERCHANT_LENGTH,
-  MAX_MERCHANTS,
-  normaliseMerchant,
-  type MerchantRule,
-} from "./merchant";
+import { isPlainDomain, MAX_MERCHANTS, normaliseMerchant, type MerchantRule } from "./merchant";
 
 export const MAX_PURPOSE_LENGTH = 500;
 export const MAX_REQUESTS_PER_HOUR = 10_000;
@@ -120,8 +115,8 @@ function validMerchants(value: unknown): MerchantRule {
       fail("merchants", "every merchant must be a string");
     }
     const n = normaliseMerchant(m);
-    if (n === "" || n.length > MAX_MERCHANT_LENGTH) {
-      fail("merchants", `merchant ${JSON.stringify(m)} is empty or too long`);
+    if (!isPlainDomain(n)) {
+      fail("merchants", `merchant ${JSON.stringify(m.slice(0, 64))} is not a plain domain name`);
     }
     if (!normalised.includes(n)) normalised.push(n);
   }

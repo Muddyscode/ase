@@ -2,6 +2,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { AgentId } from "../mandate/ids";
 import { revokeMandate, type Mandate } from "../mandate/mandate";
+import { MAX_MINOR } from "../money/money";
 import type { Money } from "../money/money";
 import { AGENT, lagos, mandate, ngn, NOON_WEDNESDAY, usd } from "../test-support/fixtures";
 import { instant, type Instant } from "../time/instant";
@@ -157,6 +158,39 @@ const TABLES: Record<HardRule, Row[]> = {
       "block",
       "merchant_not_allowed",
     ],
+    [
+      "deny list bypass with a port",
+      {
+        merchant: "casino.example:443",
+        mandate: mandate({ merchants: { mode: "deny", merchants: ["casino.example"] } }),
+      },
+      "block",
+      "merchant_not_allowed",
+    ],
+    [
+      "deny list bypass with a path",
+      {
+        merchant: "casino.example/x",
+        mandate: mandate({ merchants: { mode: "deny", merchants: ["casino.example"] } }),
+      },
+      "block",
+      "merchant_not_allowed",
+    ],
+    [
+      "deny list bypass with a Cyrillic letter",
+      {
+        merchant: "cas\u0456no.example",
+        mandate: mandate({ merchants: { mode: "deny", merchants: ["casino.example"] } }),
+      },
+      "block",
+      "merchant_not_allowed",
+    ],
+    [
+      "allow list entry with a trailing space and capitals",
+      { merchant: "Vercel.com " },
+      "pass",
+      null,
+    ],
   ],
   velocity: [
     ["no recent requests", {}, "pass", null],
@@ -229,6 +263,20 @@ describe("evaluateHardRules", () => {
       "velocity_exceeded",
       "over_approval_threshold",
     ]);
+  });
+
+  it("an absurd amount is blocked, not an out-of-range crash (Unit 3 review)", () => {
+    const d = evaluateHardRules(input({ amount: usd(MAX_MINOR), spent: usd(1n) }));
+    expect(d.outcome).toBe("block");
+    expect(check({ amount: usd(MAX_MINOR), spent: usd(1n) }, "period_budget").code).toBe(
+      "over_period_budget",
+    );
+  });
+
+  it("records at most 253 characters of the agent's merchant string", () => {
+    const c = check({ merchant: "x".repeat(100_000) }, "merchant_allowed");
+    expect(c.code).toBe("merchant_not_allowed");
+    expect(String(c.details.merchant).length).toBe(253);
   });
 
   it("over the threshold alone gives review, not block", () => {

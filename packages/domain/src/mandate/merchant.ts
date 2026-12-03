@@ -22,8 +22,28 @@ export function normaliseMerchant(raw: string): string {
   return m;
 }
 
-/** Whether a merchant passes the rule. The merchant is normalised first. */
+const LABEL = /^[a-z0-9-]{1,63}$/;
+
+/**
+ * A plain ASCII domain name after normalising: labels of letters, digits
+ * and hyphens, no leading or trailing hyphen. Rejects ports, paths, spaces
+ * and look-alike letters from other alphabets, which would otherwise slip
+ * past a deny list. Checked label by label, so the cost is linear.
+ */
+export function isPlainDomain(normalised: string): boolean {
+  if (normalised.length === 0 || normalised.length > MAX_MERCHANT_LENGTH) return false;
+  return normalised
+    .split(".")
+    .every((label) => LABEL.test(label) && !label.startsWith("-") && !label.endsWith("-"));
+}
+
+/**
+ * Whether a merchant passes the rule. The merchant is normalised first, and
+ * anything that is not a plain domain name fails in both modes.
+ */
 export function merchantAllowed(rule: MerchantRule, merchant: string): boolean {
-  const listed = rule.merchants.includes(normaliseMerchant(merchant));
+  const normalised = normaliseMerchant(merchant);
+  if (!isPlainDomain(normalised)) return false;
+  const listed = rule.merchants.includes(normalised);
   return rule.mode === "allow" ? listed : !listed;
 }

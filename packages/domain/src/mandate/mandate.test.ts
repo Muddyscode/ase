@@ -78,6 +78,16 @@ describe("createMandate", () => {
     ["unknown merchant mode", "merchants", { merchants: { mode: "maybe", merchants: [] } }],
     ["empty allow list", "merchants", { merchants: { mode: "allow", merchants: [] } }],
     ["blank merchant", "merchants", { merchants: { mode: "allow", merchants: ["www."] } }],
+    [
+      "merchant with a port",
+      "merchants",
+      { merchants: { mode: "allow", merchants: ["vercel.com:443"] } },
+    ],
+    [
+      "merchant with a leading hyphen label",
+      "merchants",
+      { merchants: { mode: "deny", merchants: ["-bad.com"] } },
+    ],
     ["merchant not text", "merchants", { merchants: { mode: "deny", merchants: [7] } }],
     [
       "too many merchants",

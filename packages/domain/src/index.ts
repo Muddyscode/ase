@@ -82,6 +82,7 @@ export { AgentId, MandateId } from "./mandate/ids";
 export {
   MAX_MERCHANTS,
   MAX_MERCHANT_LENGTH,
+  isPlainDomain,
   merchantAllowed,
   normaliseMerchant,
   type MerchantRule,

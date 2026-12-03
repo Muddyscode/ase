@@ -7,7 +7,7 @@
  * the outcome is the strictest of them.
  */
 import { DomainError } from "../errors";
-import { merchantAllowed } from "../mandate/merchant";
+import { MAX_MERCHANT_LENGTH, merchantAllowed, normaliseMerchant } from "../mandate/merchant";
 import { isMandateActive, type Mandate } from "../mandate/mandate";
 import type { AgentId } from "../mandate/ids";
 import { toDecimalString } from "../money/decimal";
@@ -204,14 +204,16 @@ function checkSingleCap({ request }: HardRuleInput, m: Mandate): CheckResult {
 function checkBudget({ request, usage }: HardRuleInput, m: Mandate): CheckResult {
   if (request.amount.currency !== m.currency)
     return wrongCurrency("period_budget", m, request.amount);
-  const after = usage.periodSpent.plus(request.amount);
+  // Compared as raw bigints: an absurd amount from an agent must produce a
+  // block, not an out-of-range error from building the sum as Money.
+  const after = usage.periodSpent.minor + request.amount.minor;
   const details = {
     period: m.period,
     spent: money(usage.periodSpent),
     amount: money(request.amount),
     budget: money(m.periodBudget),
   };
-  if (after.greaterThan(m.periodBudget)) {
+  if (after > m.periodBudget.minor) {
     return fail(
       "period_budget",
       "block",
@@ -224,7 +226,11 @@ function checkBudget({ request, usage }: HardRuleInput, m: Mandate): CheckResult
 }
 
 function checkMerchant({ request }: HardRuleInput, m: Mandate): CheckResult {
-  const details = { merchant: request.merchant, mode: m.merchants.mode };
+  // The merchant string comes from the agent: bound what gets recorded.
+  const details = {
+    merchant: normaliseMerchant(request.merchant).slice(0, MAX_MERCHANT_LENGTH),
+    mode: m.merchants.mode,
+  };
   if (!merchantAllowed(m.merchants, request.merchant)) {
     return fail(
       "merchant_allowed",
