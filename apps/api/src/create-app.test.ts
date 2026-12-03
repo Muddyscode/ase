@@ -1,6 +1,6 @@
 import { healthResponse } from "@ase/contracts";
 import { describe, expect, it } from "vitest";
-import { createApp } from "./app";
+import { createApp } from "./create-app";
 
 describe("GET /health", () => {
   it("returns 200 and { ok: true }", async () => {

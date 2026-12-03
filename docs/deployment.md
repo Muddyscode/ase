@@ -18,8 +18,15 @@ Settings applied to both projects:
 - "Include source files outside the root directory" on, so workspace
   packages such as `@ase/contracts` and `@ase/ui` are available to the build.
 
-`apps/api/src/server.ts` is for local development only (`pnpm dev:api`).
+`apps/api/src/dev-server.ts` is for local development only (`pnpm dev:api`).
 On Vercel the default export in `src/index.ts` runs as a Vercel Function.
+
+Vercel finds the entry by file name (`app`, `index`, `server` and others),
+and it picked `src/app.ts` first. That file exports a factory, not an app,
+so every request crashed. The fix was to rename the factory file to
+`create-app.ts` and the local server to `dev-server.ts`, leaving
+`src/index.ts` as the only file name Vercel recognises. Keep it that way:
+do not add `app.ts`, `server.ts` or `main.ts` under `apps/api/src`.
 
 No environment variables or secrets are set yet. When they arrive (Unit 4
 onwards), they go in the Vercel project settings, never in the repository.

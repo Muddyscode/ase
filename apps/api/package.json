@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/server.ts",
-    "start": "tsx src/server.ts",
+    "dev": "tsx watch src/dev-server.ts",
+    "start": "tsx src/dev-server.ts",
     "typecheck": "tsc --noEmit -p .",
     "lint": "eslint .",
     "test": "vitest run"
