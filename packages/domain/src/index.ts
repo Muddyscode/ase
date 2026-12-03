@@ -97,3 +97,21 @@ export {
   type Mandate,
   type MandateChanges,
 } from "./mandate/mandate";
+
+export { OUTCOMES, atLeastAsStrict, strictest, type Outcome } from "./policy/outcome";
+export {
+  HARD_RULES,
+  InvalidPolicyInputError,
+  InvalidSpendRequestError,
+  evaluateHardRules,
+  type AgentState,
+  type CheckCode,
+  type CheckDetails,
+  type CheckOutcome,
+  type CheckResult,
+  type HardRule,
+  type HardRuleDecision,
+  type HardRuleInput,
+  type SpendRequest,
+  type Usage,
+} from "./policy/hard-rules";

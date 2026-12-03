@@ -1,0 +1,319 @@
+/**
+ * The hard-rule policy (ADR 0003, sections 2.3 to 2.5).
+ *
+ * One pure function. It reads nothing: the use case gathers the agent, the
+ * mandate and the usage figures inside one locked transaction (Unit 5) and
+ * passes them in. All eight checks run every time, in blueprint order, and
+ * the outcome is the strictest of them.
+ */
+import { DomainError } from "../errors";
+import { merchantAllowed } from "../mandate/merchant";
+import { isMandateActive, type Mandate } from "../mandate/mandate";
+import type { AgentId } from "../mandate/ids";
+import { toDecimalString } from "../money/decimal";
+import { Money } from "../money/money";
+import { isInstant, type Instant } from "../time/instant";
+import { isWithinWindow } from "../time/period";
+import { strictest, type Outcome } from "./outcome";
+
+export const HARD_RULES = [
+  "agent_active",
+  "mandate_active",
+  "single_payment_cap",
+  "period_budget",
+  "merchant_allowed",
+  "velocity",
+  "time_window",
+  "approval_threshold",
+] as const;
+export type HardRule = (typeof HARD_RULES)[number];
+
+export type CheckOutcome = "pass" | "review" | "block";
+
+/** Stable codes for the API, the Decision row and the receipt. */
+export type CheckCode =
+  | "agent_paused"
+  | "agent_mismatch"
+  | "mandate_inactive"
+  | "currency_not_in_mandate"
+  | "over_single_cap"
+  | "over_period_budget"
+  | "merchant_not_allowed"
+  | "velocity_exceeded"
+  | "outside_time_window"
+  | "over_approval_threshold";
+
+export type CheckDetails = Readonly<Record<string, string | number | boolean | null>>;
+
+export interface CheckResult {
+  readonly rule: HardRule;
+  readonly outcome: CheckOutcome;
+  /** null when the check passed. */
+  readonly code: CheckCode | null;
+  /** Plain English, safe to show the agent. */
+  readonly message: string;
+  readonly details: CheckDetails;
+}
+
+export interface HardRuleDecision {
+  readonly outcome: Outcome;
+  /** All eight checks, in HARD_RULES order, every time. */
+  readonly checks: readonly CheckResult[];
+}
+
+export interface SpendRequest {
+  readonly agentId: AgentId;
+  readonly amount: Money;
+  readonly merchant: string;
+}
+
+export interface AgentState {
+  readonly id: AgentId;
+  readonly status: "active" | "paused";
+}
+
+export interface Usage {
+  /** Held plus settled spend in the mandate's current period (ADR 0003, A8). */
+  readonly periodSpent: Money;
+  /** This agent's intents in the 60 minutes before now, blocked ones included (A4). */
+  readonly requestsInLastHour: number;
+}
+
+export interface HardRuleInput {
+  readonly request: SpendRequest;
+  readonly agent: AgentState;
+  /** The agent's latest mandate version, or null if it has none. */
+  readonly mandate: Mandate | null;
+  readonly usage: Usage;
+  readonly now: Instant;
+}
+
+/** The request itself is unusable: refused before any rule runs. */
+export class InvalidSpendRequestError extends DomainError {
+  readonly code = "invalid_amount";
+}
+
+/** The caller (a use case, not the agent) passed inconsistent inputs. A bug. */
+export class InvalidPolicyInputError extends DomainError {
+  readonly code = "invalid_policy_input";
+}
+
+const PERIOD_LABEL = { day: "daily", week: "weekly", month: "monthly" } as const;
+
+const money = (m: Money): string => `${toDecimalString(m)} ${m.currency}`;
+
+const pass = (rule: HardRule, message: string, details: CheckDetails = {}): CheckResult =>
+  Object.freeze({ rule, outcome: "pass", code: null, message, details: Object.freeze(details) });
+
+const fail = (
+  rule: HardRule,
+  outcome: "review" | "block",
+  code: CheckCode,
+  message: string,
+  details: CheckDetails = {},
+): CheckResult => Object.freeze({ rule, outcome, code, message, details: Object.freeze(details) });
+
+function validateInput(input: HardRuleInput): void {
+  const { request, usage, mandate, now } = input;
+  if (!(request.amount instanceof Money) || !request.amount.isPositive()) {
+    throw new InvalidSpendRequestError("A spend request must be a positive amount");
+  }
+  if (typeof request.merchant !== "string") {
+    throw new InvalidSpendRequestError("A spend request needs a merchant");
+  }
+  if (!isInstant(now)) {
+    throw new InvalidPolicyInputError("now must be an instant");
+  }
+  if (!Number.isSafeInteger(usage.requestsInLastHour) || usage.requestsInLastHour < 0) {
+    throw new InvalidPolicyInputError("requestsInLastHour must be a whole number, at least 0");
+  }
+  if (!(usage.periodSpent instanceof Money) || usage.periodSpent.isNegative()) {
+    throw new InvalidPolicyInputError("periodSpent must be Money, at least zero");
+  }
+  if (mandate !== null && usage.periodSpent.currency !== mandate.currency) {
+    throw new InvalidPolicyInputError(
+      `periodSpent is in ${usage.periodSpent.currency}, the mandate in ${mandate.currency}`,
+    );
+  }
+}
+
+function checkAgent({ request, agent }: HardRuleInput): CheckResult {
+  if (request.agentId !== agent.id) {
+    return fail("agent_active", "block", "agent_mismatch", "The request is not from this agent.");
+  }
+  if (agent.status !== "active") {
+    return fail("agent_active", "block", "agent_paused", "This agent is paused.");
+  }
+  return pass("agent_active", "Agent is active.");
+}
+
+/** The mandate rules 3 to 8 can use, or null when rule 2 failed. */
+function usableMandate({ mandate, agent, now }: HardRuleInput): Mandate | null {
+  if (mandate === null || mandate.agentId !== agent.id || !isMandateActive(mandate, now)) {
+    return null;
+  }
+  return mandate;
+}
+
+function checkMandate(input: HardRuleInput, m: Mandate | null): CheckResult {
+  if (m === null) {
+    return fail(
+      "mandate_active",
+      "block",
+      "mandate_inactive",
+      "This agent has no active mandate.",
+      {
+        mandateVersion: input.mandate?.version ?? null,
+      },
+    );
+  }
+  return pass("mandate_active", "Mandate is active.", { mandateVersion: m.version });
+}
+
+const noMandate = (rule: HardRule): CheckResult =>
+  fail(rule, "block", "mandate_inactive", "Cannot check without an active mandate.");
+
+const wrongCurrency = (rule: HardRule, m: Mandate, amount: Money): CheckResult =>
+  fail(
+    rule,
+    "block",
+    "currency_not_in_mandate",
+    `The mandate is in ${m.currency}; this request is in ${amount.currency}.`,
+    {
+      mandateCurrency: m.currency,
+      requestCurrency: amount.currency,
+    },
+  );
+
+function checkSingleCap({ request }: HardRuleInput, m: Mandate): CheckResult {
+  if (request.amount.currency !== m.currency)
+    return wrongCurrency("single_payment_cap", m, request.amount);
+  const details = { amount: money(request.amount), cap: money(m.singlePaymentCap) };
+  if (request.amount.greaterThan(m.singlePaymentCap)) {
+    return fail(
+      "single_payment_cap",
+      "block",
+      "over_single_cap",
+      "The amount is above the single-payment cap.",
+      details,
+    );
+  }
+  return pass("single_payment_cap", "Within the single-payment cap.", details);
+}
+
+function checkBudget({ request, usage }: HardRuleInput, m: Mandate): CheckResult {
+  if (request.amount.currency !== m.currency)
+    return wrongCurrency("period_budget", m, request.amount);
+  const after = usage.periodSpent.plus(request.amount);
+  const details = {
+    period: m.period,
+    spent: money(usage.periodSpent),
+    amount: money(request.amount),
+    budget: money(m.periodBudget),
+  };
+  if (after.greaterThan(m.periodBudget)) {
+    return fail(
+      "period_budget",
+      "block",
+      "over_period_budget",
+      `This would exceed the ${PERIOD_LABEL[m.period]} budget.`,
+      details,
+    );
+  }
+  return pass("period_budget", "Within the period budget.", details);
+}
+
+function checkMerchant({ request }: HardRuleInput, m: Mandate): CheckResult {
+  const details = { merchant: request.merchant, mode: m.merchants.mode };
+  if (!merchantAllowed(m.merchants, request.merchant)) {
+    return fail(
+      "merchant_allowed",
+      "block",
+      "merchant_not_allowed",
+      "This merchant is not allowed by the mandate.",
+      details,
+    );
+  }
+  return pass("merchant_allowed", "Merchant is allowed.", details);
+}
+
+function checkVelocity({ usage }: HardRuleInput, m: Mandate): CheckResult {
+  const details = {
+    requestsInLastHour: usage.requestsInLastHour,
+    maxRequestsPerHour: m.maxRequestsPerHour,
+  };
+  if (usage.requestsInLastHour >= m.maxRequestsPerHour) {
+    return fail(
+      "velocity",
+      "block",
+      "velocity_exceeded",
+      "Too many requests in the last hour.",
+      details,
+    );
+  }
+  return pass("velocity", "Within the hourly request limit.", details);
+}
+
+function checkTimeWindow({ now }: HardRuleInput, m: Mandate): CheckResult {
+  if (m.timeWindow === null) return pass("time_window", "No time window set.");
+  const details = {
+    days: m.timeWindow.days.join(","),
+    startMinute: m.timeWindow.startMinute,
+    endMinute: m.timeWindow.endMinute,
+  };
+  if (!isWithinWindow(m.timeWindow, now)) {
+    return fail(
+      "time_window",
+      "block",
+      "outside_time_window",
+      "Outside the mandate's allowed hours (Lagos time).",
+      details,
+    );
+  }
+  return pass("time_window", "Inside the allowed hours.", details);
+}
+
+function checkThreshold({ request }: HardRuleInput, m: Mandate): CheckResult {
+  if (request.amount.currency !== m.currency)
+    return wrongCurrency("approval_threshold", m, request.amount);
+  const details = { amount: money(request.amount), threshold: money(m.approvalThreshold) };
+  if (request.amount.greaterThan(m.approvalThreshold)) {
+    return fail(
+      "approval_threshold",
+      "review",
+      "over_approval_threshold",
+      "Above the approval threshold; a person must approve.",
+      details,
+    );
+  }
+  return pass("approval_threshold", "Within the approval threshold.", details);
+}
+
+const toOutcome = (c: CheckOutcome): Outcome => (c === "pass" ? "approve" : c);
+
+/**
+ * Run all eight hard rules. Throws only for an unusable request
+ * (InvalidSpendRequestError) or inconsistent caller input
+ * (InvalidPolicyInputError); every rule failure is a result, not an error.
+ */
+export function evaluateHardRules(input: HardRuleInput): HardRuleDecision {
+  validateInput(input);
+  const m = usableMandate(input);
+  const checks: CheckResult[] = [checkAgent(input), checkMandate(input, m)];
+  if (m === null) {
+    checks.push(...HARD_RULES.slice(2).map(noMandate));
+  } else {
+    checks.push(
+      checkSingleCap(input, m),
+      checkBudget(input, m),
+      checkMerchant(input, m),
+      checkVelocity(input, m),
+      checkTimeWindow(input, m),
+      checkThreshold(input, m),
+    );
+  }
+  return Object.freeze({
+    outcome: strictest(...checks.map((c) => toOutcome(c.outcome))),
+    checks: Object.freeze(checks),
+  });
+}
