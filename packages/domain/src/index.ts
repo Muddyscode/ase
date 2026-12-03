@@ -77,3 +77,23 @@ export {
   type PeriodWindow,
   type TimeWindow,
 } from "./time/period";
+
+export { AgentId, MandateId } from "./mandate/ids";
+export {
+  MAX_MERCHANTS,
+  MAX_MERCHANT_LENGTH,
+  merchantAllowed,
+  normaliseMerchant,
+  type MerchantRule,
+} from "./mandate/merchant";
+export {
+  InvalidMandateError,
+  MAX_PURPOSE_LENGTH,
+  MAX_REQUESTS_PER_HOUR,
+  createMandate,
+  isMandateActive,
+  reviseMandate,
+  revokeMandate,
+  type Mandate,
+  type MandateChanges,
+} from "./mandate/mandate";
