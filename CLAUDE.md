@@ -62,9 +62,11 @@ Standing rules for every Claude Code session in this repo. Read this file and `d
 - **Never commit secrets.**
   - Real values go in `.env` (git-ignored).
   - `.env.example` holds placeholders only.
-- **Issuers are only reached through `IssuerAdapter`.**
-  - Build on the mock issuer until I say otherwise.
-  - The real issuer comes at Unit 8, and planning for it starts at Unit 6.
+- **Card issuers, transfer providers and billers are only reached through their rail adapter** (`IssuerAdapter`, `TransferAdapter`, `BillAdapter`; ADR 0004).
+  - Build on the mocks until I say otherwise.
+  - The first real sandbox (Monnify transfers) comes at Unit 8, and planning for it starts at Unit 6.
+  - Sandbox money only. Never design anything that has Àṣẹ hold customers' funds.
+  - Agents never supply bank details; transfers and bills go only to payees an owner added.
 - **TypeScript strict.** No `any` without a comment explaining why.
 - **No emojis** in code, comments, commits, docs or UI. Icons are SVG only.
 

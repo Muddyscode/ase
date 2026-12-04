@@ -1,6 +1,6 @@
 # ADR 0004: Rails and payees (cards, transfers, bills)
 
-- Status: Proposed. Awaiting owner approval.
+- Status: Accepted (2026-12-04). Approved as proposed, including A1 to A13.
 - Date: 2026-12-04
 - Unit: before Unit 4 (it changes the schema Unit 4 builds)
 - Deciders: Muddyscode (final say), Claude (proposal)

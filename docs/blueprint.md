@@ -38,11 +38,15 @@ The transformation is the hero: from "I am the only one who can pay" to "I set t
 
 - Agents are crossing from advising to acting, and paying is the next step. The global players (Ramp, Mercury, Visa, Mastercard) are building for US companies first.
 - Nigerian businesses face a harder version of the problem. Dollar spending rails have changed repeatedly since 2022, and card issuers have shut down without warning. A single rail is a single point of failure.
-- Àṣẹ treats the rails as replaceable and the authority as permanent. The mandate, the reasons and the receipts stay the same, whichever issuer moves the money.
+- At home the problem is different: the transfer to a rider or the prepaid electricity top-up would work fine, but nobody is awake or free to send it.
+- Àṣẹ treats the rails as replaceable and the authority as permanent. One mandate, one set of checks and one receipt cover three rails: dollar cards abroad, bank transfers at home, and bill payments (ADR 0004).
+- **Business first.** Individuals come later; the site says "Customers coming soon".
 
 ## 2. PRD
 
-**The MVP ships one complete loop:** a mandate, an agent asking to spend, an intent decision, a naira-to-dollar card on the healthiest issuer, and a sealed receipt. Everything else waits.
+**The MVP ships one complete loop per rail:** a mandate, an agent asking to spend, an intent decision, the payment (a naira-to-dollar card on the healthiest issuer, a bank transfer to a saved payee, or a bill payment), and a sealed receipt. Everything else waits.
+
+**Sandbox money only.** Àṣẹ holds authority, not money: no design that needs Àṣẹ to hold customers' funds (and so a CBN licence). Live money waits for a Nigerian fintech lawyer's review (ADR 0004, section 2.9).
 
 ### Problem
 
@@ -76,18 +80,19 @@ The transformation is the hero: from "I am the only one who can pay" to "I set t
 
 - **Workspace and members:** owner and approver roles.
 - **Wallet:** naira balance, funded by a mock Paystack or Monnify top-up, recorded in a double-entry ledger.
-- **Agents and mandates:** purpose, budgets, merchant rules, approval threshold.
+- **Agents and mandates:** purpose, budgets, payee rules per rail, approval threshold.
+- **Payees:** bank accounts and billers, added only by an owner, name-checked, with a cooling-off period before the first payment.
 - **Spend intents and the intent engine:**
   - hard rules;
   - intent match (LLM, can only make a decision stricter);
   - anomaly checks;
   - FX checks.
 - **FX:** quote with expiry, locked on approval.
-- **Issuer layer:**
-  - `IssuerAdapter`;
-  - a mock issuer with controllable failures;
-  - a router with health scores, failover and a circuit breaker;
-  - a real sandbox issuer later (planned at Unit 6, built at Unit 8).
+- **Rail layer** (ADR 0004):
+  - `IssuerAdapter` (cards), `TransferAdapter` (bank transfers), `BillAdapter` (bills);
+  - a mock for each rail with controllable failures; the mock issuer supports real-time authorisation for recurring cards;
+  - a router with health scores and a circuit breaker; failover rules differ per rail (transfers and bills never retry on an unknown outcome);
+  - a real transfer sandbox (Monnify) planned at Unit 6 and built at Unit 8; bills stay on a mock until a provider is chosen; real card issuers later.
 - **Receipts:** sealed, hash-chained, exportable as PDF and CSV.
 - **Interfaces:** REST API, MCP server, dashboard.
 
@@ -102,7 +107,7 @@ The transformation is the hero: from "I am the only one who can pay" to "I set t
 
 ## 3. Domain model
 
-**Eleven entities, one central rule:** money only moves after a Spend Intent is approved, and every Spend Intent ends in exactly one Receipt.
+**Twelve entities, one central rule:** money only moves after a Spend Intent is approved, and every Spend Intent ends in exactly one Receipt.
 
 ### Entities
 
@@ -113,11 +118,12 @@ The transformation is the hero: from "I am the only one who can pay" to "I set t
 | Wallet | The workspace's naira balance | The balance is never stored. It's derived from ledger entries |
 | Ledger entry | One line of money moving | Every movement is lines that sum to zero per currency (double entry) |
 | Agent | Software allowed to ask for money | Has its own API key. Can be paused instantly |
-| Mandate | The authority given to an agent | Holds a purpose in words, a budget per period, merchant rules and an approval threshold. Edits create a new version, never an overwrite |
-| Spend Intent | One request from an agent to pay | Carries amount, merchant, task and reason. Immutable once submitted |
+| Mandate | The authority given to an agent | Holds a purpose in words, a budget per period, a payee rule for each rail it allows, and an approval threshold. Edits create a new version, never an overwrite |
+| Payee | A bank account or biller money can go to | Added only by an owner. Bank accounts are name-checked. Cooling-off before first use. Never edited: new details mean a new payee |
+| Spend Intent | One request to pay | Carries rail, amount, payee (a merchant domain for cards, a saved payee id otherwise), task and reason. Origin is the agent, or the merchant for a recurring card charge. Immutable once submitted |
 | Decision | The engine's verdict on an intent | approve, review or block, with every rule that fired and why |
 | FX quote | A naira-to-dollar price with an expiry | Locked on approval. Expires after 60 s if unused |
-| Card | A single-use virtual card from an issuer | Locked to one merchant and amount. Closed after one charge or 30 min |
+| Card | A virtual dollar card from an issuer | Single-use (locked to one merchant and amount, closed after one charge or 30 min) or recurring (locked to one merchant with a cap per period; every charge is checked again) |
 | Receipt | The sealed record of what happened | Links intent, decision, approver, FX, card, charge and invoice. Hashed and chained to the previous receipt |
 
 ### Vocabulary
@@ -139,9 +145,10 @@ The transformation is the hero: from "I am the only one who can pay" to "I set t
   - `approved`;
   - `rejected` (final);
   - `expired` after 24 h (final).
-- `approved` → `funding` (FX locked, wallet debited into a hold) → `card_issued` → one of:
-  - `settled`: the merchant was charged within the locked amount;
-  - `voided`: the card was unused or expired, and the hold is released.
+- `approved` → `funding` (wallet debited into a hold; FX locked for cards) → then by rail:
+  - card: `card_issued` → `settled` (charged within the locked amount) or `voided` (unused or expired; the hold is released);
+  - transfer and bill: `sending` → `settled`, `failed` (hold released) or `confirming` (outcome unknown; re-query the same provider) → `settled`, `failed` or `needs_attention`;
+  - `needs_attention` → `settled` or `failed`, only by an owner, recorded as a new Decision.
 
 Every final state writes the Receipt. A refund later creates new ledger entries linked to the same Receipt. It never edits old ones.
 
@@ -152,7 +159,7 @@ Every final state writes the Receipt. A refund later creates new ledger entries 
    2. mandate active;
    3. amount within the single-payment cap;
    4. period budget not exceeded;
-   5. merchant allowed;
+   5. payee allowed (rail in the mandate; merchant rule for cards; saved payee, active and past cooling-off, for transfers and bills);
    6. velocity (maximum requests per hour);
    7. time window.
 2. **Intent match:** does the stated task and reason serve the mandate's purpose?
@@ -164,7 +171,7 @@ Every final state writes the Receipt. A refund later creates new ledger entries 
 3. **Anomaly** → review if any of these hold:
    - the amount is more than 2× this merchant's median for this agent;
    - it's a duplicate (same merchant and amount within 10 min);
-   - it's a first-time merchant.
+   - it's the first payment to this payee or merchant.
 4. **FX guard:** if the rate moves more than the workspace's tolerance (default 2%) between quote and charge → review.
 5. **Threshold:** anything above the mandate's approval threshold → review.
 
@@ -179,6 +186,8 @@ Every final state writes the Receipt. A refund later creates new ledger entries 
   - The issuer declines it.
   - We log a receipt event and notify the agent.
 - **Merchant charges less:** settle at the actual amount and release the rest of the hold.
+- **Transfer or bill outcome unknown** (timeout or ambiguous reply): never send again on a guess. Re-query the same provider; after 30 min, an owner decides.
+- **Recurring card charge would need review:** decline it (no person can answer within the issuer's deadline) and tell the owner.
 - **Wallet too low:**
   - Block with `insufficient_funds`.
   - Suggest a top-up.
@@ -200,12 +209,12 @@ Every final state writes the Receipt. A refund later creates new ledger entries 
   - the ledger;
   - the receipt sealer.
 - **Adapters:**
-  - issuer router;
+  - rail router (card issuers, transfer providers, billers);
   - FX provider;
   - funding rails (Paystack, Monnify);
   - LLM checker (Claude).
 - **Rails and storage:**
-  - card issuers: the mock first, a real sandbox at Unit 8;
+  - card issuers, transfer providers and billers: mocks first, a real transfer sandbox (Monnify) at Unit 8;
   - Supabase Postgres, which also holds the outbox and the job queue.
 
 ### Stack (approved)
@@ -213,7 +222,7 @@ Every final state writes the Receipt. A refund later creates new ledger entries 
 - **Monorepo:** pnpm workspaces and Turborepo, TypeScript strict.
 - **API:** Hono on Node, on Vercel.
 - **Dashboard:** Next.js App Router, on Vercel.
-- **MCP server:** a thin package exposing `request_spend`, `check_budget`, `get_intent_status` and `get_receipt`. It calls the REST API underneath.
+- **MCP server:** a thin package exposing `request_spend`, `list_payees`, `check_budget`, `get_intent_status` and `get_receipt`. It calls the REST API underneath.
 - **Database:** Supabase Postgres, using the hosted dev project (no Docker), with SQL migrations in the repo.
 - **Jobs:** a Postgres-backed queue, plus a transactional outbox for issuer calls and webhooks.
 - **Validation:** Zod schemas in `contracts`.
@@ -224,8 +233,8 @@ Every final state writes the Receipt. A refund later creates new ledger entries 
 | Layer | Holds | May import |
 | --- | --- | --- |
 | `domain` | Entities, value objects (`Money`, `Mandate`), invariants, decision policy | Nothing internal. Pure TS, no I/O |
-| `application` | Use cases (`SubmitSpendIntent`, `ApproveIntent`, `IssueCard`) and ports (`IssuerAdapter`, `FxProvider`, `IntentChecker`, `Clock`) | `domain` |
-| `adapters` | Mock issuer, real issuers, FX, Claude checker, Postgres repositories | `application`, `domain` |
+| `application` | Use cases (`SubmitSpendIntent`, `ApproveIntent`, `IssueCard`, `SendTransfer`, `PayBill`) and ports (`IssuerAdapter`, `TransferAdapter`, `BillAdapter`, `FxProvider`, `IntentChecker`, `Clock`) | `domain` |
+| `adapters` | Mock and real issuers, transfer providers and billers, FX, Claude checker, Postgres repositories | `application`, `domain` |
 | `contracts` | Zod wire schemas | Nothing internal |
 | `apps/*` | API, MCP, dashboard and worker. Wires adapters into use cases | Everything |
 
@@ -242,7 +251,11 @@ interface IssuerAdapter {
 }
 ```
 
+`TransferAdapter` and `BillAdapter` are in ADR 0004, section 2.5. Every result has three states: succeeded, failed (certain), unknown.
+
 ### Routing and failover
+
+**Cards** follow the rules below. **Transfers and bills** fail over only on a certain failure; on an unknown outcome they re-query the same provider and, after 30 min, go to an owner (ADR 0004, section 2.6).
 
 1. **Ranking:** the router ranks healthy issuers by a weighted score.
 
@@ -270,13 +283,13 @@ interface IssuerAdapter {
    - locks the FX quote;
    - writes the ledger hold;
    - enqueues `issue_card` in the outbox.
-5. The worker issues the card through the router. The agent receives it or polls for it.
+5. The worker pays through the router: issues the card, sends the transfer or pays the bill. The agent receives the result or polls for it.
 6. Issuer webhooks are verified, normalised by their adapter, matched to the intent, and then settle or void the hold.
 7. The final state triggers the receipt sealer: canonical JSON, then SHA-256, chained to the previous receipt hash.
 
 ## 5. Database, API and performance
 
-**Thirteen tables:**
+**Fifteen tables:**
 
 - all scoped by `workspace_id`, with row-level security;
 - money stored as `bigint` minor units;
@@ -286,17 +299,19 @@ interface IssuerAdapter {
 
 | Table | Key columns | Constraints and indexes |
 | --- | --- | --- |
-| `workspaces` | id, name, fx_tolerance_bps, created_at | |
+| `workspaces` | id, name, fx_tolerance_bps, payee_cooling_off_minutes, created_at | cooling-off at least 60 |
 | `members` | id, workspace_id, user_id, role | unique (workspace_id, user_id); role in (owner, approver) |
 | `ledger_accounts` | id, workspace_id, kind, currency | kind in (wallet, hold, issuer_float, fx_clearing, fees) |
 | `ledger_entries` | id, workspace_id, txn_id, account_id, amount_minor, currency, created_at | each txn_id sums to 0 per currency (deferred trigger); index (account_id, created_at) |
 | `agents` | id, workspace_id, name, status, api_key_hash, key_prefix | unique key_prefix; status in (active, paused) |
-| `mandates` | id, agent_id, version, purpose, period, budget_minor, single_cap_minor, approval_threshold_minor, merchant_rules jsonb, active_from | unique (agent_id, version); one active per agent |
-| `spend_intents` | id, workspace_id, agent_id, mandate_id, idempotency_key, amount_minor, currency, merchant, task, reason, status, created_at | unique (agent_id, idempotency_key); index (workspace_id, status, created_at desc) |
+| `mandates` | id, agent_id, version, purpose, period, budget_minor, single_cap_minor, approval_threshold_minor, payee_rules jsonb, active_from | unique (agent_id, version); one active per agent |
+| `payees` | id, workspace_id, kind, label, tags, bank_code, account_number, verified_name, biller_id, customer_ref, status, active_from, added_by, created_at | kind in (bank_account, biller); unique (workspace_id, bank_code, account_number) among non-disabled; never updated except status |
+| `spend_intents` | id, workspace_id, agent_id, mandate_id, idempotency_key, rail, origin, amount_minor, currency, merchant, payee_id, task, reason, status, created_at | unique (agent_id, idempotency_key); merchant set only for cards, payee_id only for transfers and bills; index (workspace_id, status, created_at desc) |
 | `decisions` | id, intent_id, outcome, checks jsonb, decided_by, decided_at | human overrides added as new rows |
 | `fx_quotes` | id, intent_id, rate_micro, sell_minor, buy_minor, expires_at, locked_at | |
-| `issuer_attempts` | id, intent_id, issuer_id, attempt_no, idempotency_key, status, error, latency_ms | unique (intent_id, attempt_no) |
-| `cards` | id, intent_id, issuer_id, issuer_card_ref, last4, limit_minor, status, expires_at | partial unique (intent_id) where status = 'active' |
+| `rail_attempts` | id, intent_id, rail, provider_id, attempt_no, idempotency_key, status, provider_ref, error, latency_ms | unique (intent_id, attempt_no); status in (succeeded, failed, unknown) |
+| `cards` | id, intent_id, mandate_id, issuer_id, issuer_card_ref, last4, kind, merchant, limit_minor, period_cap_minor, status, expires_at | kind in (single_use, recurring); partial unique (intent_id) where kind = 'single_use' and status = 'active' |
+| `card_authorisations` | id, card_id, intent_id, amount_minor, currency, outcome, decided_at | one per issuer authorisation request; append-only |
 | `receipts` | id, workspace_id, intent_id, seq, body jsonb, hash, prev_hash | unique (workspace_id, seq); append-only |
 | `outbox` | id, kind, payload jsonb, status, run_after, attempts | index (status, run_after) |
 
@@ -306,7 +321,7 @@ interface IssuerAdapter {
 
 | Method and path | Who | Does |
 | --- | --- | --- |
-| `POST /v1/intents` | agent | Submit a spend intent (requires `Idempotency-Key`) |
+| `POST /v1/intents` | agent | Submit a spend intent: `rail`, then `merchant` (cards) or `payeeId` (transfers, bills). Never bank details. Requires `Idempotency-Key` |
 | `GET /v1/intents/:id` | agent, member | Status, decision reasons, card when issued |
 | `GET /v1/budget` | agent | Remaining budget for its mandate period |
 | `POST /v1/intents/:id/approve` | approver | Approve a held intent |
@@ -315,15 +330,17 @@ interface IssuerAdapter {
 | `GET /v1/receipts/verify` | member | Re-check the whole hash chain |
 | `POST /v1/agents`, `PATCH /v1/agents/:id` | owner | Create, pause, rotate key |
 | `POST /v1/agents/:id/mandates` | owner | New mandate version |
+| `POST /v1/payees`, `GET /v1/payees` | owner | Add a payee (name check, then cooling-off), list payees |
+| `POST /v1/payees/:id/disable` | owner | Disable a payee. Payees are never edited |
 | `POST /v1/wallet/topups` | owner | Start a top-up on a funding rail |
-| `POST /v1/webhooks/:rail/:provider` | rails | Verified issuer and funding webhooks |
+| `POST /v1/webhooks/:rail/:provider` | rails | Verified issuer, transfer, bill and funding webhooks, including real-time card authorisations |
 
 - **Errors** always have the shape `{ error: { code, message, details } }`.
 - **Lists** use cursor pagination.
 
 ### MCP tools
 
-`request_spend`, `check_budget`, `get_intent_status`, `get_receipt`. Each tool's description tells the agent to state its task and reason honestly, because the reason is checked.
+`request_spend` (takes a rail), `list_payees` (read-only), `check_budget`, `get_intent_status`, `get_receipt`. Each tool's description tells the agent to state its task and reason honestly, because the reason is checked.
 
 ### Caching
 
@@ -335,7 +352,7 @@ Balances and budgets are never cached. They are read with a row lock inside the 
 | Agent key lookup | In-process LRU by key prefix | 5 min, busted on pause or rotate | Pause is also checked in the transaction |
 | FX quote | Database row | 60 s expiry | The lock is the source of truth |
 | Issuer health | In-process, from `issuer_attempts` | 10 s | Affects routing order only |
-| Intent-check result | Database, keyed by hash of (mandate version, merchant, normalised reason) | 24 h | Same question, same answer |
+| Intent-check result | Database, keyed by hash of (mandate version, rail, payee, normalised reason) | 24 h | Same question, same answer |
 
 ### Performance plan
 
@@ -406,11 +423,12 @@ Two families only (owner decision, 2026-12-03; replaces Instrument Serif for dis
 | --- | --- | --- |
 | Inbox | Approve or reject in two taps | `IntentCard`, `SealButton`, `ReasonDiff` |
 | Agents | Create, pause, rotate keys | `AgentRow`, `KeyReveal` |
-| Mandate | Authority as a decree on bone | `MandateEditor`, `MerchantRules`, `BudgetMeter` |
+| Mandate | Authority as a decree on bone | `MandateEditor`, `PayeeRules`, `BudgetMeter` |
+| Payees | Who money may go to | `PayeeRow`, `NameCheck`, `CoolingOffBadge` |
 | Intent detail | The story of one payment | `DecisionTimeline`, `FxLock`, `IssuerTrail` |
 | Receipts | Search, export, verify | `ReceiptPaper`, `ChainVerifier` |
 | Wallet | Balance, top-ups, ledger | `LedgerTable`, `TopUpSheet` |
-| Rails | Issuer health, failovers | `IssuerHealthStrip`, `BreakerBadge` |
+| Rails | Issuer, transfer and biller health, failovers | `RailHealthStrip`, `BreakerBadge` |
 
 ### Landing page
 
@@ -429,11 +447,11 @@ Two families only (owner decision, 2026-12-03; replaces Instrument Serif for dis
 | 1 | Repo skeleton, tooling, CI | Typecheck, lint and test pass locally and in CI |
 | 2 | `Money` and ledger in `domain` | Property tests prove every transaction sums to zero per currency |
 | 3 | Mandate and hard-rule policy | 30+ table-driven tests across all rules |
-| 4 | Database schema, migrations, RLS | Migrations apply on `ase-dev`; RLS tests pass |
+| 4 | Payees and rail rules in `domain` (ADR 0004), then database schema, migrations, RLS | Migrations apply on `ase-dev`; RLS tests pass |
 | 5 | `SubmitSpendIntent` and REST endpoint | Same idempotency key twice returns the same intent |
 | 6 | Intent checker (Claude) and decision merge | The LLM can't loosen a decision. Real-issuer planning starts here |
 | 7 | FX quote and lock | Expired quotes rejected; tolerance triggers review |
-| 8 | `IssuerAdapter`, mock issuer, router, failover, breaker, first real sandbox | 1,000 chaos runs with 0 duplicate live cards |
+| 8 | Rail adapters: mock card issuer with real-time authorisation, mock biller, Monnify transfer sandbox, router, failover rules per rail, breaker | 1,000 chaos runs with 0 duplicate live cards and 0 duplicate transfers, with injected timeouts |
 | 9 | Webhooks, settlement, voids | Replayed webhooks change nothing |
 | 10 | Receipt sealer and chain verifier | Any tampering fails verification |
 | 11 | MCP server | Claude Desktop pays the mock Vercel end to end |
