@@ -236,10 +236,10 @@ Decisions for you first.
 - Tests run on your machine without Docker, and CI checks a real Postgres.
 - Unit 4 is larger than first planned, because of ADR 0004.
 
-## 6. Changes found during the build (for approval)
+## 6. Changes found during the build
 
-These came out of the Engineer and Reviewer phases. They are in the code;
-each one needs your OK, and can be reversed with a new migration.
+These came out of the Engineer and Reviewer phases. All three were
+approved on 2026-12-04.
 
 1. **`fx_quotes.locked_at` may be set once.** Section 2.5 lists `fx_quotes`
    as fully append-only. Locking a quote is a one-time step that happens
@@ -258,3 +258,10 @@ each one needs your OK, and can be reversed with a new migration.
    `failed`.** A card can be issued and used, or the issue can fail, while
    the intent is still `funding`. Unit 5 cross-checks this table against the
    domain lifecycle (A7) and removes any edge the domain does not have.
+4. **Applied to ase-dev on 2026-12-04** through the Supabase connector,
+   one connector migration per file, each also writing the runner's
+   `schema_migrations` row (name and SHA-256), so `pnpm db:migrate` sees
+   them as applied. The advisors then led to migration 0008 (pinned
+   `search_path`, `auth.uid()` evaluated once per statement) and to the
+   runner locking `schema_migrations` away from `anon`, `authenticated`
+   and `ase_app`.
