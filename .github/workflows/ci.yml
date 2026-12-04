@@ -33,3 +33,44 @@ jobs:
       - run: pnpm format:check
 
       - run: pnpm turbo run typecheck lint test
+
+  # The unit tests use PGlite (Postgres in WebAssembly). This job applies the
+  # same migrations to a real Postgres server, so a PGlite difference cannot
+  # hide a broken migration (ADR 0005, section 2.8). The container runs on
+  # GitHub's machine, not on the development laptop.
+  migrations:
+    name: migrations on real Postgres
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Add the Supabase stand-in (roles and auth schema)
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f packages/db/src/test-support/supabase-standin.sql
+      - name: Apply migrations
+        run: pnpm db:migrate
+      - name: Apply again (must change nothing)
+        run: pnpm db:migrate | tee second-run.txt && grep -q "Nothing to do." second-run.txt
+      - name: Check every table has row-level security on
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -tAc "
+            select count(*) from pg_tables
+            where schemaname = 'public' and tablename <> 'schema_migrations' and not rowsecurity
+          " | tee no-rls.txt
+          test "$(cat no-rls.txt)" = "0"
