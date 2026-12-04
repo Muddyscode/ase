@@ -1,0 +1,22 @@
+{
+  "name": "@ase/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Database tooling: the migration runner and the schema, RLS and append-only tests (ADR 0005).",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "migrate": "tsx --env-file-if-exists=../../.env src/migrate-cli.ts"
+  },
+  "dependencies": {
+    "postgres": "3.4.9"
+  },
+  "devDependencies": {
+    "@ase/config": "workspace:*",
+    "@electric-sql/pglite": "0.5.16",
+    "@types/node": "^24.0.0",
+    "tsx": "^4.23.15"
+  }
+}

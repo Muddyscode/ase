@@ -1,0 +1,7 @@
+{
+  "extends": "@ase/config/tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src", "*.config.js"]
+}

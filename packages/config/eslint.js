@@ -10,6 +10,7 @@
  *   contracts    imports nothing internal
  *   ui           imports nothing internal
  *   config       imports nothing internal
+ *   db           imports nothing internal (database tooling, ADR 0005)
  *   app          (apps/*) imports anything
  */
 import { builtinModules } from "node:module";
@@ -17,7 +18,7 @@ import js from "@eslint/js";
 import { defineConfig, globalIgnores } from "eslint/config";
 import tseslint from "typescript-eslint";
 
-/** @typedef {"domain" | "application" | "adapters" | "contracts" | "ui" | "config" | "app"} Layer */
+/** @typedef {"domain" | "application" | "adapters" | "contracts" | "ui" | "config" | "db" | "app"} Layer */
 
 /** @type {Record<Layer, readonly string[] | null>} null means no restriction. */
 const ALLOWED_INTERNAL = {
@@ -27,10 +28,11 @@ const ALLOWED_INTERNAL = {
   contracts: [],
   ui: [],
   config: [],
+  db: [],
   app: null,
 };
 
-const PACKAGE_DIRS = ["domain", "application", "adapters", "contracts", "ui", "config"];
+const PACKAGE_DIRS = ["domain", "application", "adapters", "contracts", "ui", "config", "db"];
 const APP_DIRS = ["api", "worker", "mcp", "web"];
 
 /**

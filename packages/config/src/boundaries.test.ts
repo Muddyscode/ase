@@ -48,6 +48,10 @@ const violations: Array<[Layer, string]> = [
   ["contracts", 'import { x } from "@ase/domain";'],
   ["ui", 'import { x } from "@ase/domain";'],
   ["app", 'import { x } from "../../../packages/adapters/src/index";'],
+  ["db", 'import { x } from "@ase/domain";'],
+  ["domain", 'import { x } from "@ase/db";'],
+  ["application", 'import { x } from "@ase/db";'],
+  ["adapters", 'import { x } from "@ase/db";'],
 ];
 
 const legal: Array<[Layer, string]> = [
@@ -56,6 +60,7 @@ const legal: Array<[Layer, string]> = [
   ["application", 'import { x } from "@ase/domain";'],
   ["adapters", 'import { x } from "@ase/application";\nimport { y } from "@ase/domain";'],
   ["contracts", 'import { z } from "zod";'],
+  ["db", 'import postgres from "postgres";\nimport { readFile } from "node:fs/promises";'],
   ["app", 'import { x } from "@ase/adapters";\nimport { y } from "@ase/contracts";'],
 ];
 
