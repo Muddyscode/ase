@@ -43,9 +43,8 @@ export default function Home() {
           <div className="wrap stack stack--center">
             <h1>Your agents can do everything except pay.</h1>
             <p className="lede">
-              Àṣẹ lets Nigerian businesses hand spending to their AI agents: dollar cards that
-              don&rsquo;t wait on a phone at 3am, naira transfers to the people you already pay, and
-              a receipt that explains every one.
+              Àṣẹ lets a business hand spending to its AI agents. Grant authority once, for a
+              purpose and within limits, and every payment explains itself.
             </p>
             <div className="actions">
               <Button href="#mandate">See how it works</Button>
