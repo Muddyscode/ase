@@ -235,3 +235,26 @@ Decisions for you first.
   business's data; it returns nothing.
 - Tests run on your machine without Docker, and CI checks a real Postgres.
 - Unit 4 is larger than first planned, because of ADR 0004.
+
+## 6. Changes found during the build (for approval)
+
+These came out of the Engineer and Reviewer phases. They are in the code;
+each one needs your OK, and can be reversed with a new migration.
+
+1. **`fx_quotes.locked_at` may be set once.** Section 2.5 lists `fx_quotes`
+   as fully append-only. Locking a quote is a one-time step that happens
+   after the quote is created, so the guard allows exactly one change:
+   `locked_at` from null to a time no later than `expires_at`. Every other
+   column, and any second change, is refused. The alternative is a separate
+   append-only `fx_locks` table, which is one more join for the same rule.
+2. **Mandate versions arrive in order (migration 0007).** The blueprint says
+   "one active mandate per agent", and the active mandate is the highest
+   version that is not revoked and has started. A trigger now refuses a
+   first version other than 1, any version other than previous + 1, and a
+   version that starts before the one it replaces. Revoking the newest
+   version leaves the agent with no active mandate; it does not fall back
+   to the older one.
+3. **The lifecycle table allows `funding` to `settled`, `voided` and
+   `failed`.** A card can be issued and used, or the issue can fail, while
+   the intent is still `funding`. Unit 5 cross-checks this table against the
+   domain lifecycle (A7) and removes any edge the domain does not have.
