@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { MANDATE_SLOTS, type Slot } from "../_lib/demo";
 import { ActionButton } from "./Button";
+import morningGrant from "../_photos/morning-grant.jpg";
+import { Photo } from "./Photo";
 import { Seal } from "./Seal";
 
 type Choice = Record<Slot["key"], number>;
@@ -71,9 +73,14 @@ export function MandateBuilder() {
             )}
           </div>
         </div>
-        <div className="shift-art">
+        <Photo
+          src={morningGrant}
+          alt="Morning light at a desk. A business owner's thumb rests over a phone, about to confirm."
+          sizes="(min-width: 900px) 50vw, 100vw"
+          className="shift-art"
+        >
           <Seal closed={granted} hairline />
-        </div>
+        </Photo>
       </div>
     </section>
   );

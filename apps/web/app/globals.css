@@ -630,22 +630,6 @@ button {
   }
 }
 
-.shift-art {
-  min-width: 0;
-  display: flex;
-  justify-content: flex-start;
-}
-
-/* The one bold shape: it runs off the edge of the screen. */
-.shift-art .seal {
-  flex: none;
-  width: 140vw;
-  max-width: none;
-  /* Centred on small screens, so the dot shows and the ring bleeds off both sides. */
-  margin-left: calc(-20vw - var(--gutter));
-  color: var(--text);
-}
-
 /* Seal */
 
 .seal {
@@ -1304,11 +1288,6 @@ button {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 
-  .shift-art .seal {
-    width: 62vw;
-    margin-left: 4vw;
-  }
-
   .dev-grid {
     grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
     align-items: start;
@@ -1359,5 +1338,149 @@ button {
 
   .preloader {
     display: none;
+  }
+}
+
+/* Photographs */
+
+.photo {
+  position: relative;
+  margin: 0;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.photo-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Edge to edge, whatever the page width. */
+.photo--band {
+  width: 100%;
+  margin-top: var(--space);
+  aspect-ratio: 16 / 9;
+  max-height: 80vh;
+}
+
+.hero-photo .photo-img {
+  /* The phone and lamp sit right of centre; keep them on narrow screens. */
+  object-position: 62% 50%;
+}
+
+.hero-photo + .wall {
+  margin-top: calc(var(--space) / 2);
+}
+
+.customers-photo .photo-img {
+  object-position: 55% 50%;
+}
+
+/* Mandate: the seal closes over the photo. */
+.shift-art {
+  width: calc(100% + 2 * var(--gutter));
+  margin-inline: calc(-1 * var(--gutter));
+  aspect-ratio: 4 / 5;
+  display: grid;
+  place-items: center;
+}
+
+.shift-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgb(13 18 48 / 0.28);
+}
+
+.shift-art .photo-img {
+  position: absolute;
+  inset: 0;
+}
+
+.shift-art .seal {
+  position: relative;
+  z-index: 1;
+  width: 78%;
+  color: #eee7d8;
+}
+
+.shift-art .seal--hairline .seal-ring {
+  stroke-width: 0.6;
+}
+
+.dev-note {
+  font-family: var(--mono);
+  font-size: 16px;
+  color: var(--muted);
+}
+
+/* Approval: the photo beside the card. */
+.approval-grid {
+  display: grid;
+  gap: var(--gap);
+  justify-items: center;
+  margin-top: calc(var(--space) / 2);
+}
+
+.approval-grid .approval {
+  margin-top: 0;
+}
+
+.approval-photo {
+  width: calc(100% + 2 * var(--gutter));
+  margin-inline: calc(-1 * var(--gutter));
+  aspect-ratio: 4 / 5;
+  max-height: 80vh;
+}
+
+.approval-photo .photo-img {
+  object-position: 50% 40%;
+}
+
+/* Receipts: the two home rails, transfer and bill. */
+.rails-photos {
+  display: grid;
+  gap: var(--gap);
+  margin-top: var(--space);
+}
+
+.rails-photo {
+  aspect-ratio: 3 / 2;
+}
+
+.rails-photo:first-child .photo-img {
+  object-position: 72% 50%;
+}
+
+.rails-photo:last-child .photo-img {
+  object-position: 70% 50%;
+}
+
+@media (min-width: 900px) {
+  .shift-art {
+    /* Run off the right edge of the screen. */
+    width: calc(100% + var(--edge));
+    margin-inline: 0 calc(-1 * var(--edge));
+    border-radius: var(--radius) 0 0 var(--radius);
+  }
+
+  .approval-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    justify-items: start;
+    gap: var(--space);
+  }
+
+  .approval-photo {
+    /* Run off the left edge of the screen. */
+    width: calc(100% + var(--edge));
+    margin-inline: calc(-1 * var(--edge)) 0;
+    border-radius: 0 var(--radius) var(--radius) 0;
+  }
+
+  .rails-photos {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
