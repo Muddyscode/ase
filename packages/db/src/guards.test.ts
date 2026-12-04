@@ -320,3 +320,46 @@ describe("rail attempts", () => {
     ).toMatch(/only the outcome may change/);
   });
 });
+
+describe("mandate versions (one active mandate per agent)", () => {
+  const insert = (version: number, activeFrom: string) =>
+    attempt(
+      `insert into mandates (workspace_id, agent_id, version, purpose, currency, period,
+         budget_minor, single_cap_minor, approval_threshold_minor, payee_rules,
+         max_requests_per_hour, active_from)
+       values ($1, $2, $3, 'Rider payouts', 'NGN', 'week', 20000000, 500000, 400000,
+         '{"transfer": {"payeeIds": [], "tags": ["riders"]}}', 60, $4)`,
+      [a.workspaceId, a.agentId, version, activeFrom],
+    );
+
+  it("accepts the next version", async () => {
+    expect(await insert(3, "2999-01-01T00:00:00Z")).toBeNull();
+  });
+
+  it.each([
+    [5, "2999-01-01T00:00:00Z", /must be 3, got 5/],
+    [2, "2999-01-01T00:00:00Z", /must be 3, got 2/],
+    [3, "2000-01-01T00:00:00Z", /cannot start before/],
+  ] as const)("refuses version %i starting %s", async (version, activeFrom, error) => {
+    expect(await insert(version, activeFrom)).toMatch(error);
+  });
+
+  it("refuses a first mandate that is not version 1", async () => {
+    const agent = randomUUID();
+    const result = await attempt(
+      `with new_agent as (
+         insert into agents (id, workspace_id, name, api_key_hash, key_prefix)
+         values ($2, $1, 'Second agent', repeat('b', 64), 'ase_second')
+         returning id
+       )
+       insert into mandates (workspace_id, agent_id, version, purpose, currency, period,
+         budget_minor, single_cap_minor, approval_threshold_minor, payee_rules,
+         max_requests_per_hour, active_from)
+       select $1, id, 2, 'Ads', 'USD', 'month', 50000, 10000, 5000,
+         '{"card": {"mode": "allow", "merchants": ["meta.com"]}}', 10, now()
+       from new_agent`,
+      [a.workspaceId, agent],
+    );
+    expect(result).toMatch(/must be version 1/);
+  });
+});

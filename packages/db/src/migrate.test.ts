@@ -17,9 +17,10 @@ const m = (name: string, sql: string): Migration => ({ name, sql, checksum: chec
 describe("migrate", () => {
   it("applies the repo's migrations, and a second run changes nothing", async () => {
     const db = await freshDatabase();
-    const again = await migrate(pgliteTarget(db), await loadMigrations(MIGRATIONS_DIR));
+    const all = await loadMigrations(MIGRATIONS_DIR);
+    const again = await migrate(pgliteTarget(db), all);
     expect(again.applied).toEqual([]);
-    expect(again.skipped).toHaveLength(6);
+    expect(again.skipped).toEqual(all.map((x) => x.name));
   });
 
   it("refuses a migration that changed after it was applied", async () => {

@@ -42,7 +42,7 @@ function mandate(over: Record<string, string>): string {
   const cols: Record<string, string> = {
     workspace_id: `'{workspaceId}'`,
     agent_id: `'{agentId}'`,
-    version: "9",
+    version: "3",
     purpose: "'Cloud'",
     currency: "'USD'",
     period: "'month'",
