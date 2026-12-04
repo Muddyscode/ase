@@ -62,6 +62,27 @@ export async function loadMigrations(dir: string): Promise<Migration[]> {
 /** A fixed key for pg_advisory_xact_lock, so two runners never interleave. */
 const LOCK_KEY = 4_204_017;
 
+/**
+ * Only the migration owner may see or change schema_migrations. Supabase
+ * grants new public tables to its Data API roles, and a migration may grant
+ * "all tables in schema public" to a role, so this runs at the start and
+ * again inside every migration's transaction. A role that could write here
+ * could mark a security fix as applied, and the runner would skip it.
+ */
+export const LOCK_DOWN = `
+  revoke all on public.schema_migrations from public;
+  alter table public.schema_migrations enable row level security;
+  do $$
+  declare r text;
+  begin
+    foreach r in array array['anon', 'authenticated', 'service_role', 'ase_app'] loop
+      if exists (select 1 from pg_roles where rolname = r) then
+        execute format('revoke all on public.schema_migrations from %I', r);
+      end if;
+    end loop;
+  end $$;
+`;
+
 export interface MigrateResult {
   readonly applied: readonly string[];
   readonly skipped: readonly string[];
@@ -77,8 +98,8 @@ export async function migrate(
       checksum text not null,
       applied_at timestamptz not null default now()
     );
-    revoke all on public.schema_migrations from public;
   `);
+  await db.exec(LOCK_DOWN);
 
   const applied: string[] = [];
   const skipped: string[] = [];
@@ -95,6 +116,7 @@ export async function migrate(
         return false;
       }
       await tx.exec(m.sql);
+      await tx.exec(LOCK_DOWN);
       await tx.rows("insert into public.schema_migrations (name, checksum) values ($1, $2)", [
         m.name,
         m.checksum,

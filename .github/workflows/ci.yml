@@ -71,6 +71,6 @@ jobs:
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -tAc "
             select count(*) from pg_tables
-            where schemaname = 'public' and tablename <> 'schema_migrations' and not rowsecurity
+            where schemaname = 'public' and not rowsecurity
           " | tee no-rls.txt
           test "$(cat no-rls.txt)" = "0"

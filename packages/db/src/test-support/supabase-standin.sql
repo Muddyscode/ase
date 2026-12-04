@@ -12,3 +12,10 @@ $$;
 grant usage on schema auth to anon, authenticated;
 grant execute on function auth.uid() to anon, authenticated;
 grant usage on schema public to anon, authenticated;
+
+-- Supabase grants every new table, sequence and function in public to the
+-- Data API roles by default. Our migrations must take these away where
+-- they are not wanted, so the stand-in grants them too.
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema public grant all on functions to anon, authenticated, service_role;

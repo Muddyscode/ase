@@ -23,6 +23,21 @@ describe("migrate", () => {
     expect(again.skipped).toEqual(all.map((x) => x.name));
   });
 
+  it("keeps its own bookkeeping table away from the Data API roles", async () => {
+    const db = await freshDatabase();
+    const { rows } = await db.query<{ role: string; any: boolean; rls: boolean }>(
+      `select r as role,
+         has_table_privilege(r, 'public.schema_migrations', 'select, insert, update, delete') as any,
+         (select relrowsecurity from pg_class where oid = 'public.schema_migrations'::regclass) as rls
+       from unnest(array['anon', 'authenticated', 'ase_app']) as r`,
+    );
+    expect(rows).toEqual([
+      { role: "anon", any: false, rls: true },
+      { role: "authenticated", any: false, rls: true },
+      { role: "ase_app", any: false, rls: true },
+    ]);
+  });
+
   it("refuses a migration that changed after it was applied", async () => {
     const db = await PGlite.create();
     await migrate(pgliteTarget(db), [m("0001_a.sql", "create table a (x int);")]);
