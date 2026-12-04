@@ -1,0 +1,217 @@
+/**
+ * Check constraints (ADR 0005, section 2.4): each row here breaks exactly one
+ * rule and must be refused by the database itself.
+ */
+import type { PGlite } from "@electric-sql/pglite";
+import { beforeAll, describe, expect, it } from "vitest";
+import { freshDatabase } from "./test-support/pglite";
+import { seedWorkspace, type SeededWorkspace } from "./test-support/seed";
+
+let db: PGlite;
+let s: SeededWorkspace;
+
+beforeAll(async () => {
+  db = await freshDatabase();
+  s = await seedWorkspace(db, "Workspace A");
+});
+
+/** Ids are filled in at run time: tables are built before beforeAll runs. */
+const fill = (sql: string) =>
+  sql.replace(/\{(\w+)\}/g, (_m, key: string) => String(s[key as keyof SeededWorkspace]));
+
+async function refused(template: string): Promise<string | null> {
+  const sql = fill(template);
+  const rollback = new Error("rollback");
+  try {
+    await db.transaction(async (tx) => {
+      await tx.exec(sql);
+      throw rollback;
+    });
+  } catch (error) {
+    if (error === rollback) return null;
+    const message = (error as Error).message;
+    // A typo in a test must not pass as "refused".
+    if (/syntax error|does not exist|invalid input syntax/.test(message)) throw error;
+    return message;
+  }
+  return null;
+}
+
+/** A valid mandate insert, with one column swapped for a bad value. */
+function mandate(over: Record<string, string>): string {
+  const cols: Record<string, string> = {
+    workspace_id: `'{workspaceId}'`,
+    agent_id: `'{agentId}'`,
+    version: "9",
+    purpose: "'Cloud'",
+    currency: "'USD'",
+    period: "'month'",
+    budget_minor: "1000",
+    single_cap_minor: "500",
+    approval_threshold_minor: "100",
+    payee_rules: `'{"card": {"mode": "deny", "merchants": []}}'`,
+    max_requests_per_hour: "10",
+    active_from: "now()",
+    ...over,
+  };
+  return `insert into mandates (${Object.keys(cols).join(", ")}) values (${Object.values(cols).join(", ")})`;
+}
+
+/** A valid card intent insert, with columns swapped. */
+function intent(over: Record<string, string>): string {
+  const cols: Record<string, string> = {
+    workspace_id: `'{workspaceId}'`,
+    agent_id: `'{agentId}'`,
+    mandate_id: `'{usdMandateId}'`,
+    idempotency_key: `'k-${Math.random()}'`,
+    request_hash: `'${"e".repeat(64)}'`,
+    rail: "'card'",
+    amount_minor: "100",
+    currency: "'USD'",
+    merchant: "'openai.com'",
+    task: "'t'",
+    reason: "'r'",
+    ...over,
+  };
+  return `insert into spend_intents (${Object.keys(cols).join(", ")}) values (${Object.values(cols).join(", ")})`;
+}
+
+it("the baseline rows are accepted", async () => {
+  expect(await refused(mandate({}))).toBeNull();
+  expect(await refused(intent({}))).toBeNull();
+});
+
+describe("mandates", () => {
+  it.each([
+    ["zero budget", { budget_minor: "0", single_cap_minor: "0", approval_threshold_minor: "0" }],
+    ["cap above budget", { single_cap_minor: "1001" }],
+    ["threshold above cap", { approval_threshold_minor: "501" }],
+    ["negative threshold", { approval_threshold_minor: "-1" }],
+    ["unknown currency", { currency: "'GBP'" }],
+    ["unknown period", { period: "'year'" }],
+    ["blank purpose", { purpose: "'   '" }],
+    ["no rails", { payee_rules: "'{}'" }],
+    ["an unknown rail", { payee_rules: `'{"wire": {}}'` }],
+    [
+      "a transfer rule in a dollar mandate",
+      { payee_rules: `'{"transfer": {"payeeIds": [], "tags": ["x"]}}'` },
+    ],
+    ["a card rule in a naira mandate", { currency: "'NGN'" }],
+    ["zero requests an hour", { max_requests_per_hour: "0" }],
+    ["revoked before active", { revoked_at: "now() - interval '1 day'" }],
+    ["another workspace's agent", { agent_id: "gen_random_uuid()" }],
+  ])("refuses %s", async (_name, over) => {
+    expect(await refused(mandate(over))).not.toBeNull();
+  });
+});
+
+describe("spend intents", () => {
+  it.each([
+    ["zero amount", { amount_minor: "0" }],
+    ["a card without a merchant", { merchant: "null" }],
+    ["a card with a payee", { payee_id: `'{payeeId}'` }],
+    ["a naira card", { currency: "'NGN'" }],
+    ["a transfer without a payee", { rail: "'transfer'", currency: "'NGN'", merchant: "null" }],
+    [
+      "a transfer that names a merchant",
+      { rail: "'transfer'", currency: "'NGN'", payee_id: `'{payeeId}'` },
+    ],
+    [
+      "a dollar transfer",
+      { rail: "'transfer'", currency: "'USD'", merchant: "null", payee_id: `'{payeeId}'` },
+    ],
+    [
+      "a merchant-initiated transfer",
+      {
+        rail: "'transfer'",
+        currency: "'NGN'",
+        merchant: "null",
+        payee_id: `'{payeeId}'`,
+        origin: "'merchant_initiated'",
+        mandate_id: `'{ngnMandateId}'`,
+      },
+    ],
+    ["a malformed request hash", { request_hash: "'abc'" }],
+    ["the same idempotency key twice", { idempotency_key: "'key-card'" }],
+    ["an unknown status", { status: "'paid'" }],
+  ])("refuses %s", async (_name, over) => {
+    expect(await refused(intent(over))).not.toBeNull();
+  });
+});
+
+describe("everything else", () => {
+  it.each([
+    [
+      "a card number in last4",
+      `insert into cards (workspace_id, intent_id, mandate_id, issuer_id, issuer_card_ref, last4,
+         kind, merchant, limit_minor, expires_at)
+       values ('{workspaceId}', '{cardIntentId}', '{usdMandateId}', 'mock', 'r2',
+         '4242424242424242', 'single_use', 'openai.com', 100, now())`,
+    ],
+    [
+      "a second live single-use card for one intent",
+      `insert into cards (workspace_id, intent_id, mandate_id, issuer_id, issuer_card_ref, last4,
+         kind, merchant, limit_minor, expires_at)
+       values ('{workspaceId}', '{cardIntentId}', '{usdMandateId}', 'other', 'r3',
+         '1111', 'single_use', 'openai.com', 100, now())`,
+    ],
+    [
+      "a recurring card without a period cap",
+      `insert into cards (workspace_id, intent_id, mandate_id, issuer_id, issuer_card_ref, last4,
+         kind, merchant, limit_minor, expires_at)
+       values ('{workspaceId}', '{cardIntentId}', '{usdMandateId}', 'mock', 'r4',
+         '1111', 'recurring', 'openai.com', 100, now())`,
+    ],
+    [
+      "a nine-digit account number",
+      `insert into payees (workspace_id, kind, label, bank_code, account_number, verified_name, added_by)
+       values ('{workspaceId}', 'bank_account', 'X', '058', '012345678', 'X', '{ownerId}')`,
+    ],
+    [
+      "a bank payee without a verified name",
+      `insert into payees (workspace_id, kind, label, bank_code, account_number, added_by)
+       values ('{workspaceId}', 'bank_account', 'X', '058', '0123456780', '{ownerId}')`,
+    ],
+    [
+      "a biller with bank details",
+      `insert into payees (workspace_id, kind, label, biller_id, customer_ref, bank_code, added_by)
+       values ('{workspaceId}', 'biller', 'X', 'ikedc', '4501', '058', '{ownerId}')`,
+    ],
+    [
+      "a cooling-off period under an hour",
+      `update workspaces set payee_cooling_off_minutes = 59 where id = '{workspaceId}'`,
+    ],
+    [
+      "a second receipt with no previous hash",
+      `insert into receipts (workspace_id, intent_id, seq, body, hash)
+       values ('{workspaceId}', '{transferIntentId}', 2, '{}', '${"a".repeat(64)}')`,
+    ],
+    [
+      "a receipt seq used twice",
+      `insert into receipts (workspace_id, intent_id, seq, body, hash)
+       values ('{workspaceId}', '{transferIntentId}', 1, '{}', '${"a".repeat(64)}')`,
+    ],
+    [
+      "a zero ledger line",
+      `insert into ledger_entries (workspace_id, txn_id, account_id, amount_minor, currency)
+       values ('{workspaceId}', gen_random_uuid(), '{walletId}', 0, 'NGN')`,
+    ],
+    [
+      "an agent key stored in plain text",
+      `insert into agents (workspace_id, name, api_key_hash, key_prefix)
+       values ('{workspaceId}', 'X', 'ase_live_secret', 'ase_xyz1')`,
+    ],
+    [
+      "a decision by someone who is not a user id",
+      `insert into decisions (workspace_id, intent_id, outcome, checks, decided_by)
+       values ('{workspaceId}', '{cardIntentId}', 'approve', '[]', 'the boss')`,
+    ],
+    [
+      "a dollar card authorisation in naira",
+      `insert into card_authorisations (workspace_id, card_id, intent_id, amount_minor, currency, outcome)
+       values ('{workspaceId}', '{cardId}', '{cardIntentId}', 100, 'NGN', 'approve')`,
+    ],
+  ])("refuses %s", async (_name, sql) => {
+    expect(await refused(sql)).not.toBeNull();
+  });
+});
