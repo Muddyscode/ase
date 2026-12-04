@@ -1,6 +1,6 @@
 # ADR 0005: Schema, migrations and row-level security (Unit 4)
 
-- Status: Proposed. Awaiting owner approval.
+- Status: Accepted (2026-12-04). Approved as proposed, including A1 to A12.
 - Date: 2026-12-04
 - Unit: 4 (payees and rail rules in `domain`, then database schema,
   migrations, RLS)
