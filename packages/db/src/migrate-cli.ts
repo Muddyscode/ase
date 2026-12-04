@@ -9,6 +9,14 @@ import postgres from "postgres";
 import { loadMigrations, migrate } from "./migrate";
 import { postgresTarget } from "./postgres-target";
 
+// Read the repo's .env if there is one. In CI, DATABASE_URL comes from the
+// job's environment instead, so a missing file is not an error.
+try {
+  process.loadEnvFile(fileURLToPath(new URL("../../../.env", import.meta.url)));
+} catch (error) {
+  if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+}
+
 const url = process.env["DATABASE_URL"];
 if (url === undefined || url === "") {
   console.error("DATABASE_URL is not set. Put the Supabase session pooler URL in .env.");

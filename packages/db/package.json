@@ -8,7 +8,7 @@
     "typecheck": "tsc --noEmit -p .",
     "lint": "eslint .",
     "test": "vitest run",
-    "migrate": "tsx --env-file-if-exists=../../.env src/migrate-cli.ts"
+    "migrate": "tsx src/migrate-cli.ts"
   },
   "dependencies": {
     "postgres": "3.4.9"
