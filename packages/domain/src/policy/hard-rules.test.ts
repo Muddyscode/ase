@@ -2,9 +2,20 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { AgentId } from "../mandate/ids";
 import { revokeMandate, type Mandate } from "../mandate/mandate";
-import { MAX_MINOR } from "../money/money";
-import type { Money } from "../money/money";
-import { AGENT, lagos, mandate, ngn, NOON_WEDNESDAY, usd } from "../test-support/fixtures";
+import { MAX_MINOR, Money } from "../money/money";
+import {
+  AGENT,
+  lagos,
+  mandate,
+  meter,
+  ngn,
+  ngnMandate,
+  NOON_WEDNESDAY,
+  rider,
+  usd,
+} from "../test-support/fixtures";
+import { WorkspaceId } from "../ledger/ids";
+import { PayeeId, type Payee } from "../payee/payee";
 import { instant, type Instant } from "../time/instant";
 import { timeWindow } from "../time/period";
 import {
@@ -40,10 +51,12 @@ function input(o: Overrides = {}): HardRuleInput {
     request: {
       agentId: AgentId(o.requestAgent ?? AGENT),
       amount: o.amount ?? usd(2_000n),
+      rail: "card",
       merchant: o.merchant ?? "vercel.com",
     },
     agent: { id: AGENT, status: o.agentStatus ?? "active" },
     mandate: o.mandate === undefined ? mandate() : o.mandate,
+    payee: null,
     usage: { periodSpent: o.spent ?? usd(0n), requestsInLastHour: o.requests ?? 0 },
     now: instant(o.now ?? NOON_WEDNESDAY),
   };
@@ -126,7 +139,7 @@ const TABLES: Record<HardRule, Row[]> = {
     ["budget already used up", { spent: usd(50_000n) }, "block", "over_period_budget"],
     ["request in naira", { amount: ngn(2_000n) }, "block", "currency_not_in_mandate"],
   ],
-  merchant_allowed: [
+  payee_allowed: [
     ["listed merchant", {}, "pass", null],
     ["listed merchant, different case and www", { merchant: " WWW.OpenAI.com " }, "pass", null],
     ["unlisted merchant", { merchant: "aws.amazon.com" }, "block", "merchant_not_allowed"],
@@ -145,7 +158,7 @@ const TABLES: Record<HardRule, Row[]> = {
     ["empty merchant", { merchant: "" }, "block", "merchant_not_allowed"],
     [
       "deny list, other merchant",
-      { mandate: mandate({ merchants: { mode: "deny", merchants: ["casino.example"] } }) },
+      { mandate: mandate({ payees: { card: { mode: "deny", merchants: ["casino.example"] } } }) },
       "pass",
       null,
     ],
@@ -153,7 +166,7 @@ const TABLES: Record<HardRule, Row[]> = {
       "deny list, denied merchant",
       {
         merchant: "casino.example",
-        mandate: mandate({ merchants: { mode: "deny", merchants: ["casino.example"] } }),
+        mandate: mandate({ payees: { card: { mode: "deny", merchants: ["casino.example"] } } }),
       },
       "block",
       "merchant_not_allowed",
@@ -162,7 +175,7 @@ const TABLES: Record<HardRule, Row[]> = {
       "deny list bypass with a port",
       {
         merchant: "casino.example:443",
-        mandate: mandate({ merchants: { mode: "deny", merchants: ["casino.example"] } }),
+        mandate: mandate({ payees: { card: { mode: "deny", merchants: ["casino.example"] } } }),
       },
       "block",
       "merchant_not_allowed",
@@ -171,7 +184,7 @@ const TABLES: Record<HardRule, Row[]> = {
       "deny list bypass with a path",
       {
         merchant: "casino.example/x",
-        mandate: mandate({ merchants: { mode: "deny", merchants: ["casino.example"] } }),
+        mandate: mandate({ payees: { card: { mode: "deny", merchants: ["casino.example"] } } }),
       },
       "block",
       "merchant_not_allowed",
@@ -180,7 +193,7 @@ const TABLES: Record<HardRule, Row[]> = {
       "deny list bypass with a Cyrillic letter",
       {
         merchant: "cas\u0456no.example",
-        mandate: mandate({ merchants: { mode: "deny", merchants: ["casino.example"] } }),
+        mandate: mandate({ payees: { card: { mode: "deny", merchants: ["casino.example"] } } }),
       },
       "block",
       "merchant_not_allowed",
@@ -274,7 +287,7 @@ describe("evaluateHardRules", () => {
   });
 
   it("records at most 253 characters of the agent's merchant string", () => {
-    const c = check({ merchant: "x".repeat(100_000) }, "merchant_allowed");
+    const c = check({ merchant: "x".repeat(100_000) }, "payee_allowed");
     expect(c.code).toBe("merchant_not_allowed");
     expect(String(c.details.merchant).length).toBe(253);
   });
@@ -416,5 +429,178 @@ describe("properties", () => {
         },
       ),
     );
+  });
+});
+
+/**
+ * Transfers and bills (ADR 0004): the naira fixture mandate, a ₦3,500 payout
+ * to rider Emeka (tagged "riders"), Wednesday noon. It passes every rule.
+ */
+interface SavedOverrides {
+  rail?: "transfer" | "bill";
+  amount?: Money;
+  payeeId?: string;
+  payee?: Payee | null;
+  mandate?: Mandate;
+  now?: number;
+}
+
+function savedInput(o: SavedOverrides = {}): HardRuleInput {
+  const payee = o.payee === undefined ? rider() : o.payee;
+  const m = o.mandate ?? ngnMandate();
+  return {
+    request: {
+      agentId: AGENT,
+      amount: o.amount ?? ngn(350_000n),
+      rail: o.rail ?? "transfer",
+      payeeId: PayeeId(o.payeeId ?? payee?.id ?? "payee_missing"),
+    },
+    agent: { id: AGENT, status: "active" },
+    mandate: m,
+    payee,
+    usage: { periodSpent: Money.of(0n, m.currency), requestsInLastHour: 0 },
+    now: instant(o.now ?? NOON_WEDNESDAY),
+  };
+}
+
+const savedCheck = (o: SavedOverrides, rule: HardRule = "payee_allowed") => {
+  const found = evaluateHardRules(savedInput(o)).checks.find((c) => c.rule === rule);
+  if (found === undefined) throw new Error(`no ${rule} check`);
+  return found;
+};
+
+type SavedRow = [string, SavedOverrides, "pass" | "block", CheckCode | null];
+
+describe("payee_allowed, transfers and bills", () => {
+  const rows: SavedRow[] = [
+    ["rider allowed by tag", {}, "pass", null],
+    [
+      "supplier allowed by id",
+      { payee: rider({ id: PayeeId("payee_supplier"), tags: [] }) },
+      "pass",
+      null,
+    ],
+    ["meter bill allowed by id", { rail: "bill", payee: meter() }, "pass", null],
+    [
+      "payee that does not exist",
+      { payee: null, payeeId: "payee_ghost" },
+      "block",
+      "payee_not_allowed",
+    ],
+    [
+      "payee not in the rule",
+      { payee: rider({ id: PayeeId("payee_x"), tags: ["lekki"] }) },
+      "block",
+      "payee_not_allowed",
+    ],
+    ["disabled payee", { payee: rider({ status: "disabled" }) }, "block", "payee_not_allowed"],
+    [
+      "another workspace's payee",
+      { payee: rider({ workspaceId: WorkspaceId("ws_2") }) },
+      "block",
+      "payee_not_allowed",
+    ],
+    [
+      "bank account sent as a bill",
+      { rail: "bill", payee: rider({ id: PayeeId("payee_meter") }) },
+      "block",
+      "payee_not_allowed",
+    ],
+    [
+      "biller sent as a transfer",
+      { payee: meter({ tags: ["riders"] }) },
+      "block",
+      "payee_not_allowed",
+    ],
+    [
+      "added an hour ago, still cooling off",
+      { payee: rider({ createdAt: lagos(2026, 12, 2, 11), activeFrom: lagos(2026, 12, 3, 11) }) },
+      "block",
+      "payee_cooling_off",
+    ],
+    [
+      "cooling-off ends exactly now",
+      { payee: rider({ createdAt: lagos(2026, 12, 1, 12), activeFrom: NOON_WEDNESDAY }) },
+      "pass",
+      null,
+    ],
+    [
+      "status still says cooling_off, but activeFrom has passed",
+      { payee: rider({ status: "cooling_off" }) },
+      "pass",
+      null,
+    ],
+    [
+      "transfer under a mandate with no transfer rule",
+      {
+        mandate: ngnMandate({ payees: { bill: { payeeIds: [PayeeId("payee_meter")], tags: [] } } }),
+      },
+      "block",
+      "rail_not_in_mandate",
+    ],
+    [
+      "transfer under a dollar card mandate",
+      { mandate: mandate() },
+      "block",
+      "rail_not_in_mandate",
+    ],
+  ];
+  it.each(rows)("%s", (_name, o, outcome, code) => {
+    const c = savedCheck(o);
+    expect(c.outcome).toBe(outcome);
+    expect(c.code).toBe(code);
+  });
+
+  it("a card payment under a naira mandate is blocked as rail_not_in_mandate", () => {
+    const c = check(
+      { mandate: ngnMandate(), amount: usd(2_000n), spent: ngn(0n) },
+      "payee_allowed",
+    );
+    expect(c.code).toBe("rail_not_in_mandate");
+  });
+
+  it("a dollar transfer is blocked by rule 3 as currency_not_in_mandate", () => {
+    const c = savedCheck({ amount: usd(2_000n) }, "single_payment_cap");
+    expect(c.code).toBe("currency_not_in_mandate");
+    expect(c.details).toMatchObject({ rail: "transfer" });
+  });
+
+  it("a naira card payment is blocked by rule 3, whatever the mandate", () => {
+    expect(check({ amount: ngn(2_000n) }, "single_payment_cap").code).toBe(
+      "currency_not_in_mandate",
+    );
+  });
+
+  it("approves the baseline payout, with all eight checks in order", () => {
+    const d = evaluateHardRules(savedInput());
+    expect(d.outcome).toBe("approve");
+    expect(d.checks.map((c) => c.rule)).toEqual(HARD_RULES);
+  });
+
+  it("over ₦4,000 to a rider goes to review", () => {
+    expect(evaluateHardRules(savedInput({ amount: ngn(450_000n) })).outcome).toBe("review");
+  });
+
+  it("records the payee label when allowed, and at most 64 characters of the agent's id", () => {
+    expect(savedCheck({}).details).toMatchObject({ label: "Rider: Emeka O." });
+    const c = savedCheck({ payee: null, payeeId: "p".repeat(10_000) });
+    expect(String(c.details.payeeId).length).toBe(64);
+  });
+
+  it.each([
+    ["a payee passed in for a card payment", { ...input(), payee: rider() }],
+    ["a payee other than the one requested", savedInput({ payeeId: "payee_other" })],
+  ])("refuses caller bugs: %s", (_name, bad) => {
+    expect(() => evaluateHardRules(bad)).toThrow(InvalidPolicyInputError);
+  });
+
+  it.each([
+    ["no rail", { ...savedInput(), request: { agentId: AGENT, amount: ngn(1n) } }],
+    [
+      "blank payee id",
+      { ...savedInput(), payee: null, request: { ...savedInput().request, payeeId: " " } },
+    ],
+  ])("refuses an unusable request: %s", (_name, bad) => {
+    expect(() => evaluateHardRules(bad as HardRuleInput)).toThrow(InvalidSpendRequestError);
   });
 });

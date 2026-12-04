@@ -116,3 +116,33 @@ export {
   type SpendRequest,
   type Usage,
 } from "./policy/hard-rules";
+
+export {
+  DEFAULT_COOLING_OFF_MINUTES,
+  InvalidPayeeError,
+  MAX_COOLING_OFF_MINUTES,
+  MIN_COOLING_OFF_MINUTES,
+  PAYEE_KINDS,
+  PAYEE_KIND_FOR_RAIL,
+  PAYEE_STATUSES,
+  PayeeId,
+  RAILS,
+  createPayee,
+  isPayeeUsable,
+  isRail,
+  maskAccountNumber,
+  payeeActiveFrom,
+  type BankAccountPayee,
+  type BillerPayee,
+  type Payee,
+  type PayeeKind,
+  type PayeeStatus,
+  type Rail,
+} from "./payee/payee";
+export {
+  RAIL_CURRENCY,
+  savedPayeeAllowed,
+  validatePayeeRules,
+  type PayeeRules,
+  type SavedPayeeRule,
+} from "./payee/rules";

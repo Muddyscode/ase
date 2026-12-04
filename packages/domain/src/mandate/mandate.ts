@@ -18,7 +18,7 @@ import {
   type TimeWindow,
 } from "../time/period";
 import type { AgentId, MandateId } from "./ids";
-import { isPlainDomain, MAX_MERCHANTS, normaliseMerchant, type MerchantRule } from "./merchant";
+import { PayeeRulesProblem, validatePayeeRules, type PayeeRules } from "../payee/rules";
 
 export const MAX_PURPOSE_LENGTH = 500;
 export const MAX_REQUESTS_PER_HOUR = 10_000;
@@ -38,7 +38,8 @@ export interface Mandate {
   readonly singlePaymentCap: Money;
   /** Above this, a payment needs a human (review). */
   readonly approvalThreshold: Money;
-  readonly merchants: MerchantRule;
+  /** One rule per rail the agent may use (ADR 0004). A rail with no rule is not allowed. */
+  readonly payees: PayeeRules;
   /** Required, 1 to 10,000 (ADR 0003, A11). */
   readonly maxRequestsPerHour: number;
   /** null means any time. */
@@ -57,7 +58,7 @@ export type MandateChanges = Partial<
     | "periodBudget"
     | "singlePaymentCap"
     | "approvalThreshold"
-    | "merchants"
+    | "payees"
     | "maxRequestsPerHour"
     | "timeWindow"
   >
@@ -94,38 +95,6 @@ function requireMoney(field: string, value: unknown, currency: Currency): Money 
   return value;
 }
 
-function validMerchants(value: unknown): MerchantRule {
-  if (typeof value !== "object" || value === null) {
-    fail("merchants", "must be an allow or deny rule");
-  }
-  const { mode, merchants } = value as { mode?: unknown; merchants?: unknown };
-  if (mode !== "allow" && mode !== "deny") {
-    fail("merchants", 'mode must be "allow" or "deny"');
-  }
-  if (!Array.isArray(merchants)) {
-    fail("merchants", "merchants must be a list");
-  }
-  const list: unknown[] = merchants;
-  if (list.length > MAX_MERCHANTS) {
-    fail("merchants", `at most ${MAX_MERCHANTS} merchants`);
-  }
-  const normalised: string[] = [];
-  for (const m of list) {
-    if (typeof m !== "string") {
-      fail("merchants", "every merchant must be a string");
-    }
-    const n = normaliseMerchant(m);
-    if (!isPlainDomain(n)) {
-      fail("merchants", `merchant ${JSON.stringify(m.slice(0, 64))} is not a plain domain name`);
-    }
-    if (!normalised.includes(n)) normalised.push(n);
-  }
-  if (mode === "allow" && normalised.length === 0) {
-    fail("merchants", "an allow list needs at least one merchant");
-  }
-  return Object.freeze({ mode, merchants: Object.freeze(normalised) });
-}
-
 /** Validate every field and return a frozen Mandate. Throws InvalidMandateError. */
 export function createMandate(input: Mandate): Mandate {
   requireId("id", input.id);
@@ -159,7 +128,13 @@ export function createMandate(input: Mandate): Mandate {
     fail("approvalThreshold", "cannot be more than the single-payment cap");
   }
 
-  const merchants = validMerchants(input.merchants);
+  let payees: PayeeRules;
+  try {
+    payees = validatePayeeRules(input.payees, currency);
+  } catch (error) {
+    if (error instanceof PayeeRulesProblem) fail("payees", error.message);
+    throw error;
+  }
 
   const max = input.maxRequestsPerHour;
   if (!Number.isSafeInteger(max) || max < 1 || max > MAX_REQUESTS_PER_HOUR) {
@@ -193,7 +168,7 @@ export function createMandate(input: Mandate): Mandate {
     periodBudget,
     singlePaymentCap,
     approvalThreshold,
-    merchants,
+    payees,
     maxRequestsPerHour: max,
     timeWindow: window,
     activeFrom: input.activeFrom,

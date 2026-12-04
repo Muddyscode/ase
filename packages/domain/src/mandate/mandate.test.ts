@@ -26,21 +26,21 @@ describe("createMandate", () => {
     const m = mandate();
     expect(m.version).toBe(1);
     expect(Object.isFrozen(m)).toBe(true);
-    expect(Object.isFrozen(m.merchants.merchants)).toBe(true);
+    expect(Object.isFrozen(m.payees.card?.merchants)).toBe(true);
   });
 
   it("trims the purpose and normalises merchants", () => {
     const m = mandate({
       purpose: "  Hosting  ",
-      merchants: { mode: "allow", merchants: [" WWW.Vercel.com. ", "vercel.com"] },
+      payees: { card: { mode: "allow", merchants: [" WWW.Vercel.com. ", "vercel.com"] } },
     });
     expect(m.purpose).toBe("Hosting");
-    expect(m.merchants.merchants).toEqual(["vercel.com"]);
+    expect(m.payees.card?.merchants).toEqual(["vercel.com"]);
   });
 
   it("allows an empty deny list (any merchant) and no time window", () => {
-    const m = mandate({ merchants: { mode: "deny", merchants: [] }, timeWindow: null });
-    expect(m.merchants.mode).toBe("deny");
+    const m = mandate({ payees: { card: { mode: "deny", merchants: [] } }, timeWindow: null });
+    expect(m.payees.card?.mode).toBe("deny");
     expect(m.timeWindow).toBeNull();
   });
 
@@ -75,25 +75,27 @@ describe("createMandate", () => {
     ["cap above budget", "singlePaymentCap", { singlePaymentCap: usd(50_001n) }],
     ["negative threshold", "approvalThreshold", { approvalThreshold: usd(-1n) }],
     ["threshold above cap", "approvalThreshold", { approvalThreshold: usd(10_001n) }],
-    ["unknown merchant mode", "merchants", { merchants: { mode: "maybe", merchants: [] } }],
-    ["empty allow list", "merchants", { merchants: { mode: "allow", merchants: [] } }],
-    ["blank merchant", "merchants", { merchants: { mode: "allow", merchants: ["www."] } }],
+    ["unknown merchant mode", "payees", { payees: { card: { mode: "maybe", merchants: [] } } }],
+    ["empty allow list", "payees", { payees: { card: { mode: "allow", merchants: [] } } }],
+    ["blank merchant", "payees", { payees: { card: { mode: "allow", merchants: ["www."] } } }],
     [
       "merchant with a port",
-      "merchants",
-      { merchants: { mode: "allow", merchants: ["vercel.com:443"] } },
+      "payees",
+      { payees: { card: { mode: "allow", merchants: ["vercel.com:443"] } } },
     ],
     [
       "merchant with a leading hyphen label",
-      "merchants",
-      { merchants: { mode: "deny", merchants: ["-bad.com"] } },
+      "payees",
+      { payees: { card: { mode: "deny", merchants: ["-bad.com"] } } },
     ],
-    ["merchant not text", "merchants", { merchants: { mode: "deny", merchants: [7] } }],
+    ["merchant not text", "payees", { payees: { card: { mode: "deny", merchants: [7] } } }],
     [
       "too many merchants",
-      "merchants",
+      "payees",
       {
-        merchants: { mode: "deny", merchants: Array.from({ length: 501 }, (_, i) => `m${i}.com`) },
+        payees: {
+          card: { mode: "deny", merchants: Array.from({ length: 501 }, (_, i) => `m${i}.com`) },
+        },
       },
     ],
     ["zero requests per hour", "maxRequestsPerHour", { maxRequestsPerHour: 0 }],

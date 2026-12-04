@@ -8,6 +8,15 @@
  */
 import { DomainError } from "../errors";
 import { MAX_MERCHANT_LENGTH, merchantAllowed, normaliseMerchant } from "../mandate/merchant";
+import {
+  isPayeeUsable,
+  isRail,
+  PAYEE_KIND_FOR_RAIL,
+  type Payee,
+  type PayeeId,
+  type Rail,
+} from "../payee/payee";
+import { RAIL_CURRENCY, savedPayeeAllowed } from "../payee/rules";
 import { isMandateActive, type Mandate } from "../mandate/mandate";
 import type { AgentId } from "../mandate/ids";
 import { toDecimalString } from "../money/decimal";
@@ -21,7 +30,7 @@ export const HARD_RULES = [
   "mandate_active",
   "single_payment_cap",
   "period_budget",
-  "merchant_allowed",
+  "payee_allowed",
   "velocity",
   "time_window",
   "approval_threshold",
@@ -38,7 +47,10 @@ export type CheckCode =
   | "currency_not_in_mandate"
   | "over_single_cap"
   | "over_period_budget"
+  | "rail_not_in_mandate"
   | "merchant_not_allowed"
+  | "payee_not_allowed"
+  | "payee_cooling_off"
   | "velocity_exceeded"
   | "outside_time_window"
   | "over_approval_threshold";
@@ -61,11 +73,20 @@ export interface HardRuleDecision {
   readonly checks: readonly CheckResult[];
 }
 
-export interface SpendRequest {
-  readonly agentId: AgentId;
-  readonly amount: Money;
-  readonly merchant: string;
-}
+/** A card payment names a merchant; transfers and bills name a saved payee (ADR 0004). */
+export type SpendRequest =
+  | {
+      readonly agentId: AgentId;
+      readonly amount: Money;
+      readonly rail: "card";
+      readonly merchant: string;
+    }
+  | {
+      readonly agentId: AgentId;
+      readonly amount: Money;
+      readonly rail: "transfer" | "bill";
+      readonly payeeId: PayeeId;
+    };
 
 export interface AgentState {
   readonly id: AgentId;
@@ -84,6 +105,11 @@ export interface HardRuleInput {
   readonly agent: AgentState;
   /** The agent's latest mandate version, or null if it has none. */
   readonly mandate: Mandate | null;
+  /**
+   * For transfers and bills: the payee named by request.payeeId, read in the
+   * same transaction, or null if no such payee exists. Always null for cards.
+   */
+  readonly payee: Payee | null;
   readonly usage: Usage;
   readonly now: Instant;
 }
@@ -99,6 +125,8 @@ export class InvalidPolicyInputError extends DomainError {
 }
 
 const PERIOD_LABEL = { day: "daily", week: "weekly", month: "monthly" } as const;
+
+const RAIL_NAME: Record<Rail, string> = { card: "Card", transfer: "Transfer", bill: "Bill" };
 
 const money = (m: Money): string => `${toDecimalString(m)} ${m.currency}`;
 
@@ -118,8 +146,24 @@ function validateInput(input: HardRuleInput): void {
   if (!(request.amount instanceof Money) || !request.amount.isPositive()) {
     throw new InvalidSpendRequestError("A spend request must be a positive amount");
   }
-  if (typeof request.merchant !== "string") {
-    throw new InvalidSpendRequestError("A spend request needs a merchant");
+  const rail: unknown = request.rail;
+  if (!isRail(rail)) {
+    throw new InvalidSpendRequestError("A spend request needs a rail: card, transfer or bill");
+  }
+  if (request.rail === "card") {
+    if (typeof request.merchant !== "string") {
+      throw new InvalidSpendRequestError("A card payment needs a merchant");
+    }
+    if (input.payee !== null) {
+      throw new InvalidPolicyInputError("A card payment has no saved payee");
+    }
+  } else {
+    if (typeof request.payeeId !== "string" || request.payeeId.trim() === "") {
+      throw new InvalidSpendRequestError("A transfer or bill needs a payee id");
+    }
+    if (input.payee !== null && input.payee.id !== request.payeeId) {
+      throw new InvalidPolicyInputError("The payee passed in is not the one requested");
+    }
   }
   if (!isInstant(now)) {
     throw new InvalidPolicyInputError("now must be an instant");
@@ -186,6 +230,16 @@ const wrongCurrency = (rule: HardRule, m: Mandate, amount: Money): CheckResult =
   );
 
 function checkSingleCap({ request }: HardRuleInput, m: Mandate): CheckResult {
+  const railCurrency = RAIL_CURRENCY[request.rail];
+  if (request.amount.currency !== railCurrency) {
+    return fail(
+      "single_payment_cap",
+      "block",
+      "currency_not_in_mandate",
+      `${RAIL_NAME[request.rail]} payments are in ${railCurrency}; this request is in ${request.amount.currency}.`,
+      { rail: request.rail, requestCurrency: request.amount.currency },
+    );
+  }
   if (request.amount.currency !== m.currency)
     return wrongCurrency("single_payment_cap", m, request.amount);
   const details = { amount: money(request.amount), cap: money(m.singlePaymentCap) };
@@ -225,22 +279,75 @@ function checkBudget({ request, usage }: HardRuleInput, m: Mandate): CheckResult
   return pass("period_budget", "Within the period budget.", details);
 }
 
-function checkMerchant({ request }: HardRuleInput, m: Mandate): CheckResult {
-  // The merchant string comes from the agent: bound what gets recorded.
-  const details = {
-    merchant: normaliseMerchant(request.merchant).slice(0, MAX_MERCHANT_LENGTH),
-    mode: m.merchants.mode,
-  };
-  if (!merchantAllowed(m.merchants, request.merchant)) {
+function checkPayee(input: HardRuleInput, m: Mandate): CheckResult {
+  const { request } = input;
+  if (request.rail === "card") {
+    const rule = m.payees.card;
+    if (rule === undefined) {
+      return fail(
+        "payee_allowed",
+        "block",
+        "rail_not_in_mandate",
+        "This mandate does not allow card payments.",
+        { rail: "card" },
+      );
+    }
+    // The merchant string comes from the agent: bound what gets recorded.
+    const details = {
+      rail: "card",
+      merchant: normaliseMerchant(request.merchant).slice(0, MAX_MERCHANT_LENGTH),
+      mode: rule.mode,
+    };
+    if (!merchantAllowed(rule, request.merchant)) {
+      return fail(
+        "payee_allowed",
+        "block",
+        "merchant_not_allowed",
+        "This merchant is not allowed by the mandate.",
+        details,
+      );
+    }
+    return pass("payee_allowed", "Merchant is allowed.", details);
+  }
+
+  const rule = m.payees[request.rail];
+  if (rule === undefined) {
     return fail(
-      "merchant_allowed",
+      "payee_allowed",
       "block",
-      "merchant_not_allowed",
-      "This merchant is not allowed by the mandate.",
+      "rail_not_in_mandate",
+      `This mandate does not allow ${request.rail} payments.`,
+      { rail: request.rail },
+    );
+  }
+  const p = input.payee;
+  // The id comes from the agent: bound what gets recorded.
+  const details = { rail: request.rail, payeeId: request.payeeId.slice(0, 64) };
+  if (
+    p === null ||
+    p.workspaceId !== m.workspaceId ||
+    p.kind !== PAYEE_KIND_FOR_RAIL[request.rail] ||
+    p.status === "disabled" ||
+    !savedPayeeAllowed(rule, p)
+  ) {
+    return fail(
+      "payee_allowed",
+      "block",
+      "payee_not_allowed",
+      "This payee is not allowed by the mandate.",
       details,
     );
   }
-  return pass("merchant_allowed", "Merchant is allowed.", details);
+  if (!isPayeeUsable(p, input.now)) {
+    return fail(
+      "payee_allowed",
+      "block",
+      "payee_cooling_off",
+      "This payee was added recently and is still cooling off.",
+      { ...details, activeFrom: p.activeFrom },
+    );
+  }
+  return pass("payee_allowed", "Payee is allowed.", { ...details, label: p.label });
 }
 
 function checkVelocity({ usage }: HardRuleInput, m: Mandate): CheckResult {
@@ -312,7 +419,7 @@ export function evaluateHardRules(input: HardRuleInput): HardRuleDecision {
     checks.push(
       checkSingleCap(input, m),
       checkBudget(input, m),
-      checkMerchant(input, m),
+      checkPayee(input, m),
       checkVelocity(input, m),
       checkTimeWindow(input, m),
       checkThreshold(input, m),
