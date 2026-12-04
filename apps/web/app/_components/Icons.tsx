@@ -53,3 +53,47 @@ export function CheckIcon({ className = "" }: { className?: string }) {
     </svg>
   );
 }
+
+export function CloseIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <path d="M6 6l12 12M18 6L6 18" />
+    </svg>
+  );
+}
+
+/** A card: the dollar rail. */
+export function CardIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <rect x="3" y="5.5" width="18" height="13" rx="2" />
+      <path d="M3 10h18M7 15h3" />
+    </svg>
+  );
+}
+
+/** Two arrows: a bank transfer. */
+export function TransferIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <path d="M4 8h14l-3-3M20 16H6l3 3" />
+    </svg>
+  );
+}
+
+/** A bolt: a bill (power, data). */
+export function BillIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <path d="M13 3L5 13.5h6L10 21l8-10.5h-6L13 3z" />
+    </svg>
+  );
+}
+
+export function GitHubIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21" />
+    </svg>
+  );
+}

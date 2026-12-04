@@ -1,47 +1,25 @@
+import { Approval } from "./_components/Approval";
 import { Button } from "./_components/Button";
-import { CopyButton } from "./_components/CopyButton";
-import { ReceiptCarousel } from "./_components/ReceiptCarousel";
-import { Shift } from "./_components/Shift";
+import { DevTabs } from "./_components/DevTabs";
+import { Footer } from "./_components/Footer";
+import { MandateBuilder } from "./_components/MandateBuilder";
+import { Receipts } from "./_components/Receipts";
 import { ThemeToggle } from "./_components/ThemeToggle";
 import { Wordmark } from "./_components/Wordmark";
-
-const NIGHT: readonly (readonly [string, string, string])[] = [
-  ["01:40", "openai.com", "$50.00"],
-  ["01:44", "vercel.com", "$20.00"],
-  ["01:52", "openai.com", "$50.00"],
-  ["02:07", "huggingface.co", "$9.00"],
-  ["02:15", "vercel.com", "$20.00"],
-  ["02:31", "aws.amazon.com", "$140.00"],
-  ["02:46", "openai.com", "$50.00"],
-  ["03:02", "vercel.com", "$20.00"],
-  ["03:20", "anthropic.com", "$30.00"],
-  ["03:38", "github.com", "$4.00"],
-  ["03:55", "openai.com", "$50.00"],
-  ["04:12", "vercel.com", "$20.00"],
-];
+import { NIGHT_OF_DECLINES } from "./_lib/demo";
+import { formatMinor } from "./_lib/money";
 
 /** Three staggered rows of the same night, so the wall reads as hours, not a list. */
-const ROWS = [
-  NIGHT,
-  [...NIGHT.slice(4), ...NIGHT.slice(0, 4)],
-  [...NIGHT.slice(8), ...NIGHT.slice(0, 8)],
+const ROWS = [0, 4, 8].map((start) => [
+  ...NIGHT_OF_DECLINES.slice(start),
+  ...NIGHT_OF_DECLINES.slice(0, start),
+]);
+
+const NAV = [
+  { label: "Mandates", href: "#mandate" },
+  { label: "Receipts", href: "#receipts" },
+  { label: "Developers", href: "#developers" },
 ];
-
-const CODE = `{
-  "mcpServers": {
-    "ase": {
-      "url": "https://ase-api.vercel.app/mcp",
-      "headers": { "Authorization": "Bearer \${ASE_AGENT_KEY}" }
-    }
-  }
-}
-
-request_spend({
-  amount: "20.00",
-  currency: "USD",
-  merchant: "vercel.com",
-  reason: "Keep the production deploy running."
-})`;
 
 export default function Home() {
   return (
@@ -50,6 +28,13 @@ export default function Home() {
         <a href="#top" className="nav-home" aria-label="àṣẹ, back to top">
           <Wordmark />
         </a>
+        <nav className="nav-links" aria-label="Sections">
+          {NAV.map((n) => (
+            <a key={n.href} href={n.href}>
+              {n.label}
+            </a>
+          ))}
+        </nav>
         <ThemeToggle />
       </header>
 
@@ -58,26 +43,27 @@ export default function Home() {
           <div className="wrap stack stack--center">
             <h1>Your agents can do everything except pay.</h1>
             <p className="lede">
-              Àṣẹ lets a business hand spending to its AI agents. Grant authority once, for a
-              purpose and within limits, and every payment explains itself.
+              Àṣẹ lets Nigerian businesses hand spending to their AI agents: dollar cards that
+              don&rsquo;t wait on a phone at 3am, naira transfers to the people you already pay, and
+              a receipt that explains every one.
             </p>
             <div className="actions">
-              <Button href="#shift">See how it works</Button>
+              <Button href="#mandate">See how it works</Button>
               <Button href="#developers" variant="secondary">
                 For developers
               </Button>
             </div>
           </div>
 
-          <div className="wall" aria-label="Card declined, all night" role="img">
+          <div className="wall" aria-label="A night of declined Naira card payments" role="img">
             {ROWS.map((row, i) => (
               <div className="wall-row" key={i} aria-hidden="true">
-                {row.map(([time, merchant, amount]) => (
-                  <div className="notice" key={`${time}-${merchant}`}>
-                    <span className="mono notice-time">{time}</span>
-                    <span className="notice-merchant">{merchant}</span>
-                    <span className="mono notice-amount">{amount}</span>
-                    <span className="notice-status">Declined</span>
+                {row.map((d) => (
+                  <div className="notice" key={`${d.time}-${d.merchant}`}>
+                    <span className="mono notice-time">{d.time}</span>
+                    <span className="notice-merchant">{d.merchant}</span>
+                    <span className="mono notice-amount">{formatMinor(d.cents, "USD")}</span>
+                    <span className="notice-reason">{d.reason}</span>
                   </div>
                 ))}
               </div>
@@ -85,17 +71,19 @@ export default function Home() {
           </div>
         </section>
 
-        <Shift />
+        <MandateBuilder />
 
-        <section className="section after">
+        <Approval />
+
+        <section className="section" id="receipts">
           <div className="wrap stack">
-            <h2>Set the rules once. The work keeps moving.</h2>
+            <h2>Every payment explains itself.</h2>
             <p className="lede">
-              At 3am an agent pays Vercel to keep production up. When an issuer fails mid-payment,
-              Àṣẹ routes to another. In the morning, every receipt explains itself.
+              Cards abroad, transfers at home, bills before the lights go out. Open any receipt to
+              see who asked, why, and which rule allowed it.
             </p>
           </div>
-          <ReceiptCarousel />
+          <Receipts />
         </section>
 
         <section className="section" id="developers">
@@ -103,34 +91,16 @@ export default function Home() {
             <div className="stack">
               <h2>Connect an agent in minutes.</h2>
               <p className="lede">
-                One MCP server or one REST call. The agent gets a clear yes, no or wait, with the
-                reason, fast enough to finish its task.
+                One MCP server or one REST call. The agent states its task, and gets a clear yes, no
+                or wait, with the reason, fast enough to finish its work.
               </p>
             </div>
-            <div className="code">
-              <CopyButton text={CODE} />
-              <pre>
-                <code>{CODE}</code>
-              </pre>
-            </div>
-          </div>
-        </section>
-
-        <section className="section close">
-          <div className="wrap stack stack--center">
-            <h2>Give your agents the authority to spend. Keep the authority to say why.</h2>
-            <div className="actions">
-              <Button href="https://github.com/Muddyscode/ase" external>
-                Follow the build
-              </Button>
-            </div>
+            <DevTabs />
           </div>
         </section>
       </main>
 
-      <footer className="wrap footer">
-        <Wordmark />
-      </footer>
+      <Footer />
     </>
   );
 }

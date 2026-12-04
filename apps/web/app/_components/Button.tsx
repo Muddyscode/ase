@@ -24,3 +24,23 @@ export function Button({
     </a>
   );
 }
+
+/** A real <button> with the same look, for actions on the page. */
+export function ActionButton({
+  children,
+  onClick,
+  variant = "primary",
+  arrow = true,
+}: {
+  children: ReactNode;
+  onClick: () => void;
+  variant?: "primary" | "secondary";
+  arrow?: boolean;
+}) {
+  return (
+    <button type="button" className={`button button--${variant}`} onClick={onClick}>
+      <span className="button-label">{children}</span>
+      {arrow && <ArrowIcon className="button-arrow" />}
+    </button>
+  );
+}
