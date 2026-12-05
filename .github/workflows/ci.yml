@@ -74,3 +74,14 @@ jobs:
             where schemaname = 'public' and not rowsecurity
           " | tee no-rls.txt
           test "$(cat no-rls.txt)" = "0"
+      # Races need real connections: PGlite runs one request at a time.
+      # ase_app gets a throwaway password that exists only in this container.
+      - name: Race tests as ase_app (ADR 0006, section 4)
+        env:
+          TEST_PG_OWNER_URL: postgres://postgres:postgres@localhost:5432/postgres
+          TEST_PG_APP_URL: postgres://ase_app:ci-only@localhost:5432/postgres
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "alter role ase_app password 'ci-only'"
+          # Skipped tests would pass silently, so require both to have run.
+          pnpm --filter @ase/api exec vitest run src/v1/intents.pg.test.ts | tee race.txt
+          grep -q "2 passed" race.txt
