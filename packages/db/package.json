@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "description": "Database tooling: the migration runner and the schema, RLS and append-only tests (ADR 0005).",
+  "exports": {
+    "./test-support": "./src/test-support/index.ts"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "lint": "eslint .",

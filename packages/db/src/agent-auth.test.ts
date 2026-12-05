@@ -87,3 +87,45 @@ describe("ase_app", () => {
     expect(rows).toEqual([{ rolcanlogin: true, rolbypassrls: false }]);
   });
 });
+
+describe("spend intents naming a payee outside the workspace", () => {
+  const insert = (status: string, payee: string | null, unknown: string | null) =>
+    db.transaction(async (tx) => {
+      await tx.query(
+        `insert into spend_intents (workspace_id, agent_id, mandate_id, idempotency_key,
+           request_hash, rail, amount_minor, currency, payee_id, unknown_payee_id, task,
+           reason, status)
+         values ($1, $2, $3, $4, repeat('c', 64), 'transfer', 100, 'NGN', $5, $6,
+           'Pay rider', 'Delivered', $7)`,
+        [
+          a.workspaceId,
+          a.agentId,
+          a.ngnMandateId,
+          `unknown-${Math.random()}`,
+          payee,
+          unknown,
+          status,
+        ],
+      );
+      throw new Error("rolled back");
+    });
+  const stranger = "00000000-0000-4000-8000-000000000001";
+
+  it("may be recorded as blocked with the id it named", async () => {
+    await expect(insert("blocked", null, stranger)).rejects.toThrow(/rolled back/);
+  });
+
+  it("may never be approved", async () => {
+    await expect(insert("approved", null, stranger)).rejects.toThrow(
+      /spend_intents_unknown_payee_only_blocked/,
+    );
+  });
+
+  it("names one payee, never both kinds", async () => {
+    await expect(insert("blocked", a.payeeId, stranger)).rejects.toThrow(/spend_intents_one_payee/);
+  });
+
+  it("a transfer still names a payee of some kind", async () => {
+    await expect(insert("blocked", null, null)).rejects.toThrow(/spend_intents_card_or_payee/);
+  });
+});

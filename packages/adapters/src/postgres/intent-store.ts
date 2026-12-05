@@ -174,7 +174,8 @@ function toIntent(r: IntentRow): StoredIntent {
 /** An intent with its latest decision. */
 const SELECT_INTENT = `
   select i.id, i.agent_id, i.mandate_id, i.idempotency_key, i.request_hash, i.rail,
-         i.amount_minor::text as amount_minor, i.currency, i.merchant, i.payee_id,
+         i.amount_minor::text as amount_minor, i.currency, i.merchant,
+         coalesce(i.payee_id, i.unknown_payee_id) as payee_id,
          i.task, i.reason, i.status, ${ms("i.created_at")} as created_at,
          d.outcome, d.checks
   from public.spend_intents i
@@ -258,9 +259,14 @@ function transaction(sql: Sql, workspaceId: string): IntentTransaction {
       const rows = await sql.query<{ id: string; created_at: string }>(
         `insert into public.spend_intents
            (workspace_id, agent_id, mandate_id, idempotency_key, request_hash, rail,
-            amount_minor, currency, merchant, payee_id, task, reason, status, created_at)
-         values ($1, $2, $3, $4, $5, $6, $7::bigint, $8, $9, $10, $11, $12, 'submitted',
-                 ${at("$13")})
+            amount_minor, currency, merchant, payee_id, unknown_payee_id, task, reason,
+            status, created_at)
+         -- A payee id RLS cannot see goes to unknown_payee_id (migration 0009).
+         select $1, $2, $3, $4, $5, $6, $7::bigint, $8, $9, p.id,
+                case when p.id is null then $10::uuid end, $11, $12, 'submitted',
+                ${at("$13")}
+         from (select 1) one
+         left join public.payees p on p.id = $10::uuid
          returning id, ${ms("created_at")} as created_at`,
         [
           workspaceId,
