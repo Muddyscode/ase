@@ -25,7 +25,9 @@ export function intentRoutes(deps: ApiDeps): Hono<Env> {
   // Who is asking. Every failure gives the same answer.
   app.use("*", async (c, next) => {
     const header = c.req.header("authorization") ?? "";
-    const key = header.startsWith("Bearer ") ? header.slice("Bearer ".length) : null;
+    // The scheme name is case-insensitive (RFC 9110, 11.1); the key is not.
+    const match = /^bearer +(\S+)$/i.exec(header);
+    const key = match === null ? null : (match[1] as string);
     const agent = await deps.authenticate(key);
     if (agent === null) {
       return fail(

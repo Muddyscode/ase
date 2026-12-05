@@ -19,7 +19,11 @@ export function toWire(intent: StoredIntent): IntentResponse {
         outcome: c.outcome,
         code: c.code,
         message: c.message,
-        details: { ...c.details },
+        // Sorted keys, so a replay read back from jsonb is byte-identical
+        // to the first answer.
+        details: Object.fromEntries(
+          Object.entries(c.details).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)),
+        ),
       })),
     },
     createdAt: new Date(intent.createdAt).toISOString(),

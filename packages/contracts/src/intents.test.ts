@@ -44,6 +44,11 @@ describe("submitIntentRequest", () => {
     ["an empty task", { task: "   " }],
     ["a reason over 1,000 characters", { reason: "x".repeat(1001) }],
     ["no merchant", { merchant: undefined }],
+    ["a card in naira", { amount: { minor: "2000", currency: "NGN" } }],
+    ["a NUL in the task", { task: "Renew\u0000plan" }],
+    ["an escape character in the reason", { reason: "\u001b[31mred" }],
+    ["a lone surrogate in the task", { task: "a\ud800b" }],
+    ["a control character in the merchant", { merchant: "vercel.com\u0000" }],
   ])("refuses %s", (_name, change) => {
     expect(submitIntentRequest.safeParse({ ...card, ...change }).success).toBe(false);
   });
@@ -67,5 +72,25 @@ describe("idempotencyKey", () => {
   });
   it.each(["", "has space", "x".repeat(256), "tab\there", "naira-₦"])("refuses %j", (k) => {
     expect(idempotencyKey.safeParse(k).success).toBe(false);
+  });
+});
+
+describe("rail and currency", () => {
+  it.each(["transfer", "bill"])("refuses a %s in dollars", (rail) => {
+    expect(
+      submitIntentRequest.safeParse({
+        rail,
+        amount: { minor: "2000", currency: "USD" },
+        payeeId: "6f1c2a7e-4b3d-4c8e-9a1f-2b3c4d5e6f70",
+        task: "Pay",
+        reason: "Due",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("keeps tabs and newlines in the words an agent writes", () => {
+    expect(submitIntentRequest.safeParse({ ...card, reason: "Line one\n\tLine two" }).success).toBe(
+      true,
+    );
   });
 });

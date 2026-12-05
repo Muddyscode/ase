@@ -45,6 +45,10 @@ const ms = (column: string) => `floor(extract(epoch from ${column}) * 1000)::big
 /** A parameter of epoch milliseconds, as a timestamptz. */
 const at = (param: string) => `(timestamptz 'epoch' + ${param}::bigint * interval '1 millisecond')`;
 
+/** Milliseconds. Well under Vercel's function limit. */
+export const LOCK_TIMEOUT_MS = 3_000;
+export const STATEMENT_TIMEOUT_MS = 5_000;
+
 const toInstant = (text: string): Instant => instant(Number(text));
 
 // ---------------------------------------------------------------------------
@@ -334,7 +338,15 @@ export function postgresIntentStore(db: Database): IntentStore {
   return {
     inWorkspace(workspaceId, fn) {
       return db.transaction(async (sql) => {
-        await sql.query("select set_config('app.workspace_id', $1, true)", [workspaceId]);
+        // One round trip: the workspace for RLS, and limits so a held lock
+        // or a slow query fails fast (and the agent retries with the same
+        // Idempotency-Key) instead of hanging until the platform kills it.
+        await sql.query(
+          `select set_config('app.workspace_id', $1, true),
+                  set_config('lock_timeout', '${LOCK_TIMEOUT_MS}', true),
+                  set_config('statement_timeout', '${STATEMENT_TIMEOUT_MS}', true)`,
+          [workspaceId],
+        );
         return fn(transaction(sql, workspaceId));
       });
     },

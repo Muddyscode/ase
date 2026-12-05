@@ -112,4 +112,37 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("on real Postg
     );
     expect(BigInt(spent[0]?.total ?? "0")).toBeLessThanOrEqual(40000n);
   });
+
+  it("a held lock answers 503 with Retry-After, and the same key then succeeds", async () => {
+    const { key, agentId } = await makeAgent();
+    const idem = randomUUID();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked: () => void = () => undefined;
+    const isLocked = new Promise<void>((resolve) => (locked = resolve));
+    // The owner holds the agent's row, as a stuck request would.
+    const holder = owner.transaction(async (tx) => {
+      await tx.query("select 1 from agents where id = $1 for update", [agentId]);
+      locked();
+      await held;
+    });
+    await isLocked;
+    const started = Date.now();
+    const busy = await post(0, key, "2000", idem);
+    const waited = Date.now() - started;
+    release();
+    await holder;
+
+    expect(busy.status).toBe(503);
+    expect(busy.headers.get("retry-after")).toBe("1");
+    // lock_timeout is 3 s; statement_timeout (5 s) would also give 503, so time it.
+    expect(waited).toBeLessThan(4_500);
+    const retry = await post(1, key, "2000", idem);
+    expect(retry.status).toBe(201);
+    const rows = await owner.query<{ n: string }>(
+      "select count(*)::text as n from spend_intents where agent_id = $1",
+      [agentId],
+    );
+    expect(rows[0]?.n).toBe("1");
+  });
 });

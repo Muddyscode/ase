@@ -82,6 +82,6 @@ jobs:
           TEST_PG_APP_URL: postgres://ase_app:ci-only@localhost:5432/postgres
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "alter role ase_app password 'ci-only'"
-          # Skipped tests would pass silently, so require both to have run.
+          # Skipped tests would pass silently, so require all three to have run.
           pnpm --filter @ase/api exec vitest run src/v1/intents.pg.test.ts | tee race.txt
-          grep -q "2 passed" race.txt
+          grep -q "3 passed" race.txt

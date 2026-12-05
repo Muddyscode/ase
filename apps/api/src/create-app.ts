@@ -5,6 +5,15 @@ import type { ApiDeps } from "./deps.js";
 import { fail } from "./http.js";
 import { intentRoutes } from "./v1/intents.js";
 
+/** lock_not_available, query_canceled, too_many_connections. */
+const RETRYABLE_PG_CODES = new Set(["55P03", "57014", "53300"]);
+
+/** The SQLSTATE on a Postgres error from postgres.js or PGlite, else "". */
+function pgCode(error: unknown): string {
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" ? code : "";
+}
+
 /**
  * Builds the HTTP app without starting a server, so tests can call it
  * directly with app.request() and no network port is opened.
@@ -26,6 +35,13 @@ export function createApp(deps?: ApiDeps): Hono {
   app.notFound((c) => fail(c, 404, "not_found", "No such route."));
 
   app.onError((error, c) => {
+    // Postgres gave up waiting (lock_timeout, statement_timeout) or the
+    // pooler is full: nothing was committed, so a retry with the same
+    // Idempotency-Key is safe. Say so with 503 and Retry-After.
+    if (RETRYABLE_PG_CODES.has(pgCode(error))) {
+      c.header("Retry-After", "1");
+      return fail(c, 503, "unavailable", "Busy. Retry with the same Idempotency-Key.");
+    }
     // The client learns only an id; the details stay in our logs.
     const requestId = randomUUID();
     console.error(`[${requestId}]`, error);

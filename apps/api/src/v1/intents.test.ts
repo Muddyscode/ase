@@ -376,3 +376,57 @@ describe("without a database", () => {
     expect((await bare.request("/health")).status).toBe(200);
   });
 });
+
+describe("Reviewer findings (Unit 5)", () => {
+  it.each([
+    ["a card in naira", { ...card("2000"), amount: { minor: "2000", currency: "NGN" } }],
+    [
+      "a transfer in dollars",
+      {
+        rail: "transfer",
+        amount: { minor: "2000", currency: "USD" },
+        payeeId: randomUUID(),
+        task: "Pay",
+        reason: "Due",
+      },
+    ],
+    ["a NUL in the task", { ...card("2000"), task: "Renew\u0000plan" }],
+  ])("400, not 500, for %s, and nothing stored", async (_label, body) => {
+    const { key, agentId } = await makeAgent();
+    const res = await post(key, body);
+    expect(res.status).toBe(400);
+    expect(await errorCode(res)).toBe("validation_failed");
+    expect(await intentsFor(agentId)).toBe(0);
+  });
+
+  it("stores the merchant the card will be locked to, not the agent's spelling", async () => {
+    const { key } = await makeAgent();
+    const body = intentResponse.parse(
+      await (await post(key, card("2000", " WWW.Vercel.COM "))).json(),
+    );
+    expect(body.status).toBe("approved");
+    expect(body.merchant).toBe("vercel.com");
+  });
+
+  it("a replay is byte-for-byte the first answer", async () => {
+    const { key } = await makeAgent();
+    const idem = randomUUID();
+    const first = await (await post(key, card("2000"), idem)).text();
+    const second = await (await post(key, card("2000"), idem)).text();
+    expect(second).toBe(first);
+  });
+
+  it("accepts the Bearer scheme in any case", async () => {
+    const { key } = await makeAgent();
+    const res = await app.request("/v1/intents", {
+      method: "POST",
+      headers: {
+        authorization: `bearer ${key}`,
+        "content-type": "application/json",
+        "idempotency-key": randomUUID(),
+      },
+      body: JSON.stringify(card("2000")),
+    });
+    expect(res.status).toBe(201);
+  });
+});

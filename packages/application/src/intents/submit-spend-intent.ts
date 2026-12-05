@@ -11,6 +11,8 @@ import {
   decisionPath,
   evaluateHardRules,
   instant,
+  isPlainDomain,
+  normaliseMerchant,
   periodWindow,
   type Currency,
   type Rail,
@@ -104,7 +106,12 @@ function toSpendRequest(cmd: SubmitCommand, amount: Money): SpendRequest {
     if (cmd.merchant === null || cmd.payeeId !== null) {
       throw new InvalidSubmitCommandError("a card payment names a merchant and no payee");
     }
-    return { agentId: cmd.agent.agentId, amount, rail: "card", merchant: cmd.merchant };
+    // Store the merchant the card will be locked to ("vercel.com"), not how
+    // the agent spelled it ("VERCEL.COM"). Anything that is not a plain
+    // domain is kept as written, so the owner sees it, and the rule blocks it.
+    const normalised = normaliseMerchant(cmd.merchant);
+    const merchant = isPlainDomain(normalised) ? normalised : cmd.merchant;
+    return { agentId: cmd.agent.agentId, amount, rail: "card", merchant };
   }
   if (cmd.payeeId === null || cmd.merchant !== null) {
     throw new InvalidSubmitCommandError("a transfer or bill names a saved payee and no merchant");

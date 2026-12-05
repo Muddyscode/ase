@@ -26,26 +26,57 @@ export const amount = z.strictObject({
 });
 export type WireAmount = z.infer<typeof amount>;
 
+/**
+ * Control characters other than tab, newline and carriage return, and lone
+ * UTF-16 surrogates.
+ * Postgres text cannot hold NUL, and a lone surrogate would be stored as a
+ * different character from the one that was hashed.
+ */
+const LONE_SURROGATE = /\p{Cs}/u;
+function safeText(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    const control = c < 0x20 || c === 0x7f;
+    if (control && c !== 0x09 && c !== 0x0a && c !== 0x0d) return false;
+  }
+  return !LONE_SURROGATE.test(s);
+}
+
 /** Words the agent writes: 1 to 1,000 characters, not only spaces. */
 const words = z
   .string()
   .max(1000)
-  .refine((s) => s.trim().length > 0, "must not be empty");
+  .refine((s) => s.trim().length > 0, "must not be empty")
+  .refine(safeText, "must not contain control characters");
 
 const common = {
-  amount,
   task: words,
   reason: words,
 };
 
+/** Cards are dollar cards; transfers and bills move naira (ADR 0004). */
+const amountIn = <C extends (typeof CURRENCIES)[number]>(currency: C) =>
+  z.strictObject({ minor: minorUnits, currency: z.literal(currency) });
+
 export const submitIntentRequest = z.discriminatedUnion("rail", [
   z.strictObject({
     rail: z.literal("card"),
-    merchant: z.string().min(1).max(253),
+    amount: amountIn("USD"),
+    merchant: z.string().min(1).max(253).refine(safeText, "must not contain control characters"),
     ...common,
   }),
-  z.strictObject({ rail: z.literal("transfer"), payeeId: z.uuid(), ...common }),
-  z.strictObject({ rail: z.literal("bill"), payeeId: z.uuid(), ...common }),
+  z.strictObject({
+    rail: z.literal("transfer"),
+    amount: amountIn("NGN"),
+    payeeId: z.uuid(),
+    ...common,
+  }),
+  z.strictObject({
+    rail: z.literal("bill"),
+    amount: amountIn("NGN"),
+    payeeId: z.uuid(),
+    ...common,
+  }),
 ]);
 export type SubmitIntentRequest = z.infer<typeof submitIntentRequest>;
 
