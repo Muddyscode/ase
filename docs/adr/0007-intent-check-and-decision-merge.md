@@ -301,3 +301,36 @@ dollar cards for Nigerian businesses, real-time authorisation webhooks (so
 the mandate can approve or decline each charge), single-use or
 merchant-locked cards, sandbox availability, and who holds the funds. I will
 not name candidates from memory; that research needs their sites reachable.
+
+## 9. Engineer phase: what was decided while building
+
+Each of these is a choice the plan above left open. None loosens anything.
+
+- **SDK pinned at `@anthropic-ai/sdk` 1.12.0** (released 20 November 2026,
+  the newest at least two weeks old). Only `packages/adapters` imports it.
+- **Model settings:** `claude-haiku-5-5`, `thinking: {type: "disabled"}`,
+  `max_tokens` 300, no sampling parameters, no prefill, no `fallbacks`.
+- **The use case enforces the deadline itself,** not only the SDK: if the
+  checker has not answered 250 ms after the 1.5 s deadline, the answer is
+  `timeout`. A new `Timer` port does the waiting, so `application` still
+  has no Node types. A throw from any checker is `error`; an answer outside
+  the known results, a `skipped` from a checker, a verdict with no reason
+  or a reason over 200 characters is `invalid`. All are review.
+- **If a new mandate version takes over while Claude is being asked,** its
+  answer was about the old purpose, so it is recorded as `error` (review).
+- **Checks that did not run** (on a hard block) appear as `pass` with
+  `details.result: "skipped"` (intent) or `details.checked: false`
+  (anomalies), so the list always has twelve entries and the outcome is
+  still the strictest of them.
+- **The median** is over the agent's latest 50 committed payments to that
+  merchant or payee. For an even count, twice the median is the sum of the
+  two middle amounts: exact, no rounding.
+- **Agent text is escaped** (`<`, `>`, `&`) before it goes inside the data
+  tags, so a task cannot close `</request>` and pose as instructions.
+- **A verdict is cached even if transaction 2 then blocks** on fresh
+  numbers: the answer about purpose is still true.
+- **The 202 replay** also carries `Idempotent-Replayed: true`.
+- **Without `ANTHROPIC_API_KEY`** the API still starts; every intent that
+  passes the hard rules goes to a person (`intent_error`).
+- **Migration 0010** is applied to ase-dev, with its `schema_migrations`
+  row (checksum `b143db10...a681ee`).
