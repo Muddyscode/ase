@@ -1,5 +1,5 @@
 import { serve } from "@hono/node-server";
-import { createApp } from "./create-app.js";
+import { appFromEnv } from "./runtime.js";
 
 function readPort(raw: string | undefined): number {
   if (raw === undefined || raw === "") return 3001;
@@ -12,6 +12,6 @@ function readPort(raw: string | undefined): number {
 
 const port = readPort(process.env["PORT"]);
 
-serve({ fetch: createApp().fetch, port }, (info) => {
+serve({ fetch: appFromEnv().fetch, port }, (info) => {
   console.log(`ase api listening on http://localhost:${info.port}`);
 });

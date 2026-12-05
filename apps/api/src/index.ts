@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { createApp } from "./create-app.js";
+import { appFromEnv } from "./runtime.js";
 
 /**
  * Entry for Vercel Functions. Vercel detects src/index.ts, requires the file
@@ -8,6 +8,6 @@ import { createApp } from "./create-app.js";
  * dev-server.ts instead.
  */
 const app = new Hono();
-app.route("/", createApp());
+app.route("/", appFromEnv());
 
 export default app;

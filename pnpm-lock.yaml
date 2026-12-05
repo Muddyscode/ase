@@ -188,9 +188,18 @@ importers:
 
   apps/api:
     dependencies:
+      '@ase/adapters':
+        specifier: workspace:*
+        version: link:../../packages/adapters
+      '@ase/application':
+        specifier: workspace:*
+        version: link:../../packages/application
       '@ase/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@ase/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@hono/node-server':
         specifier: ^2.1.11
         version: 2.1.11(hono@4.13.23)
@@ -201,6 +210,12 @@ importers:
       '@ase/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@ase/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@electric-sql/pglite':
+        specifier: 0.5.16
+        version: 0.5.16
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.4

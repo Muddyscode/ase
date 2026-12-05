@@ -1,0 +1,378 @@
+/**
+ * POST /v1/intents and GET /v1/intents/:id against a real schema (PGlite,
+ * every migration, connected as ase_app). ADR 0006, section 4.
+ */
+import { createHash, randomUUID } from "node:crypto";
+import type { Clock } from "@ase/application";
+import { intentResponse, errorResponse } from "@ase/contracts";
+import { INTENT_TRANSITIONS, instant } from "@ase/domain";
+import { freshDatabase, seedWorkspace, type SeededWorkspace } from "@ase/db/test-support";
+import type { PGlite } from "@electric-sql/pglite";
+import type { Hono } from "hono";
+import { beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../create-app.js";
+import { buildDeps } from "../deps.js";
+import { pgliteDatabase } from "../test-support/pglite-database.js";
+
+const DAY_MS = 86_400_000;
+// Two days ahead, so payees seeded "now" are past their cooling-off.
+const clock: Clock = { now: () => instant(Date.now() + 2 * DAY_MS) };
+
+let db: PGlite;
+let app: Hono;
+let a: SeededWorkspace;
+let b: SeededWorkspace;
+
+const ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+const randomAlnum = (n: number) =>
+  Array.from({ length: n }, () => ALNUM[Math.floor(Math.random() * ALNUM.length)]).join("");
+
+interface AgentOptions {
+  readonly workspace?: SeededWorkspace;
+  readonly status?: "active" | "paused";
+  readonly mandate?: "usd-infra" | "ngn-payouts" | "none";
+}
+
+/** A new agent with a key we know, and (by default) a USD infrastructure mandate. */
+async function makeAgent(opts: AgentOptions = {}): Promise<{ key: string; agentId: string }> {
+  const ws = opts.workspace ?? a;
+  const twelve = randomAlnum(12);
+  const key = `ase_sk_${twelve}_${randomAlnum(32)}`;
+  const agentId = randomUUID();
+  await db.transaction(async (tx) => {
+    await tx.query(
+      `insert into agents (id, workspace_id, name, api_key_hash, key_prefix, status)
+       values ($1, $2, 'Test agent', $3, $4, $5)`,
+      [
+        agentId,
+        ws.workspaceId,
+        createHash("sha256").update(key).digest("hex"),
+        `ase_${twelve}`,
+        opts.status ?? "active",
+      ],
+    );
+    const mandate = opts.mandate ?? "usd-infra";
+    if (mandate === "usd-infra") {
+      await tx.query(
+        `insert into mandates (workspace_id, agent_id, version, purpose, currency, period,
+           budget_minor, single_cap_minor, approval_threshold_minor, payee_rules,
+           max_requests_per_hour, active_from)
+         values ($1, $2, 1, 'Keep our infrastructure paid', 'USD', 'month', 40000, 20000,
+           10000, '{"card": {"mode": "allow", "merchants": ["vercel.com", "openai.com"]}}',
+           60, now() - interval '1 day')`,
+        [ws.workspaceId, agentId],
+      );
+    } else if (mandate === "ngn-payouts") {
+      await tx.query(
+        `insert into mandates (workspace_id, agent_id, version, purpose, currency, period,
+           budget_minor, single_cap_minor, approval_threshold_minor, payee_rules,
+           max_requests_per_hour, active_from)
+         values ($1, $2, 1, 'Rider payouts', 'NGN', 'week', 20000000, 500000, 400000,
+           $3, 60, now() - interval '1 day')`,
+        [
+          ws.workspaceId,
+          agentId,
+          JSON.stringify({ transfer: { payeeIds: [ws.payeeId], tags: [] } }),
+        ],
+      );
+    }
+  });
+  return { key, agentId };
+}
+
+const card = (minor: string, merchant = "vercel.com") => ({
+  rail: "card",
+  amount: { minor, currency: "USD" },
+  merchant,
+  task: "Renew the Vercel Pro plan",
+  reason: "The plan renews today",
+});
+
+async function post(
+  key: string | null,
+  body: unknown,
+  idem: string | null = randomUUID(),
+  extra = {},
+) {
+  const headers: Record<string, string> = { "content-type": "application/json", ...extra };
+  if (key !== null) headers["authorization"] = `Bearer ${key}`;
+  if (idem !== null) headers["idempotency-key"] = idem;
+  return await app.request("/v1/intents", {
+    method: "POST",
+    headers,
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+const get = async (key: string, id: string) =>
+  await app.request(`/v1/intents/${id}`, { headers: { authorization: `Bearer ${key}` } });
+
+const count = async (sql: string, params: unknown[]) =>
+  Number((await db.query<{ n: string }>(sql, params)).rows[0]?.n);
+
+const intentsFor = (agentId: string) =>
+  count("select count(*)::text as n from spend_intents where agent_id = $1", [agentId]);
+
+async function errorCode(res: Response): Promise<string> {
+  return errorResponse.parse(await res.json()).error.code;
+}
+
+beforeAll(async () => {
+  db = await freshDatabase();
+  a = await seedWorkspace(db, "Workspace A");
+  b = await seedWorkspace(db, "Workspace B");
+  app = createApp(buildDeps(pgliteDatabase(db), clock));
+});
+
+describe("POST /v1/intents: the done-when test", () => {
+  it("the same Idempotency-Key twice returns the same intent and stores one row", async () => {
+    const { key, agentId } = await makeAgent();
+    const idem = randomUUID();
+
+    const first = await post(key, card("2000"), idem);
+    const second = await post(key, card("2000"), idem);
+
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(first.headers.get("idempotent-replayed")).toBeNull();
+    expect(second.headers.get("idempotent-replayed")).toBe("true");
+    const one = intentResponse.parse(await first.json());
+    const two = intentResponse.parse(await second.json());
+    expect(two).toEqual(one);
+    expect(one.status).toBe("approved");
+    expect(await intentsFor(agentId)).toBe(1);
+  });
+
+  it("treats the same body with keys in another order as the same request", async () => {
+    const { key, agentId } = await makeAgent();
+    const idem = randomUUID();
+    const body = card("2000");
+    const reordered = {
+      reason: body.reason,
+      task: body.task,
+      merchant: body.merchant,
+      amount: { currency: "USD", minor: "2000" },
+      rail: "card",
+    };
+    await post(key, body, idem);
+    const replay = await post(key, reordered, idem);
+    expect(replay.headers.get("idempotent-replayed")).toBe("true");
+    expect(await intentsFor(agentId)).toBe(1);
+  });
+
+  it("20 identical requests at once make one intent", async () => {
+    const { key, agentId } = await makeAgent();
+    const idem = randomUUID();
+    const responses = await Promise.all(
+      Array.from({ length: 20 }, () => post(key, card("2000"), idem)),
+    );
+    const ids = new Set<string>();
+    for (const res of responses) {
+      expect(res.status).toBe(201);
+      ids.add(intentResponse.parse(await res.json()).id);
+    }
+    expect(ids.size).toBe(1);
+    expect(await intentsFor(agentId)).toBe(1);
+  });
+
+  it("the same key with a different body is 422 idempotency_key_reused", async () => {
+    const { key, agentId } = await makeAgent();
+    const idem = randomUUID();
+    await post(key, card("2000"), idem);
+    const res = await post(key, card("2001"), idem);
+    expect(res.status).toBe(422);
+    expect(await errorCode(res)).toBe("idempotency_key_reused");
+    expect(await intentsFor(agentId)).toBe(1);
+  });
+
+  it("keys are per agent: another agent may use the same key", async () => {
+    const one = await makeAgent();
+    const two = await makeAgent();
+    const idem = randomUUID();
+    const x = intentResponse.parse(await (await post(one.key, card("2000"), idem)).json());
+    const y = intentResponse.parse(await (await post(two.key, card("2000"), idem)).json());
+    expect(x.id).not.toBe(y.id);
+  });
+});
+
+describe("POST /v1/intents: decisions", () => {
+  it("asks for approval above the threshold", async () => {
+    const { key } = await makeAgent();
+    const body = intentResponse.parse(await (await post(key, card("15000"))).json());
+    expect(body.status).toBe("awaiting_approval");
+    expect(body.decision.outcome).toBe("review");
+  });
+
+  it("blocks a merchant not on the list, as a 201 with every check", async () => {
+    const { key } = await makeAgent();
+    const res = await post(key, card("2000", "shady.example"));
+    expect(res.status).toBe(201);
+    const body = intentResponse.parse(await res.json());
+    expect(body.status).toBe("blocked");
+    expect(body.decision.checks.map((c) => c.code)).toContain("merchant_not_allowed");
+  });
+
+  it("blocks once the period budget is spent, counting approved intents", async () => {
+    const { key } = await makeAgent();
+    // Budget $400: two approved $90 payments and one $200 that awaits approval
+    // still leave room; awaiting approval is not committed spend.
+    for (const minor of ["9000", "9000"]) {
+      expect(intentResponse.parse(await (await post(key, card(minor))).json()).status).toBe(
+        "approved",
+      );
+    }
+    const big = intentResponse.parse(await (await post(key, card("20000"))).json());
+    expect(big.status).toBe("awaiting_approval");
+    // 18000 spent + 9000 = 27000 <= 40000: approved. Then 18000 more would be 45000.
+    expect(intentResponse.parse(await (await post(key, card("9000"))).json()).status).toBe(
+      "approved",
+    );
+    const over = intentResponse.parse(await (await post(key, card("18000"))).json());
+    expect(over.status).toBe("blocked");
+    expect(over.decision.checks.map((c) => c.code)).toContain("over_period_budget");
+  });
+
+  it("blocks an agent with no mandate, and keeps the record", async () => {
+    const { key, agentId } = await makeAgent({ mandate: "none" });
+    const body = intentResponse.parse(await (await post(key, card("2000"))).json());
+    expect(body.status).toBe("blocked");
+    expect(body.decision.checks.map((c) => c.code)).toContain("mandate_inactive");
+    expect(await intentsFor(agentId)).toBe(1);
+  });
+
+  it("blocks a paused agent rather than refusing to listen", async () => {
+    const { key } = await makeAgent({ status: "paused" });
+    const body = intentResponse.parse(await (await post(key, card("2000"))).json());
+    expect(body.status).toBe("blocked");
+    expect(body.decision.checks.map((c) => c.code)).toContain("agent_paused");
+  });
+
+  it("approves a transfer to a saved payee past cooling-off", async () => {
+    const { key } = await makeAgent({ mandate: "ngn-payouts" });
+    const res = await post(key, {
+      rail: "transfer",
+      amount: { minor: "350000", currency: "NGN" },
+      payeeId: a.payeeId,
+      task: "Pay rider for order 4821",
+      reason: "Delivered",
+    });
+    const body = intentResponse.parse(await res.json());
+    expect(body.status).toBe("approved");
+    expect(body.payeeId).toBe(a.payeeId);
+  });
+
+  it.each([
+    ["another workspace's payee", () => b.payeeId],
+    ["a payee that never existed", () => randomUUID()],
+  ])("records and blocks %s, which it cannot even see", async (_label, named) => {
+    const { key, agentId } = await makeAgent({ mandate: "ngn-payouts" });
+    const payeeId = named();
+    const res = await post(key, {
+      rail: "transfer",
+      amount: { minor: "350000", currency: "NGN" },
+      payeeId,
+      task: "Pay rider",
+      reason: "Delivered",
+    });
+    expect(res.status).toBe(201);
+    const body = intentResponse.parse(await res.json());
+    expect(body.status).toBe("blocked");
+    expect(body.payeeId).toBe(payeeId);
+    expect(body.decision.checks.map((c) => c.code)).toContain("payee_not_allowed");
+    expect(await intentsFor(agentId)).toBe(1);
+  });
+});
+
+describe("POST /v1/intents: refusals before any decision", () => {
+  it("401 without a key, with a malformed key, and with a wrong secret", async () => {
+    const { key } = await makeAgent();
+    const wrong = key.slice(0, -1) + (key.endsWith("A") ? "B" : "A");
+    for (const k of [null, "nonsense", wrong]) {
+      const res = await post(k, card("2000"));
+      expect(res.status).toBe(401);
+      expect(await errorCode(res)).toBe("unauthorized");
+    }
+  });
+
+  it("415 for a body that is not JSON by type", async () => {
+    const { key } = await makeAgent();
+    const res = await post(key, card("2000"), randomUUID(), { "content-type": "text/plain" });
+    expect(res.status).toBe(415);
+  });
+
+  it("413 above 16 KB", async () => {
+    const { key } = await makeAgent();
+    const res = await post(key, { ...card("2000"), task: "x".repeat(17 * 1024) });
+    expect(res.status).toBe(413);
+    expect(await errorCode(res)).toBe("payload_too_large");
+  });
+
+  it("400 without an Idempotency-Key", async () => {
+    const { key } = await makeAgent();
+    const res = await post(key, card("2000"), null);
+    expect(res.status).toBe(400);
+    expect(await errorCode(res)).toBe("idempotency_key_required");
+  });
+
+  it.each([
+    ["invalid JSON", "{"],
+    ["a float amount", { ...card("2000"), amount: { minor: 20.5, currency: "USD" } }],
+    ["a negative amount", card("-1")],
+    ["an extra field", { ...card("2000"), bankAccount: "0123456789" }],
+    ["a card with a payee", { ...card("2000"), payeeId: randomUUID() }],
+    ["an unknown rail", { ...card("2000"), rail: "crypto" }],
+  ])("400 validation_failed for %s, and nothing stored", async (_label, body) => {
+    const { key, agentId } = await makeAgent();
+    const res = await post(key, body);
+    expect(res.status).toBe(400);
+    expect(await errorCode(res)).toBe("validation_failed");
+    expect(await intentsFor(agentId)).toBe(0);
+  });
+});
+
+describe("GET /v1/intents/:id", () => {
+  it("returns the agent's own intent", async () => {
+    const { key } = await makeAgent();
+    const created = intentResponse.parse(await (await post(key, card("2000"))).json());
+    const res = await get(key, created.id);
+    expect(res.status).toBe(200);
+    expect(intentResponse.parse(await res.json())).toEqual(created);
+  });
+
+  it("404 for another workspace's intent, another agent's, and a non-uuid", async () => {
+    const owner = await makeAgent();
+    const created = intentResponse.parse(await (await post(owner.key, card("2000"))).json());
+    const sameWorkspace = await makeAgent();
+    const otherWorkspace = await makeAgent({ workspace: b });
+    for (const [key, id] of [
+      [sameWorkspace.key, created.id],
+      [otherWorkspace.key, created.id],
+      [owner.key, "not-a-uuid"],
+      [owner.key, randomUUID()],
+    ] as const) {
+      const res = await get(key, id);
+      expect(res.status).toBe(404);
+      expect(await errorCode(res)).toBe("not_found");
+    }
+  });
+});
+
+describe("the lifecycle in code matches the lifecycle in the database", () => {
+  it("INTENT_TRANSITIONS equals app.intent_transitions", async () => {
+    const rows = (
+      await db.query<{ from_status: string; to_status: string }>(
+        "select from_status, to_status from app.intent_transitions",
+      )
+    ).rows.map((r) => `${r.from_status}->${r.to_status}`);
+    const code = INTENT_TRANSITIONS.map(([from, to]) => `${from}->${to}`);
+    expect(new Set(rows)).toEqual(new Set(code));
+  });
+});
+
+describe("without a database", () => {
+  it("answers 503 unavailable on /v1 and keeps /health", async () => {
+    const bare = createApp();
+    expect((await bare.request("/v1/intents", { method: "POST" })).status).toBe(503);
+    expect((await bare.request("/health")).status).toBe(200);
+  });
+});
