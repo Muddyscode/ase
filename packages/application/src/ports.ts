@@ -79,6 +79,8 @@ export interface NewIntent {
   readonly payeeId: PayeeId | null;
   readonly task: string;
   readonly reason: string;
+  /** The same "now" the decision used, so budget windows and the row agree. */
+  readonly createdAt: Instant;
   /** Every status the intent passes through, in order; the last is where it ends. */
   readonly path: readonly IntentStatus[];
   readonly decision: StoredDecision;

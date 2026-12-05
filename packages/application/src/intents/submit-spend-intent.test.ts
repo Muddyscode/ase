@@ -64,10 +64,7 @@ beforeEach(() => {
   world = memoryWorld();
   world.agents.set(AGENT, { id: AGENT, status: "active", workspaceId: WS });
   world.mandates.push(infra());
-  submit = submitSpendIntent(
-    memoryStore(world, () => NOW),
-    { now: () => NOW },
-  );
+  submit = submitSpendIntent(memoryStore(world), { now: () => NOW });
 });
 
 let n = 0;

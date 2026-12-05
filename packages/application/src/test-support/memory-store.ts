@@ -26,7 +26,7 @@ export function memoryWorld(): MemoryWorld {
   return { agents: new Map(), mandates: [], payees: [], intents: [] };
 }
 
-export function memoryStore(world: MemoryWorld, clockNow: () => number): IntentStore {
+export function memoryStore(world: MemoryWorld): IntentStore {
   let queue: Promise<unknown> = Promise.resolve();
   let nextId = 1;
   return {
@@ -87,7 +87,7 @@ export function memoryStore(world: MemoryWorld, clockNow: () => number): IntentS
             reason: n.reason,
             status: n.path[n.path.length - 1] ?? "submitted",
             decision: n.decision,
-            createdAt: clockNow() as StoredIntent["createdAt"],
+            createdAt: n.createdAt,
           };
           world.intents.push(stored);
           return Promise.resolve(stored);

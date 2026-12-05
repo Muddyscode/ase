@@ -1,0 +1,333 @@
+/**
+ * IntentStore over Postgres (ADR 0006, 2.5). Every transaction first sets
+ * app.workspace_id, so RLS shows it one workspace; if that line were ever
+ * missing, every query would see nothing (ADR 0005, 2.6).
+ *
+ * Conventions, so postgres.js and PGlite read the same values:
+ *   - money and counts leave the database as text and become bigint here;
+ *   - times leave as epoch milliseconds (text) and enter the same way.
+ */
+import type {
+  IntentStore,
+  IntentTransaction,
+  NewIntent,
+  StoredDecision,
+  StoredIntent,
+} from "@ase/application";
+import {
+  AgentId,
+  COMMITTED_STATUSES,
+  IntentId,
+  MandateId,
+  Money,
+  PayeeId,
+  WorkspaceId,
+  createMandate,
+  createPayee,
+  instant,
+  isIntentStatus,
+  isRail,
+  timeWindow,
+  type CheckResult,
+  type Currency,
+  type Instant,
+  type Mandate,
+  type Outcome,
+  type Payee,
+  type PayeeRules,
+  type Period,
+  type TimeWindow,
+} from "@ase/domain";
+import type { Database, Sql } from "./sql";
+
+/** An epoch-milliseconds text column, as SQL. */
+const ms = (column: string) => `floor(extract(epoch from ${column}) * 1000)::bigint::text`;
+/** A parameter of epoch milliseconds, as a timestamptz. */
+const at = (param: string) => `(timestamptz 'epoch' + ${param}::bigint * interval '1 millisecond')`;
+
+const toInstant = (text: string): Instant => instant(Number(text));
+
+// ---------------------------------------------------------------------------
+
+interface MandateRow {
+  id: string;
+  workspace_id: string;
+  agent_id: string;
+  version: number;
+  purpose: string;
+  currency: Currency;
+  period: Period;
+  budget_minor: string;
+  single_cap_minor: string;
+  approval_threshold_minor: string;
+  payee_rules: PayeeRules;
+  max_requests_per_hour: number;
+  time_window: TimeWindow | null;
+  active_from: string;
+  revoked_at: string | null;
+}
+
+/** Rows are checked again by the domain on the way in: a bad row fails loudly. */
+function toMandate(r: MandateRow): Mandate {
+  return createMandate({
+    id: MandateId(r.id),
+    workspaceId: WorkspaceId(r.workspace_id),
+    agentId: AgentId(r.agent_id),
+    version: r.version,
+    purpose: r.purpose,
+    currency: r.currency,
+    period: r.period,
+    periodBudget: Money.of(BigInt(r.budget_minor), r.currency),
+    singlePaymentCap: Money.of(BigInt(r.single_cap_minor), r.currency),
+    approvalThreshold: Money.of(BigInt(r.approval_threshold_minor), r.currency),
+    payees: r.payee_rules,
+    maxRequestsPerHour: r.max_requests_per_hour,
+    timeWindow: r.time_window === null ? null : timeWindow(r.time_window),
+    activeFrom: toInstant(r.active_from),
+    revokedAt: r.revoked_at === null ? null : toInstant(r.revoked_at),
+  });
+}
+
+interface PayeeRow {
+  id: string;
+  workspace_id: string;
+  kind: "bank_account" | "biller";
+  label: string;
+  tags: string[];
+  bank_code: string | null;
+  account_number: string | null;
+  verified_name: string | null;
+  biller_id: string | null;
+  customer_ref: string | null;
+  status: Payee["status"];
+  active_from: string;
+  created_at: string;
+}
+
+function toPayee(r: PayeeRow): Payee {
+  const base = {
+    id: PayeeId(r.id),
+    workspaceId: WorkspaceId(r.workspace_id),
+    label: r.label,
+    tags: r.tags,
+    status: r.status,
+    activeFrom: toInstant(r.active_from),
+    createdAt: toInstant(r.created_at),
+  };
+  return r.kind === "bank_account"
+    ? createPayee({
+        ...base,
+        kind: "bank_account",
+        bankCode: r.bank_code ?? "",
+        accountNumber: r.account_number ?? "",
+        verifiedName: r.verified_name ?? "",
+      })
+    : createPayee({
+        ...base,
+        kind: "biller",
+        billerId: r.biller_id ?? "",
+        customerRef: r.customer_ref ?? "",
+      });
+}
+
+interface IntentRow {
+  id: string;
+  agent_id: string;
+  mandate_id: string | null;
+  idempotency_key: string;
+  request_hash: string;
+  rail: string;
+  amount_minor: string;
+  currency: Currency;
+  merchant: string | null;
+  payee_id: string | null;
+  task: string;
+  reason: string;
+  status: string;
+  created_at: string;
+  outcome: Outcome;
+  checks: CheckResult[];
+}
+
+function toIntent(r: IntentRow): StoredIntent {
+  if (!isRail(r.rail) || !isIntentStatus(r.status)) {
+    throw new Error(`spend_intents row ${r.id} has an unknown rail or status`);
+  }
+  return {
+    id: IntentId(r.id),
+    agentId: AgentId(r.agent_id),
+    mandateId: r.mandate_id === null ? null : MandateId(r.mandate_id),
+    idempotencyKey: r.idempotency_key,
+    requestHash: r.request_hash,
+    rail: r.rail,
+    amount: Money.of(BigInt(r.amount_minor), r.currency),
+    merchant: r.merchant,
+    payeeId: r.payee_id === null ? null : PayeeId(r.payee_id),
+    task: r.task,
+    reason: r.reason,
+    status: r.status,
+    decision: { outcome: r.outcome, checks: r.checks },
+    createdAt: toInstant(r.created_at),
+  };
+}
+
+/** An intent with its latest decision. */
+const SELECT_INTENT = `
+  select i.id, i.agent_id, i.mandate_id, i.idempotency_key, i.request_hash, i.rail,
+         i.amount_minor::text as amount_minor, i.currency, i.merchant, i.payee_id,
+         i.task, i.reason, i.status, ${ms("i.created_at")} as created_at,
+         d.outcome, d.checks
+  from public.spend_intents i
+  join lateral (
+    select outcome, checks from public.decisions
+    where intent_id = i.id order by decided_at desc, id desc limit 1
+  ) d on true`;
+
+// ---------------------------------------------------------------------------
+
+function transaction(sql: Sql, workspaceId: string): IntentTransaction {
+  return {
+    async lockAgent(agentId) {
+      const rows = await sql.query<{ id: string; status: "active" | "paused" }>(
+        "select id, status from public.agents where id = $1 for update",
+        [agentId],
+      );
+      const row = rows[0];
+      return row === undefined ? null : { id: AgentId(row.id), status: row.status };
+    },
+
+    async findByIdempotencyKey(agentId, key) {
+      const rows = await sql.query<IntentRow>(
+        `${SELECT_INTENT} where i.agent_id = $1 and i.idempotency_key = $2`,
+        [agentId, key],
+      );
+      return rows[0] === undefined ? null : toIntent(rows[0]);
+    },
+
+    async mandateInForce(agentId, now) {
+      const rows = await sql.query<MandateRow>(
+        `select id, workspace_id, agent_id, version, purpose, currency, period,
+                budget_minor::text as budget_minor, single_cap_minor::text as single_cap_minor,
+                approval_threshold_minor::text as approval_threshold_minor,
+                payee_rules, max_requests_per_hour, time_window,
+                ${ms("active_from")} as active_from,
+                case when revoked_at is null then null else ${ms("revoked_at")} end as revoked_at
+         from public.mandates
+         where agent_id = $1
+         order by (active_from <= ${at("$2")}) desc, version desc
+         limit 1`,
+        [agentId, String(now)],
+      );
+      return rows[0] === undefined ? null : toMandate(rows[0]);
+    },
+
+    async findPayee(payeeId) {
+      const rows = await sql.query<PayeeRow>(
+        `select id, workspace_id, kind, label, tags, bank_code, account_number, verified_name,
+                biller_id, customer_ref, status,
+                ${ms("active_from")} as active_from, ${ms("created_at")} as created_at
+         from public.payees where id = $1`,
+        [payeeId],
+      );
+      return rows[0] === undefined ? null : toPayee(rows[0]);
+    },
+
+    async countRequestsSince(agentId, since) {
+      const rows = await sql.query<{ n: number }>(
+        `select count(*)::int as n from public.spend_intents
+         where agent_id = $1 and created_at >= ${at("$2")}`,
+        [agentId, String(since)],
+      );
+      return rows[0]?.n ?? 0;
+    },
+
+    async committedSpend(agentId, currency, window) {
+      const rows = await sql.query<{ total: string }>(
+        `select coalesce(sum(amount_minor), 0)::text as total from public.spend_intents
+         where agent_id = $1 and currency = $2
+           and created_at >= ${at("$3")} and created_at < ${at("$4")}
+           and status = any(string_to_array($5, ','))`,
+        [agentId, currency, String(window.start), String(window.end), COMMITTED_STATUSES.join(",")],
+      );
+      return Money.of(BigInt(rows[0]?.total ?? "0"), currency);
+    },
+
+    async record(n: NewIntent) {
+      const [first, ...rest] = n.path;
+      if (first !== "submitted") throw new Error("a new intent starts as submitted");
+      const rows = await sql.query<{ id: string; created_at: string }>(
+        `insert into public.spend_intents
+           (workspace_id, agent_id, mandate_id, idempotency_key, request_hash, rail,
+            amount_minor, currency, merchant, payee_id, task, reason, status, created_at)
+         values ($1, $2, $3, $4, $5, $6, $7::bigint, $8, $9, $10, $11, $12, 'submitted',
+                 ${at("$13")})
+         returning id, ${ms("created_at")} as created_at`,
+        [
+          workspaceId,
+          n.agentId,
+          n.mandateId,
+          n.idempotencyKey,
+          n.requestHash,
+          n.rail,
+          n.amount.minor.toString(),
+          n.amount.currency,
+          n.merchant,
+          n.payeeId,
+          n.task,
+          n.reason,
+          String(n.createdAt),
+        ],
+      );
+      const row = rows[0];
+      if (row === undefined) throw new Error("insert returned no row");
+      // Walk the lifecycle one move at a time; the database's guard checks each.
+      for (const status of rest) {
+        await sql.query("update public.spend_intents set status = $1 where id = $2", [
+          status,
+          row.id,
+        ]);
+      }
+      await sql.query(
+        `insert into public.decisions (workspace_id, intent_id, outcome, checks, decided_by)
+         values ($1, $2, $3, $4::jsonb, 'engine')`,
+        [workspaceId, row.id, n.decision.outcome, JSON.stringify(n.decision.checks)],
+      );
+      const decision: StoredDecision = n.decision;
+      return {
+        id: IntentId(row.id),
+        agentId: n.agentId,
+        mandateId: n.mandateId,
+        idempotencyKey: n.idempotencyKey,
+        requestHash: n.requestHash,
+        rail: n.rail,
+        amount: n.amount,
+        merchant: n.merchant,
+        payeeId: n.payeeId,
+        task: n.task,
+        reason: n.reason,
+        status: rest[rest.length - 1] ?? "submitted",
+        decision,
+        createdAt: toInstant(row.created_at),
+      };
+    },
+
+    async findIntent(agentId, id) {
+      const rows = await sql.query<IntentRow>(
+        `${SELECT_INTENT} where i.id = $1 and i.agent_id = $2`,
+        [id, agentId],
+      );
+      return rows[0] === undefined ? null : toIntent(rows[0]);
+    },
+  };
+}
+
+export function postgresIntentStore(db: Database): IntentStore {
+  return {
+    inWorkspace(workspaceId, fn) {
+      return db.transaction(async (sql) => {
+        await sql.query("select set_config('app.workspace_id', $1, true)", [workspaceId]);
+        return fn(transaction(sql, workspaceId));
+      });
+    },
+  };
+}

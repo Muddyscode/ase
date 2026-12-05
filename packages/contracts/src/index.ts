@@ -108,6 +108,7 @@ export const ERROR_CODES = [
   "unsupported_media_type",
   "idempotency_key_reused",
   "internal",
+  "unavailable",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

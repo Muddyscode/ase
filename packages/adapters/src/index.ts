@@ -1,4 +1,7 @@
-// Implementations of application ports: mock issuer, FX, Claude checker,
-// Postgres repositories. May import @ase/application and @ase/domain only.
-// Only apps/* may import this package.
-export {};
+// Implementations of application ports. May import @ase/application and
+// @ase/domain only. Only apps/* may import this package.
+export { nodeKeyHasher } from "./crypto/node-key-hasher";
+export { postgresAgentDirectory } from "./postgres/agent-directory";
+export { postgresIntentStore } from "./postgres/intent-store";
+export { postgresDatabase } from "./postgres/postgres-js";
+export type { Database, Sql } from "./postgres/sql";

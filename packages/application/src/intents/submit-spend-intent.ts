@@ -91,6 +91,7 @@ export function submitSpendIntent(store: IntentStore, clock: Clock) {
         payeeId: request.rail === "card" ? null : request.payeeId,
         task: cmd.task,
         reason: cmd.reason,
+        createdAt: now,
         path: decisionPath(decision.outcome),
         decision: { outcome: decision.outcome, checks: decision.checks },
       });

@@ -13,9 +13,11 @@
   },
   "dependencies": {
     "@ase/application": "workspace:*",
-    "@ase/domain": "workspace:*"
+    "@ase/domain": "workspace:*",
+    "postgres": "3.4.9"
   },
   "devDependencies": {
-    "@ase/config": "workspace:*"
+    "@ase/config": "workspace:*",
+    "@types/node": "^24.0.0"
   }
 }

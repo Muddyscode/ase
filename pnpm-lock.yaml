@@ -265,10 +265,16 @@ importers:
       '@ase/domain':
         specifier: workspace:*
         version: link:../domain
+      postgres:
+        specifier: 3.4.9
+        version: 3.4.9
     devDependencies:
       '@ase/config':
         specifier: workspace:*
         version: link:../config
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.4
 
   packages/application:
     dependencies:
