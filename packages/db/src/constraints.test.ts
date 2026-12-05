@@ -215,3 +215,30 @@ describe("everything else", () => {
     expect(await refused(sql)).not.toBeNull();
   });
 });
+
+describe("intent_checks (migration 0010)", () => {
+  const check = (over: Record<string, string>) => {
+    const cols: Record<string, string> = {
+      workspace_id: `'{workspaceId}'`,
+      question_hash: `'${"d".repeat(64)}'`,
+      verdict: "'consistent'",
+      reason: "'Fits.'",
+      model: "'claude-haiku-5-5'",
+      ...over,
+    };
+    return `insert into intent_checks (${Object.keys(cols).join(", ")}) values (${Object.values(cols).join(", ")})`;
+  };
+
+  it("accepts a well-formed row", async () => {
+    expect(await refused(check({}))).toBeNull();
+  });
+
+  it.each([
+    ["a hash that is not 64 hex characters", { question_hash: "'abc'" }],
+    ["a timeout as a verdict (never cached)", { verdict: "'timeout'" }],
+    ["a reason over 200 characters", { reason: `'${"x".repeat(201)}'` }],
+    ["an empty model", { model: "''" }],
+  ])("refuses %s", async (_name, over) => {
+    expect(await refused(check(over))).not.toBeNull();
+  });
+});

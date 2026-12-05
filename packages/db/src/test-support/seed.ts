@@ -40,6 +40,7 @@ export const WORKSPACE_TABLES = [
   "card_authorisations",
   "receipts",
   "outbox",
+  "intent_checks",
 ] as const;
 
 export const ALL_TABLES = ["workspaces", ...WORKSPACE_TABLES] as const;
@@ -156,6 +157,11 @@ export async function seedWorkspace(db: PGlite, name: string): Promise<SeededWor
     await q(`insert into outbox (workspace_id, kind, payload) values ($1, 'issue_card', '{}')`, [
       s.workspaceId,
     ]);
+    await q(
+      `insert into intent_checks (workspace_id, question_hash, verdict, reason, model)
+       values ($1, $2, 'consistent', 'Hosting fits the purpose.', 'claude-haiku-5-5')`,
+      [s.workspaceId, hex64("c")],
+    );
   });
   return s;
 }

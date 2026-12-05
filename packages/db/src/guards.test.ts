@@ -42,6 +42,7 @@ describe("append-only tables refuse every update and delete", () => {
     "decisions",
     "card_authorisations",
     "receipts",
+    "intent_checks",
   ];
   it.each(tables)("%s", async (table) => {
     expect(
