@@ -26,14 +26,14 @@ the `rail` and the payee field differ.
 
 ### 2.1 What Unit 5 builds
 
-| Layer         | New                                                                                                                                                                |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `domain`      | `intent/`: the spend-intent statuses and allowed moves (the lifecycle), and how a hard-rule outcome maps to a status                                               |
-| `application` | Use cases `AuthenticateAgent`, `SubmitSpendIntent`, `GetSpendIntent`. Ports `AgentDirectory`, `IntentStore` (one transaction per workspace), `Clock`               |
-| `adapters`    | Postgres implementations of those ports, written against a small `Sql` interface so the same code runs on postgres.js (production) and PGlite (tests)              |
-| `contracts`   | Zod schemas: the request, the intent response, the error shape                                                                                                     |
-| `apps/api`    | `POST /v1/intents`, `GET /v1/intents/:id`, agent key auth, error mapping, wiring                                                                                   |
-| `db`          | Migration 0009 (2.6), and its test-support exported for `apps/api` integration tests                                                                              |
+| Layer         | New                                                                                                                                                   |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `domain`      | `intent/`: the spend-intent statuses and allowed moves (the lifecycle), and how a hard-rule outcome maps to a status                                  |
+| `application` | Use cases `AuthenticateAgent`, `SubmitSpendIntent`, `GetSpendIntent`. Ports `AgentDirectory`, `IntentStore` (one transaction per workspace), `Clock`  |
+| `adapters`    | Postgres implementations of those ports, written against a small `Sql` interface so the same code runs on postgres.js (production) and PGlite (tests) |
+| `contracts`   | Zod schemas: the request, the intent response, the error shape                                                                                        |
+| `apps/api`    | `POST /v1/intents`, `GET /v1/intents/:id`, agent key auth, error mapping, wiring                                                                      |
+| `db`          | Migration 0009 (2.6), and its test-support exported for `apps/api` integration tests                                                                  |
 
 Not in Unit 5: the intent check by Claude (Unit 6), anomaly checks, FX
 quotes (Unit 7), funding, holds and paying (Unit 8), approve and reject
@@ -175,16 +175,16 @@ Content-Type: application/json
 
 Always `{ "error": { "code", "message", "details" } }`.
 
-| Status | Code                         | When                                              |
-| ------ | ---------------------------- | ------------------------------------------------- |
-| 400    | `validation_failed`          | The body does not match the schema; `details` names each field |
-| 400    | `idempotency_key_required`   | No `Idempotency-Key`                              |
-| 401    | `unauthorized`               | Missing, malformed, unknown or wrong key          |
-| 404    | `not_found`                  | `GET` of an intent this agent does not own        |
-| 413    | `payload_too_large`          | Body over 16 KB                                   |
-| 415    | `unsupported_media_type`     | Not `application/json`                            |
-| 422    | `idempotency_key_reused`     | Same key, different body                          |
-| 500    | `internal`                   | Anything else. Logged with a request id; the message says nothing internal |
+| Status | Code                       | When                                                                       |
+| ------ | -------------------------- | -------------------------------------------------------------------------- |
+| 400    | `validation_failed`        | The body does not match the schema; `details` names each field             |
+| 400    | `idempotency_key_required` | No `Idempotency-Key`                                                       |
+| 401    | `unauthorized`             | Missing, malformed, unknown or wrong key                                   |
+| 404    | `not_found`                | `GET` of an intent this agent does not own                                 |
+| 413    | `payload_too_large`        | Body over 16 KB                                                            |
+| 415    | `unsupported_media_type`   | Not `application/json`                                                     |
+| 422    | `idempotency_key_reused`   | Same key, different body                                                   |
+| 500    | `internal`                 | Anything else. Logged with a request id; the message says nothing internal |
 
 ### 2.9 Tests
 
@@ -243,8 +243,7 @@ in the spirit of Stripe's: mostly SVG, animated, with micro-interactions.
   chosen by rail.
 - **A2. Amounts on the wire are strings of minor units** with the currency
   stated, and the rail's currency rule (cards USD, transfers and bills NGN)
-  is still judged by hard rule 3, so a mismatch is a recorded block, not a
-  400.
+  is still judged by hard rule 3, so a mismatch is a recorded block, not a 400.
 - **A3. A block is a `201` with `status: "blocked"`, not an HTTP error**
   (2.3).
 - **A4. Until Unit 6, the hard rules decide alone** and "approve" means
@@ -268,7 +267,7 @@ in the spirit of Stripe's: mostly SVG, animated, with micro-interactions.
   `APP_DATABASE_URL` (2.7). I will give you the exact steps; the password
   never passes through this chat.
 - **A11. Agent key format** `ase_sk_<12-character prefix>_<32-character
-  secret>`, letters and digits only; prefix stored, SHA-256 of the whole key
+secret>`, letters and digits only; prefix stored, SHA-256 of the whole key
   stored, the key shown once. "sk" for secret key; there is no live/test
   split because there is only sandbox money.
 - **A12. No new dependencies.** postgres.js moves from `db` to `adapters`;
