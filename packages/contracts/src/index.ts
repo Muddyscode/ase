@@ -118,10 +118,13 @@ export const intentResponse = z.object({
   payeeId: z.uuid().nullable(),
   task: z.string(),
   reason: z.string(),
-  decision: z.object({
-    outcome: z.enum(["approve", "review", "block"]),
-    checks: z.array(check),
-  }),
+  /** null only while the status is "evaluating" (ADR 0007, 2.6). */
+  decision: z
+    .object({
+      outcome: z.enum(["approve", "review", "block"]),
+      checks: z.array(check),
+    })
+    .nullable(),
   createdAt: z.iso.datetime(),
 });
 export type IntentResponse = z.infer<typeof intentResponse>;

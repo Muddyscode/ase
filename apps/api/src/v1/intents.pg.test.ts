@@ -16,6 +16,7 @@ import { intentResponse } from "@ase/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../create-app.js";
 import { buildDeps } from "../deps.js";
+import { fakeChecker } from "../test-support/fake-checker.js";
 
 const OWNER_URL = process.env["TEST_PG_OWNER_URL"];
 const APP_URL = process.env["TEST_PG_APP_URL"];
@@ -24,7 +25,9 @@ const INSTANCES = 10;
 describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("on real Postgres", () => {
   const owner = postgresDatabase(OWNER_URL ?? "");
   const pools = Array.from({ length: INSTANCES }, () => postgresDatabase(APP_URL ?? ""));
-  const apps = pools.map((db) => createApp(buildDeps(db)));
+  // CI never calls Claude: a fake that answers consistent, and can be held open.
+  const checker = fakeChecker();
+  const apps = pools.map((db) => createApp(buildDeps(db, { checker })));
   const workspaceId = randomUUID();
 
   beforeAll(async () => {
@@ -55,9 +58,23 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("on real Postg
            now() - interval '1 day')`,
         [workspaceId, agentId],
       );
+      // Earlier payments 40 days ago, so the first-payment anomaly check
+      // (ADR 0007) does not send every payment to a person.
+      for (const minor of [2000, 9000, 9000]) {
+        await tx.query(
+          `insert into spend_intents (workspace_id, agent_id, mandate_id, idempotency_key,
+             request_hash, rail, amount_minor, currency, merchant, task, reason, status, created_at)
+           select $1, $2, id, $3, $4, 'card', $5, 'USD', 'vercel.com', 'Earlier', 'Earlier',
+             'approved', now() - interval '40 days'
+           from mandates where agent_id = $2`,
+          [workspaceId, agentId, randomUUID(), "0".repeat(64), minor],
+        );
+      }
     });
     return { key, agentId };
   }
+
+  const recent = "and created_at > now() - interval '30 days'";
 
   const post = async (i: number, key: string, minor: string, idem: string) =>
     await apps[i % INSTANCES]!.request("/v1/intents", {
@@ -84,12 +101,13 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("on real Postg
     );
     const ids = new Set<string>();
     for (const res of responses) {
-      expect(res.status).toBe(201);
+      // 202 for a replay that arrives while the first is with Claude.
+      expect([201, 202]).toContain(res.status);
       ids.add(intentResponse.parse(await res.json()).id);
     }
     expect(ids.size).toBe(1);
     const rows = await owner.query<{ n: string }>(
-      "select count(*)::text as n from spend_intents where agent_id = $1",
+      `select count(*)::text as n from spend_intents where agent_id = $1 ${recent}`,
       [agentId],
     );
     expect(rows[0]?.n).toBe("1");
@@ -97,8 +115,9 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("on real Postg
 
   it("10 different $90 requests at once never approve more than the $400 budget", async () => {
     const { key, agentId } = await makeAgent();
+    // Amounts differ by a cent, so none is a duplicate of another (ADR 0007).
     const responses = await Promise.all(
-      Array.from({ length: 10 }, (_, i) => post(i, key, "9000", randomUUID())),
+      Array.from({ length: 10 }, (_, i) => post(i, key, String(9000 + i), randomUUID())),
     );
     const statuses = await Promise.all(
       responses.map(async (r) => intentResponse.parse(await r.json()).status),
@@ -107,7 +126,7 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("on real Postg
     expect(statuses.filter((s) => s === "blocked")).toHaveLength(6);
     const spent = await owner.query<{ total: string }>(
       `select coalesce(sum(amount_minor), 0)::text as total from spend_intents
-       where agent_id = $1 and status = 'approved'`,
+       where agent_id = $1 and status = 'approved' ${recent}`,
       [agentId],
     );
     expect(BigInt(spent[0]?.total ?? "0")).toBeLessThanOrEqual(40000n);
@@ -140,9 +159,46 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("on real Postg
     const retry = await post(1, key, "2000", idem);
     expect(retry.status).toBe(201);
     const rows = await owner.query<{ n: string }>(
-      "select count(*)::text as n from spend_intents where agent_id = $1",
+      `select count(*)::text as n from spend_intents where agent_id = $1 ${recent}`,
       [agentId],
     );
     expect(rows[0]?.n).toBe("1");
+  });
+
+  it("racing on the last of the budget while Claude is slow: transaction 2 re-checks", async () => {
+    const { key, agentId } = await makeAgent();
+    // $300 approved this month, so $100 left; ten $40 requests all reach
+    // Claude (each alone fits), and all wait there together.
+    await owner.query(
+      `insert into spend_intents (workspace_id, agent_id, mandate_id, idempotency_key,
+         request_hash, rail, amount_minor, currency, merchant, task, reason, status)
+       select $1, $2, id, $3, $4, 'card', 30000, 'USD', 'vercel.com', 'Earlier', 'Earlier',
+         'approved' from mandates where agent_id = $2`,
+      [workspaceId, agentId, randomUUID(), "0".repeat(64)],
+    );
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    checker.gate = () => held;
+    try {
+      const before = checker.calls;
+      const pending = Array.from({ length: 10 }, (_, i) =>
+        post(i, key, String(4000 + i), randomUUID()),
+      );
+      while (checker.calls - before < 10) await new Promise((r) => setTimeout(r, 10));
+      release();
+      const statuses = await Promise.all(
+        (await Promise.all(pending)).map(async (r) => intentResponse.parse(await r.json()).status),
+      );
+      expect(statuses.filter((s) => s === "approved")).toHaveLength(2);
+      const spent = await owner.query<{ total: string }>(
+        `select coalesce(sum(amount_minor), 0)::text as total from spend_intents
+         where agent_id = $1 and status = 'approved' ${recent}`,
+        [agentId],
+      );
+      expect(BigInt(spent[0]?.total ?? "0")).toBeLessThanOrEqual(40000n);
+    } finally {
+      checker.gate = () => Promise.resolve();
+      release();
+    }
   });
 });

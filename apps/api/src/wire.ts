@@ -12,20 +12,23 @@ export function toWire(intent: StoredIntent): IntentResponse {
     payeeId: intent.payeeId,
     task: intent.task,
     reason: intent.reason,
-    decision: {
-      outcome: intent.decision.outcome,
-      checks: intent.decision.checks.map((c) => ({
-        rule: c.rule,
-        outcome: c.outcome,
-        code: c.code,
-        message: c.message,
-        // Sorted keys, so a replay read back from jsonb is byte-identical
-        // to the first answer.
-        details: Object.fromEntries(
-          Object.entries(c.details).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)),
-        ),
-      })),
-    },
+    decision:
+      intent.decision === null
+        ? null
+        : {
+            outcome: intent.decision.outcome,
+            checks: intent.decision.checks.map((c) => ({
+              rule: c.rule,
+              outcome: c.outcome,
+              code: c.code,
+              message: c.message,
+              // Sorted keys, so a replay read back from jsonb is byte-identical
+              // to the first answer.
+              details: Object.fromEntries(
+                Object.entries(c.details).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)),
+              ),
+            })),
+          },
     createdAt: new Date(intent.createdAt).toISOString(),
   };
 }

@@ -111,6 +111,12 @@ export function intentRoutes(deps: ApiDeps): Hono<Env> {
         case "replayed":
           c.header("Idempotent-Replayed", "true");
           return c.json(toWire(result.intent), 201);
+        case "evaluating":
+          // The first request with this key is still being decided (ADR 0007,
+          // 2.6). Poll GET /v1/intents/:id, or retry this request.
+          c.header("Idempotent-Replayed", "true");
+          c.header("Retry-After", "1");
+          return c.json(toWire(result.intent), 202);
         case "key_reused":
           return fail(
             c,
