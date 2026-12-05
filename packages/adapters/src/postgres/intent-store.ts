@@ -8,6 +8,7 @@
  *   - times leave as epoch milliseconds (text) and enter the same way.
  */
 import type {
+  CachedIntentCheck,
   IntentStore,
   IntentTransaction,
   NewIntent,
@@ -28,8 +29,8 @@ import {
   isIntentStatus,
   isRail,
   timeWindow,
-  type CheckResult,
   type Currency,
+  type DecisionCheck,
   type Instant,
   type Mandate,
   type Outcome,
@@ -149,8 +150,8 @@ interface IntentRow {
   reason: string;
   status: string;
   created_at: string;
-  outcome: Outcome;
-  checks: CheckResult[];
+  outcome: Outcome | null;
+  checks: DecisionCheck[] | null;
 }
 
 function toIntent(r: IntentRow): StoredIntent {
@@ -170,7 +171,9 @@ function toIntent(r: IntentRow): StoredIntent {
     task: r.task,
     reason: r.reason,
     status: r.status,
-    decision: { outcome: r.outcome, checks: r.checks },
+    // No decision yet only while evaluating (ADR 0007, 2.6).
+    decision:
+      r.outcome === null || r.checks === null ? null : { outcome: r.outcome, checks: r.checks },
     createdAt: toInstant(r.created_at),
   };
 }
@@ -183,10 +186,29 @@ const SELECT_INTENT = `
          i.task, i.reason, i.status, ${ms("i.created_at")} as created_at,
          d.outcome, d.checks
   from public.spend_intents i
-  join lateral (
+  left join lateral (
     select outcome, checks from public.decisions
     where intent_id = i.id order by decided_at desc, id desc limit 1
   ) d on true`;
+
+/** Committed or waiting for a person: what a duplicate looks like (ADR 0007, 2.3). */
+const DUPLICATE_STATUSES = [...COMMITTED_STATUSES, "awaiting_approval"].join(",");
+
+async function writeDecision(
+  sql: Sql,
+  workspaceId: string,
+  intentId: string,
+  decision: StoredDecision,
+): Promise<void> {
+  await sql.query(
+    `insert into public.decisions (workspace_id, intent_id, outcome, checks, decided_by)
+     -- Sent as text and parsed here: postgres.js would serialise a string
+     -- bound to a jsonb parameter a second time, storing a JSON string
+     -- instead of an array. PGlite does not, so only real Postgres caught it.
+     values ($1, $2, $3, $4::text::jsonb, 'engine')`,
+    [workspaceId, intentId, decision.outcome, JSON.stringify(decision.checks)],
+  );
+}
 
 // ---------------------------------------------------------------------------
 
@@ -237,11 +259,12 @@ function transaction(sql: Sql, workspaceId: string): IntentTransaction {
       return rows[0] === undefined ? null : toPayee(rows[0]);
     },
 
-    async countRequestsSince(agentId, since) {
+    async countRequestsSince(agentId, since, excluding) {
       const rows = await sql.query<{ n: number }>(
         `select count(*)::int as n from public.spend_intents
-         where agent_id = $1 and created_at >= ${at("$2")}`,
-        [agentId, String(since)],
+         where agent_id = $1 and created_at >= ${at("$2")}
+           and ($3::uuid is null or id <> $3::uuid)`,
+        [agentId, String(since), excluding ?? null],
       );
       return rows[0]?.n ?? 0;
     },
@@ -297,15 +320,8 @@ function transaction(sql: Sql, workspaceId: string): IntentTransaction {
           row.id,
         ]);
       }
-      await sql.query(
-        `insert into public.decisions (workspace_id, intent_id, outcome, checks, decided_by)
-         -- Sent as text and parsed here: postgres.js would serialise a string
-         -- bound to a jsonb parameter a second time, storing a JSON string
-         -- instead of an array. PGlite does not, so only real Postgres caught it.
-         values ($1, $2, $3, $4::text::jsonb, 'engine')`,
-        [workspaceId, row.id, n.decision.outcome, JSON.stringify(n.decision.checks)],
-      );
-      const decision: StoredDecision = n.decision;
+      if (n.decision !== null) await writeDecision(sql, workspaceId, row.id, n.decision);
+      const decision: StoredDecision | null = n.decision;
       return {
         id: IntentId(row.id),
         agentId: n.agentId,
@@ -322,6 +338,77 @@ function transaction(sql: Sql, workspaceId: string): IntentTransaction {
         decision,
         createdAt: toInstant(row.created_at),
       };
+    },
+
+    async paymentHistory(agentId, target, amount, duplicatesSince, limit, excluding) {
+      // One round trip: the latest committed amounts to this target, and
+      // how many same-amount requests are committed or waiting right now.
+      const rows = await sql.query<{ amounts: string[] | null; duplicates: number }>(
+        `with mine as (
+           select amount_minor, status, created_at from public.spend_intents
+           where agent_id = $1 and currency = $2
+             and ($3::text is null or merchant = $3::text)
+             and ($4::uuid is null or payee_id = $4::uuid)
+             and ($5::uuid is null or id <> $5::uuid)
+         )
+         select
+           (select array_agg(amount_minor::text) from (
+              select amount_minor from mine
+              where status = any(string_to_array($6, ','))
+              order by created_at desc limit $7
+            ) latest) as amounts,
+           (select count(*)::int from mine
+            where status = any(string_to_array($8, ','))
+              and amount_minor = $9::bigint and created_at >= ${at("$10")}) as duplicates`,
+        [
+          agentId,
+          amount.currency,
+          target.merchant ?? null,
+          target.payeeId ?? null,
+          excluding,
+          COMMITTED_STATUSES.join(","),
+          limit,
+          DUPLICATE_STATUSES,
+          amount.minor.toString(),
+          String(duplicatesSince),
+        ],
+      );
+      const row = rows[0];
+      return {
+        priorAmounts: (row?.amounts ?? []).map((m) => Money.of(BigInt(m), amount.currency)),
+        duplicatesInWindow: row?.duplicates ?? 0,
+      };
+    },
+
+    async findCachedIntentCheck(questionHash, since) {
+      const rows = await sql.query<CachedIntentCheck>(
+        `select verdict, reason, model from public.intent_checks
+         where question_hash = $1 and created_at >= ${at("$2")}
+         order by created_at desc limit 1`,
+        [questionHash, String(since)],
+      );
+      return rows[0] ?? null;
+    },
+
+    async saveIntentCheck(questionHash, check, createdAt) {
+      await sql.query(
+        `insert into public.intent_checks
+           (workspace_id, question_hash, verdict, reason, model, created_at)
+         values ($1, $2, $3, $4, $5, ${at("$6")})`,
+        [workspaceId, questionHash, check.verdict, check.reason, check.model, String(createdAt)],
+      );
+    },
+
+    async finishEvaluation(intent, status, decision) {
+      // The guard trigger refuses any move but evaluating -> a final status.
+      const rows = await sql.query<{ id: string }>(
+        `update public.spend_intents set status = $1
+         where id = $2 and status = 'evaluating' returning id`,
+        [status, intent.id],
+      );
+      if (rows[0] === undefined) throw new Error(`intent ${intent.id} is not evaluating`);
+      await writeDecision(sql, workspaceId, intent.id, decision);
+      return { ...intent, status, decision };
     },
 
     async findIntent(agentId, id) {

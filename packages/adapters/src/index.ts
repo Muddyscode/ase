@@ -5,3 +5,5 @@ export { postgresAgentDirectory } from "./postgres/agent-directory";
 export { postgresIntentStore } from "./postgres/intent-store";
 export { postgresDatabase } from "./postgres/postgres-js";
 export type { Database, Sql } from "./postgres/sql";
+export { INTENT_MODEL, claudeIntentChecker, renderQuestion } from "./claude/intent-checker";
+export { systemTimer } from "./system-timer";
