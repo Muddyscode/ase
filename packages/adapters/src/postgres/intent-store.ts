@@ -295,7 +295,10 @@ function transaction(sql: Sql, workspaceId: string): IntentTransaction {
       }
       await sql.query(
         `insert into public.decisions (workspace_id, intent_id, outcome, checks, decided_by)
-         values ($1, $2, $3, $4::jsonb, 'engine')`,
+         -- Sent as text and parsed here: postgres.js would serialise a string
+         -- bound to a jsonb parameter a second time, storing a JSON string
+         -- instead of an array. PGlite does not, so only real Postgres caught it.
+         values ($1, $2, $3, $4::text::jsonb, 'engine')`,
         [workspaceId, row.id, n.decision.outcome, JSON.stringify(n.decision.checks)],
       );
       const decision: StoredDecision = n.decision;
