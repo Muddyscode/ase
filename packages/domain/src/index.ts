@@ -146,3 +146,16 @@ export {
   type PayeeRules,
   type SavedPayeeRule,
 } from "./payee/rules";
+
+export {
+  COMMITTED_STATUSES,
+  FINAL_STATUSES,
+  INTENT_STATUSES,
+  INTENT_TRANSITIONS,
+  IntentId,
+  canTransition,
+  decisionPath,
+  isIntentStatus,
+  statusForOutcome,
+  type IntentStatus,
+} from "./intent/intent";
