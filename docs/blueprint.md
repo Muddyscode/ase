@@ -289,7 +289,7 @@ interface IssuerAdapter {
 
 ## 5. Database, API and performance
 
-**Fifteen tables:**
+**Sixteen tables** (`intent_checks` added in Unit 6, ADR 0007):
 
 - all scoped by `workspace_id`, with row-level security;
 - money stored as `bigint` minor units;
@@ -314,6 +314,7 @@ interface IssuerAdapter {
 | `card_authorisations` | id, card_id, intent_id, amount_minor, currency, outcome, decided_at | one per issuer authorisation request; append-only |
 | `receipts` | id, workspace_id, intent_id, seq, body jsonb, hash, prev_hash | unique (workspace_id, seq); append-only |
 | `outbox` | id, kind, payload jsonb, status, run_after, attempts | index (status, run_after) |
+| `intent_checks` | id, workspace_id, question_hash, verdict, reason, model, created_at | the 24-hour intent-check cache; verdict in (consistent, unclear, inconsistent); index (workspace_id, question_hash, created_at desc); append-only |
 
 **Card numbers:** full card numbers are never stored. We keep the issuer's reference and the last 4 digits only.
 
