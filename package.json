@@ -15,7 +15,8 @@
     "format:check": "prettier --check .",
     "dev:api": "pnpm --filter @ase/api dev",
     "dev:web": "pnpm --filter @ase/web dev",
-    "db:migrate": "pnpm --filter @ase/db migrate"
+    "db:migrate": "pnpm --filter @ase/db migrate",
+    "dev:seed": "pnpm --filter @ase/db seed"
   },
   "devDependencies": {
     "eslint": "^10.16.0",
