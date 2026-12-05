@@ -1,6 +1,6 @@
 # ADR 0007: The intent check (Claude), anomaly checks and the decision merge
 
-- Status: Proposed (2026-12-05)
+- Status: Accepted (2026-12-05). Model: Claude Haiku 5.5 (`claude-haiku-5-5`).
 - Unit: 6
 - Builds on: ADR 0003 (hard rules), ADR 0006 (submit spend intent)
 
@@ -129,14 +129,18 @@ Each can only give pass or review, never block.
   3. The answer must match a JSON schema (structured outputs:
      `output_config.format`): `verdict` in the three values, `reason` at
      most 200 characters. Anything else is `invalid`, so review.
+- **Model settings:** `claude-haiku-5-5`, thinking turned off
+  (`thinking: {type: "disabled"}`, allowed at effort `high` or below) and
+  `max_tokens` 300, because the answer is a one-word verdict and a short
+  reason, and thinking would spend the 1.5 s. No sampling parameters (Haiku
+  5.5 rejects them) and no prefill.
 - **Time:** the SDK's per-request `timeout: 1500` (milliseconds in the
   TypeScript SDK) and `maxRetries: 0`. The SDK retries twice by default,
   which would turn 1.5 s into 4.5 s. A timeout is `timeout`, so review.
 - **Refusals:** a `stop_reason` of `refusal` is recorded as `refused`, so
-  review. The API reference recommends the server-side `fallbacks` option
-  (`fallbacks: "default"`), which re-asks a fallback model inside the same
-  call. I will turn it on; the 1.5 s limit still applies, and if the
-  fallback also refuses or runs late, the answer is review.
+  review. Haiku 5.5 has no server-side fallback model (the `fallbacks`
+  option is not accepted for it), so there is no second model: a refusal
+  simply means a human looks.
 - **No key configured:** every check is `error`, so review. The API fails
   closed. There is deliberately no "pretend it was consistent" switch.
 - **Claude's reason is untrusted text.** It is stored and shown as plain
@@ -205,7 +209,7 @@ on the fast path. The Optimizer measures the real numbers.
   `pnpm --filter @ase/adapters eval:intent` sends about 15 labelled
   questions (honest ones, off-purpose ones, and prompt injections) to the
   real model and prints how many it got right. About 15 calls; with the
-  default model, around $0.15 (estimate, see A3).
+  Haiku 5.5, well under $0.01 (estimate, see A3).
 
 ## 5. Assumptions (for your approval)
 
@@ -217,17 +221,10 @@ on the fast path. The Optimizer measures the real numbers.
   the same merge. They only ever add review. Note what the blueprint rule
   means in practice: **the first payment to any merchant or payee always
   goes to a human,** including the demo agent's first Vercel payment.
-- **A3. The model is your call.** The Claude API guidance I follow says to
-  use the current Opus, `claude-opus-5-5`, unless you choose another. It
-  always thinks before answering; I would run it at the lowest effort
-  (`low`), and whether it reliably answers inside 1.5 s has to be measured.
-  The alternative is `claude-haiku-5-5`: built for fast, simple
-  classification, and about 40 times cheaper. Rough cost per check (about
-  600 tokens in, 300 out): about $0.008 on Opus 5.5, about $0.0002 on
-  Haiku 5.5. At 1,000 payments a month: about $8 or about $0.20. I will
-  build with Opus 5.5 at `low` unless you choose Haiku, keep the model in
-  one configuration value, and report the measured times so you can change
-  it later with data.
+- **A3. Decided: `claude-haiku-5-5`** (Haiku 5.5), built for fast, simple
+  classification. Rough cost per check (about 600 tokens in, 300 out):
+  about $0.0002, so about $0.20 per 1,000 payments. The model is one
+  configuration value; the Optimizer reports measured times.
 - **A4. The API key** is `ANTHROPIC_API_KEY`, in `.env` locally (a
   placeholder in `.env.example`) and in Vercel's environment for ase-api.
   You create and paste it; it never goes in chat or git. On your own machine
@@ -236,8 +233,8 @@ on the fast path. The Optimizer measures the real numbers.
   amount, merchant, payee kind and tags or biller name, task and reason.
   The agent's task and reason are your customer's business text, so this
   belongs in the privacy notice before real customers.
-- **A6. Server-side `fallbacks` on refusals is on** (2.4). Say if you would
-  rather a refusal simply mean review without a second model.
+- **A6. Decided: no fallback model.** Haiku 5.5 has none server-side, so a
+  refusal means review.
 - **A7. A 10-second limit** before a stuck `evaluating` intent is finished
   as review, and only when someone reads it.
 - **A8. Replays during evaluation return 202** (2.6). Agents that already
