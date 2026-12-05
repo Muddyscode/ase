@@ -1,0 +1,56 @@
+import { AgentId, WorkspaceId } from "@ase/domain";
+import { describe, expect, it } from "vitest";
+import type { AgentCredentials, KeyHasher } from "../ports";
+import { authenticateAgent } from "./authenticate-agent";
+
+// A stand-in hasher: the real SHA-256 one lives in adapters and is tested there.
+const hasher: KeyHasher = {
+  sha256Hex: (t) => `hash(${t})`,
+  equal: (a, b) => a === b,
+};
+
+const KEY = "ase_sk_AbCdEf123456_0123456789abcdefghijABCDEFGHIJ01";
+const creds = (over: Partial<AgentCredentials> = {}): AgentCredentials => ({
+  agentId: AgentId("agent_a"),
+  workspaceId: WorkspaceId("ws_a"),
+  apiKeyHash: hasher.sha256Hex(KEY),
+  status: "active",
+  ...over,
+});
+
+const auth = (found: AgentCredentials | null, seen: string[] = []) =>
+  authenticateAgent(
+    {
+      findByKeyPrefix: (p) => {
+        seen.push(p);
+        return Promise.resolve(found);
+      },
+    },
+    hasher,
+  );
+
+describe("AuthenticateAgent", () => {
+  it("accepts the right key, looking it up by its stored prefix", async () => {
+    const seen: string[] = [];
+    expect(await auth(creds(), seen)(KEY)).toEqual({ agentId: "agent_a", workspaceId: "ws_a" });
+    expect(seen).toEqual(["ase_AbCdEf123456"]);
+  });
+
+  it("accepts a paused agent: the policy blocks it and the attempt is recorded", async () => {
+    expect(await auth(creds({ status: "paused" }))(KEY)).not.toBeNull();
+  });
+
+  it.each([
+    ["no key", null],
+    ["an empty key", ""],
+    ["a key with the wrong shape", "sk_live_123"],
+    ["a short secret", "ase_sk_AbCdEf123456_tooshort"],
+    ["a wrong secret", "ase_sk_AbCdEf123456_ZZZZZZZZZZabcdefghijABCDEFGHIJ01"],
+  ])("refuses %s", async (_name, key) => {
+    expect(await auth(creds())(key)).toBeNull();
+  });
+
+  it("refuses an unknown prefix", async () => {
+    expect(await auth(null)(KEY)).toBeNull();
+  });
+});

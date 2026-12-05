@@ -1,0 +1,252 @@
+import {
+  AgentId,
+  MandateId,
+  Money,
+  PayeeId,
+  WorkspaceId,
+  createMandate,
+  createPayee,
+  instant,
+  type Mandate,
+} from "@ase/domain";
+import { beforeEach, describe, expect, it } from "vitest";
+import { memoryStore, memoryWorld, type MemoryWorld } from "../test-support/memory-store";
+import type { SubmitCommand } from "./submit-spend-intent";
+import { submitSpendIntent } from "./submit-spend-intent";
+
+// Wednesday 2 December 2026, 12:00 in Lagos.
+const NOW = instant(Date.UTC(2026, 11, 2, 11, 0));
+const WS = WorkspaceId("ws_a");
+const OTHER_WS = WorkspaceId("ws_b");
+const AGENT = AgentId("agent_a");
+const usd = (m: bigint) => Money.of(m, "USD");
+const ngn = (m: bigint) => Money.of(m, "NGN");
+
+const infra = (over: Partial<Mandate> = {}): Mandate =>
+  createMandate({
+    id: MandateId("m_usd"),
+    workspaceId: WS,
+    agentId: AGENT,
+    version: 1,
+    purpose: "Keep our infrastructure paid",
+    currency: "USD",
+    period: "month",
+    periodBudget: usd(40_000n),
+    singlePaymentCap: usd(15_000n),
+    approvalThreshold: usd(10_000n),
+    payees: { card: { mode: "allow", merchants: ["vercel.com", "openai.com"] } },
+    maxRequestsPerHour: 30,
+    timeWindow: null,
+    activeFrom: instant(Date.UTC(2026, 10, 1)),
+    revokedAt: null,
+    ...over,
+  });
+
+const riders = (): Mandate =>
+  infra({
+    id: MandateId("m_ngn"),
+    version: 2,
+    purpose: "Pay riders for completed deliveries",
+    currency: "NGN",
+    period: "week",
+    periodBudget: ngn(20_000_000n),
+    singlePaymentCap: ngn(500_000n),
+    approvalThreshold: ngn(400_000n),
+    payees: { transfer: { payeeIds: [], tags: ["riders"] } },
+  });
+
+const RIDER = PayeeId("6f1c2a7e-4b1d-4c3e-9f2a-1b2c3d4e5f60");
+
+let world: MemoryWorld;
+let submit: ReturnType<typeof submitSpendIntent>;
+
+beforeEach(() => {
+  world = memoryWorld();
+  world.agents.set(AGENT, { id: AGENT, status: "active", workspaceId: WS });
+  world.mandates.push(infra());
+  submit = submitSpendIntent(
+    memoryStore(world, () => NOW),
+    { now: () => NOW },
+  );
+});
+
+let n = 0;
+const card = (over: Partial<SubmitCommand> = {}): SubmitCommand => ({
+  agent: { agentId: AGENT, workspaceId: WS },
+  idempotencyKey: `key-${++n}`,
+  requestHash: "a".repeat(64),
+  rail: "card",
+  amountMinor: 2_000n,
+  currency: "USD",
+  merchant: "vercel.com",
+  payeeId: null,
+  task: "Keep the production deploy running",
+  reason: "Vercel Pro renewal",
+  ...over,
+});
+
+const outcomeOf = async (cmd: SubmitCommand) => {
+  const r = await submit(cmd);
+  if (r.kind !== "created") throw new Error(`expected created, got ${r.kind}`);
+  return r.intent;
+};
+
+describe("SubmitSpendIntent: the founder's software bills (card)", () => {
+  it("approves $20 to Vercel, and records the path through evaluating", async () => {
+    const intent = await outcomeOf(card());
+    expect(intent.status).toBe("approved");
+    expect(intent.decision.outcome).toBe("approve");
+    expect(intent.decision.checks).toHaveLength(8);
+    expect(intent.mandateId).toBe("m_usd");
+  });
+
+  it("asks a person above $100", async () => {
+    const intent = await outcomeOf(card({ amountMinor: 12_000n }));
+    expect(intent.status).toBe("awaiting_approval");
+  });
+
+  it("blocks a merchant the mandate does not allow", async () => {
+    const intent = await outcomeOf(card({ merchant: "casino.example" }));
+    expect(intent.status).toBe("blocked");
+    expect(intent.decision.checks.find((c) => c.rule === "payee_allowed")?.code).toBe(
+      "merchant_not_allowed",
+    );
+  });
+
+  it("counts approved spend this month against the budget", async () => {
+    for (let i = 0; i < 4; i++) await outcomeOf(card({ amountMinor: 9_000n })); // $360
+    const intent = await outcomeOf(card({ amountMinor: 5_000n })); // would be $410 of $400
+    expect(intent.status).toBe("blocked");
+    expect(intent.decision.checks.find((c) => c.rule === "period_budget")?.code).toBe(
+      "over_period_budget",
+    );
+  });
+
+  it("does not count blocked or pending requests against the budget", async () => {
+    await outcomeOf(card({ merchant: "casino.example", amountMinor: 14_000n })); // blocked
+    await outcomeOf(card({ amountMinor: 14_000n })); // awaiting approval
+    expect((await outcomeOf(card({ amountMinor: 9_000n }))).status).toBe("approved");
+  });
+});
+
+describe("SubmitSpendIntent: transfers and bills", () => {
+  beforeEach(() => {
+    world.mandates.push(riders());
+    world.payees.push(
+      createPayee({
+        id: RIDER,
+        workspaceId: WS,
+        kind: "bank_account",
+        label: "Rider: Emeka O.",
+        tags: ["riders"],
+        bankCode: "058",
+        accountNumber: "0123456789",
+        verifiedName: "EMEKA OKONKWO",
+        status: "active",
+        activeFrom: instant(Date.UTC(2026, 10, 20)),
+        createdAt: instant(Date.UTC(2026, 10, 19)),
+      }),
+    );
+  });
+
+  const transfer = (over: Partial<SubmitCommand> = {}) =>
+    card({
+      rail: "transfer",
+      currency: "NGN",
+      amountMinor: 500_000n,
+      merchant: null,
+      payeeId: RIDER,
+      ...over,
+    });
+
+  it("pays a saved rider within the mandate", async () => {
+    const intent = await outcomeOf(transfer({ amountMinor: 350_000n }));
+    expect(intent.status).toBe("approved");
+    expect(intent.payeeId).toBe(RIDER);
+    expect(intent.merchant).toBeNull();
+  });
+
+  it("blocks a payee from another workspace as if it did not exist", async () => {
+    world.payees[0] = {
+      ...world.payees[0],
+      workspaceId: OTHER_WS,
+    } as (typeof world.payees)[number];
+    const intent = await outcomeOf(transfer());
+    expect(intent.status).toBe("blocked");
+    expect(intent.decision.checks.find((c) => c.rule === "payee_allowed")?.code).toBe(
+      "payee_not_allowed",
+    );
+  });
+});
+
+describe("SubmitSpendIntent: no authority", () => {
+  it("blocks and records an agent that has never had a mandate", async () => {
+    world.mandates = [];
+    const intent = await outcomeOf(card());
+    expect(intent.status).toBe("blocked");
+    expect(intent.mandateId).toBeNull();
+    expect(intent.decision.checks.find((c) => c.rule === "mandate_active")?.code).toBe(
+      "mandate_inactive",
+    );
+  });
+
+  it("blocks when the newest mandate is revoked, without falling back", async () => {
+    world.mandates = [infra(), infra({ id: MandateId("m_v2"), version: 2, revokedAt: NOW })];
+    const intent = await outcomeOf(card());
+    expect(intent.status).toBe("blocked");
+    expect(intent.mandateId).toBe("m_v2");
+  });
+
+  it("judges by the started version while a newer one waits to start", async () => {
+    world.mandates = [
+      infra(),
+      infra({ id: MandateId("m_v2"), version: 2, activeFrom: instant(NOW + 86_400_000) }),
+    ];
+    const intent = await outcomeOf(card());
+    expect(intent.status).toBe("approved");
+    expect(intent.mandateId).toBe("m_usd");
+  });
+
+  it("records and blocks a paused agent", async () => {
+    world.agents.set(AGENT, { id: AGENT, status: "paused", workspaceId: WS });
+    const intent = await outcomeOf(card());
+    expect(intent.status).toBe("blocked");
+  });
+});
+
+describe("SubmitSpendIntent: idempotency", () => {
+  it("replays the same intent for the same key and body", async () => {
+    const first = await outcomeOf(card({ idempotencyKey: "same" }));
+    const again = await submit(card({ idempotencyKey: "same" }));
+    expect(again).toEqual({ kind: "replayed", intent: first });
+    expect(world.intents).toHaveLength(1);
+  });
+
+  it("refuses the same key with a different body", async () => {
+    await outcomeOf(card({ idempotencyKey: "same" }));
+    expect(await submit(card({ idempotencyKey: "same", requestHash: "b".repeat(64) }))).toEqual({
+      kind: "key_reused",
+    });
+    expect(world.intents).toHaveLength(1);
+  });
+
+  it("creates one intent from many identical requests at once", async () => {
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () => submit(card({ idempotencyKey: "burst" }))),
+    );
+    expect(results.filter((r) => r.kind === "created")).toHaveLength(1);
+    expect(results.filter((r) => r.kind === "replayed")).toHaveLength(19);
+    expect(world.intents).toHaveLength(1);
+  });
+
+  it("keys are per agent: another agent may use the same key", async () => {
+    const other = AgentId("agent_b");
+    world.agents.set(other, { id: other, status: "active", workspaceId: WS });
+    world.mandates.push(infra({ id: MandateId("m_b"), agentId: other }));
+    await outcomeOf(card({ idempotencyKey: "shared" }));
+    const r = await submit(
+      card({ idempotencyKey: "shared", agent: { agentId: other, workspaceId: WS } }),
+    );
+    expect(r.kind).toBe("created");
+  });
+});

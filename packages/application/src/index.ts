@@ -1,3 +1,15 @@
-// Use cases and ports (IssuerAdapter, FxProvider, IntentChecker, Clock).
-// May import @ase/domain only. Filled in from Unit 5 onwards.
-export {};
+// Use cases and ports. May import @ase/domain only (ADR 0001).
+export * from "./ports";
+export {
+  KEY_PATTERN,
+  authenticateAgent,
+  storedPrefix,
+  type AuthenticatedAgent,
+} from "./intents/authenticate-agent";
+export {
+  InvalidSubmitCommandError,
+  submitSpendIntent,
+  type SubmitCommand,
+  type SubmitResult,
+} from "./intents/submit-spend-intent";
+export { getSpendIntent } from "./intents/get-spend-intent";
