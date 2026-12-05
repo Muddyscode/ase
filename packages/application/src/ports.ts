@@ -5,9 +5,10 @@
 import type {
   AgentId,
   AgentState,
-  CheckResult,
   Currency,
+  DecisionCheck,
   Instant,
+  IntentCheck,
   IntentId,
   IntentStatus,
   Mandate,
@@ -16,6 +17,7 @@ import type {
   Outcome,
   Payee,
   PayeeId,
+  PayeeKind,
   PeriodWindow,
   Rail,
   WorkspaceId,
@@ -23,6 +25,11 @@ import type {
 
 export interface Clock {
   now(): Instant;
+}
+
+/** A cancellable wait, so the use case can cut off a slow checker without Node types. */
+export interface Timer {
+  after(ms: number): { readonly elapsed: Promise<void>; cancel(): void };
 }
 
 /** SHA-256 and a constant-time comparison, for agent keys. */
@@ -47,7 +54,7 @@ export interface AgentDirectory {
 /** The engine's or a person's verdict, as stored. */
 export interface StoredDecision {
   readonly outcome: Outcome;
-  readonly checks: readonly CheckResult[];
+  readonly checks: readonly DecisionCheck[];
 }
 
 /** A spend intent as stored, with its latest decision. */
@@ -64,7 +71,8 @@ export interface StoredIntent {
   readonly task: string;
   readonly reason: string;
   readonly status: IntentStatus;
-  readonly decision: StoredDecision;
+  /** null only while the status is `evaluating` (ADR 0007, 2.6). */
+  readonly decision: StoredDecision | null;
   readonly createdAt: Instant;
 }
 
@@ -83,7 +91,28 @@ export interface NewIntent {
   readonly createdAt: Instant;
   /** Every status the intent passes through, in order; the last is where it ends. */
   readonly path: readonly IntentStatus[];
-  readonly decision: StoredDecision;
+  /** null when the path ends at `evaluating`: the decision comes later. */
+  readonly decision: StoredDecision | null;
+}
+
+/** Where a payment goes: a card merchant, or a saved payee. */
+export type PaymentTarget =
+  | { readonly merchant: string; readonly payeeId?: undefined }
+  | { readonly payeeId: PayeeId; readonly merchant?: undefined };
+
+/** What the anomaly checks need from the agent's history (ADR 0007, 2.3). */
+export interface PaymentHistory {
+  /** Earlier committed payments to the target in this currency, newest first, at most `limit`. */
+  readonly priorAmounts: readonly Money[];
+  /** Committed or awaiting-approval intents for the same target and amount since `since`. */
+  readonly duplicatesInWindow: number;
+}
+
+/** A cached Claude verdict (migration 0010). */
+export interface CachedIntentCheck {
+  readonly verdict: "consistent" | "unclear" | "inconsistent";
+  readonly reason: string;
+  readonly model: string;
 }
 
 /** Everything SubmitSpendIntent reads and writes, inside one transaction. */
@@ -99,15 +128,70 @@ export interface IntentTransaction {
   mandateInForce(agentId: AgentId, now: Instant): Promise<Mandate | null>;
   /** null if no such payee in this workspace. */
   findPayee(payeeId: PayeeId): Promise<Payee | null>;
-  /** This agent's intents created at or after `since`, every status. */
-  countRequestsSince(agentId: AgentId, since: Instant): Promise<number>;
+  /** This agent's intents created at or after `since`, every status, except `excluding`. */
+  countRequestsSince(agentId: AgentId, since: Instant, excluding?: IntentId): Promise<number>;
   /** Sum of this agent's intents in `currency` and `window` whose money is committed. */
   committedSpend(agentId: AgentId, currency: Currency, window: PeriodWindow): Promise<Money>;
   record(intent: NewIntent): Promise<StoredIntent>;
   findIntent(agentId: AgentId, id: IntentId): Promise<StoredIntent | null>;
+  /** For the anomaly checks. Never counts `excluding`. */
+  paymentHistory(
+    agentId: AgentId,
+    target: PaymentTarget,
+    amount: Money,
+    duplicatesSince: Instant,
+    limit: number,
+    excluding: IntentId | null,
+  ): Promise<PaymentHistory>;
+  /** The newest cached verdict for this question created at or after `since`. */
+  findCachedIntentCheck(questionHash: string, since: Instant): Promise<CachedIntentCheck | null>;
+  saveIntentCheck(
+    questionHash: string,
+    check: CachedIntentCheck,
+    createdAt: Instant,
+  ): Promise<void>;
+  /**
+   * Move an `evaluating` intent to its final status and write its one
+   * engine decision. Returns the intent as it now is.
+   */
+  finishEvaluation(
+    intent: StoredIntent,
+    status: "approved" | "awaiting_approval" | "blocked",
+    decision: StoredDecision,
+  ): Promise<StoredIntent>;
 }
 
 export interface IntentStore {
   /** Run `fn` in one transaction that sees only `workspaceId`. */
   inWorkspace<T>(workspaceId: WorkspaceId, fn: (tx: IntentTransaction) => Promise<T>): Promise<T>;
+}
+
+/**
+ * What Claude is told (ADR 0007, 2.4). Deliberately small: never account
+ * numbers, verified names, bank codes or keys. Formatting is the adapter's.
+ */
+export interface IntentQuestion {
+  readonly purpose: string;
+  readonly rail: Rail;
+  readonly amount: Money;
+  /** Cards only. */
+  readonly merchant: string | null;
+  /** Transfers and bills only: what kind of payee, never its details. */
+  readonly payee: {
+    readonly kind: PayeeKind;
+    readonly tags: readonly string[];
+    /** Billers only: which biller, such as an electricity company. */
+    readonly billerId: string | null;
+  } | null;
+  readonly task: string;
+  readonly reason: string;
+}
+
+/**
+ * Asks whether the stated task fits the mandate's purpose. An implementation
+ * should answer within `deadlineMs`; the use case enforces it anyway, and
+ * treats a throw as `error`. Neither ever approves anything (ADR 0007).
+ */
+export interface IntentChecker {
+  check(question: IntentQuestion, deadlineMs: number): Promise<IntentCheck>;
 }

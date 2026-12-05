@@ -1,5 +1,6 @@
 import {
   AgentId,
+  IntentId,
   MandateId,
   Money,
   PayeeId,
@@ -10,7 +11,14 @@ import {
   type Mandate,
 } from "@ase/domain";
 import { beforeEach, describe, expect, it } from "vitest";
-import { memoryStore, memoryWorld, type MemoryWorld } from "../test-support/memory-store";
+import {
+  fakeChecker,
+  fakeHasher,
+  manualTimer,
+  memoryStore,
+  memoryWorld,
+  type MemoryWorld,
+} from "../test-support/memory-store";
 import type { SubmitCommand } from "./submit-spend-intent";
 import { submitSpendIntent } from "./submit-spend-intent";
 
@@ -59,12 +67,49 @@ const RIDER = PayeeId("6f1c2a7e-4b1d-4c3e-9f2a-1b2c3d4e5f60");
 
 let world: MemoryWorld;
 let submit: ReturnType<typeof submitSpendIntent>;
+let checker: ReturnType<typeof fakeChecker>;
+
+const LAST_MONTH = instant(Date.UTC(2026, 10, 20));
+
+/**
+ * Earlier approved payments, last month (outside this month's budget), so
+ * the first-payment anomaly check does not send every test to a person.
+ */
+function history(target: { merchant: string } | { payeeId: PayeeId }, amounts: Money[]) {
+  for (const amount of amounts) {
+    world.intents.push({
+      id: IntentId(`history_${world.intents.length}`),
+      workspaceId: WS,
+      agentId: AGENT,
+      mandateId: MandateId("m_usd"),
+      idempotencyKey: `history-${world.intents.length}`,
+      requestHash: "0".repeat(64),
+      rail: "merchant" in target ? "card" : "transfer",
+      amount,
+      merchant: "merchant" in target ? target.merchant : null,
+      payeeId: "payeeId" in target ? target.payeeId : null,
+      task: "Earlier payment",
+      reason: "Earlier payment",
+      status: "approved",
+      decision: null,
+      createdAt: LAST_MONTH,
+    });
+  }
+}
 
 beforeEach(() => {
   world = memoryWorld();
   world.agents.set(AGENT, { id: AGENT, status: "active", workspaceId: WS });
   world.mandates.push(infra());
-  submit = submitSpendIntent(memoryStore(world), { now: () => NOW });
+  history({ merchant: "vercel.com" }, [usd(2_000n), usd(9_000n), usd(9_000n)]);
+  checker = fakeChecker();
+  submit = submitSpendIntent({
+    store: memoryStore(world),
+    clock: { now: () => NOW },
+    checker,
+    hasher: fakeHasher,
+    timer: manualTimer(),
+  });
 });
 
 let n = 0;
@@ -92,8 +137,9 @@ describe("SubmitSpendIntent: the founder's software bills (card)", () => {
   it("approves $20 to Vercel, and records the path through evaluating", async () => {
     const intent = await outcomeOf(card());
     expect(intent.status).toBe("approved");
-    expect(intent.decision.outcome).toBe("approve");
-    expect(intent.decision.checks).toHaveLength(8);
+    expect(intent.decision?.outcome).toBe("approve");
+    expect(intent.decision?.checks).toHaveLength(12);
+    expect(checker.calls).toBe(1);
     expect(intent.mandateId).toBe("m_usd");
   });
 
@@ -105,16 +151,17 @@ describe("SubmitSpendIntent: the founder's software bills (card)", () => {
   it("blocks a merchant the mandate does not allow", async () => {
     const intent = await outcomeOf(card({ merchant: "casino.example" }));
     expect(intent.status).toBe("blocked");
-    expect(intent.decision.checks.find((c) => c.rule === "payee_allowed")?.code).toBe(
+    expect(intent.decision?.checks.find((c) => c.rule === "payee_allowed")?.code).toBe(
       "merchant_not_allowed",
     );
   });
 
   it("counts approved spend this month against the budget", async () => {
-    for (let i = 0; i < 4; i++) await outcomeOf(card({ amountMinor: 9_000n })); // $360
-    const intent = await outcomeOf(card({ amountMinor: 5_000n })); // would be $410 of $400
+    // Different amounts, so none looks like a duplicate of another.
+    for (let i = 0n; i < 4n; i++) await outcomeOf(card({ amountMinor: 9_000n + i })); // $360.06
+    const intent = await outcomeOf(card({ amountMinor: 5_000n })); // would be $410.06 of $400
     expect(intent.status).toBe("blocked");
-    expect(intent.decision.checks.find((c) => c.rule === "period_budget")?.code).toBe(
+    expect(intent.decision?.checks.find((c) => c.rule === "period_budget")?.code).toBe(
       "over_period_budget",
     );
   });
@@ -129,6 +176,7 @@ describe("SubmitSpendIntent: the founder's software bills (card)", () => {
 describe("SubmitSpendIntent: transfers and bills", () => {
   beforeEach(() => {
     world.mandates.push(riders());
+    history({ payeeId: RIDER }, [ngn(350_000n), ngn(350_000n), ngn(350_000n)]);
     world.payees.push(
       createPayee({
         id: RIDER,
@@ -170,7 +218,7 @@ describe("SubmitSpendIntent: transfers and bills", () => {
     } as (typeof world.payees)[number];
     const intent = await outcomeOf(transfer());
     expect(intent.status).toBe("blocked");
-    expect(intent.decision.checks.find((c) => c.rule === "payee_allowed")?.code).toBe(
+    expect(intent.decision?.checks.find((c) => c.rule === "payee_allowed")?.code).toBe(
       "payee_not_allowed",
     );
   });
@@ -182,7 +230,7 @@ describe("SubmitSpendIntent: no authority", () => {
     const intent = await outcomeOf(card());
     expect(intent.status).toBe("blocked");
     expect(intent.mandateId).toBeNull();
-    expect(intent.decision.checks.find((c) => c.rule === "mandate_active")?.code).toBe(
+    expect(intent.decision?.checks.find((c) => c.rule === "mandate_active")?.code).toBe(
       "mandate_inactive",
     );
   });
@@ -216,7 +264,7 @@ describe("SubmitSpendIntent: idempotency", () => {
     const first = await outcomeOf(card({ idempotencyKey: "same" }));
     const again = await submit(card({ idempotencyKey: "same" }));
     expect(again).toEqual({ kind: "replayed", intent: first });
-    expect(world.intents).toHaveLength(1);
+    expect(world.intents.filter((i) => i.idempotencyKey === "same")).toHaveLength(1);
   });
 
   it("refuses the same key with a different body", async () => {
@@ -224,16 +272,21 @@ describe("SubmitSpendIntent: idempotency", () => {
     expect(await submit(card({ idempotencyKey: "same", requestHash: "b".repeat(64) }))).toEqual({
       kind: "key_reused",
     });
-    expect(world.intents).toHaveLength(1);
+    expect(world.intents.filter((i) => i.idempotencyKey === "same")).toHaveLength(1);
   });
 
   it("creates one intent from many identical requests at once", async () => {
+    const before = world.intents.length;
     const results = await Promise.all(
       Array.from({ length: 20 }, () => submit(card({ idempotencyKey: "burst" }))),
     );
     expect(results.filter((r) => r.kind === "created")).toHaveLength(1);
-    expect(results.filter((r) => r.kind === "replayed")).toHaveLength(19);
-    expect(world.intents).toHaveLength(1);
+    // The rest arrive while the first is with Claude (202), or after (replay).
+    expect(results.filter((r) => r.kind === "evaluating" || r.kind === "replayed")).toHaveLength(
+      19,
+    );
+    expect(world.intents).toHaveLength(before + 1);
+    expect(checker.calls).toBe(1);
   });
 
   it("keys are per agent: another agent may use the same key", async () => {

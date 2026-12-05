@@ -10,6 +10,12 @@ export {
   InvalidSubmitCommandError,
   submitSpendIntent,
   type SubmitCommand,
+  type SubmitDeps,
   type SubmitResult,
 } from "./intents/submit-spend-intent";
+export {
+  INTENT_CACHE_TTL_MS,
+  INTENT_CHECK_DEADLINE_MS,
+  STUCK_EVALUATION_MS,
+} from "./intents/decide";
 export { getSpendIntent } from "./intents/get-spend-intent";
