@@ -307,3 +307,26 @@ Recorded for the owner's approval; neither changes the endpoint's contract.
 
 0009 was applied to ase-dev on 2026-12-05 with this change included; it had
 not been applied anywhere before, so no applied migration was edited.
+
+## 7. Reviewer findings (2026-12-05)
+
+Found by sending hostile inputs to the running endpoint and reading every
+query. Fixed in `5b4a49e`, each with a test.
+
+| Severity | Finding                                                               | Fix                                                                    |
+| -------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| High     | A card in naira, or a transfer or bill in dollars, returned 500       | The contract binds currency to rail: 400 `validation_failed`           |
+| High     | A NUL character in `task` or `reason` returned 500                    | Control characters and lone surrogates refused: 400                    |
+| Medium   | `" WWW.Vercel.COM "` was approved and stored as written               | The normalised merchant (`vercel.com`) is stored, as the card will be  |
+| Medium   | No lock or statement timeout: a held agent row hung the request       | `lock_timeout` 3 s, `statement_timeout` 5 s; 503 with `Retry-After: 1` |
+| Low      | `bearer` in lower case was refused                                    | Scheme is case-insensitive (RFC 9110)                                  |
+| Low      | A replay held the same values with check details in another key order | Details are written in sorted key order; replays are byte-identical    |
+
+Checked and found sound: ase_app can update only status-type columns (never
+`api_key_hash`); every query is parameterised; RLS scopes every read to one
+workspace; an unknown key prefix does the same hashing work as a known one;
+amounts never pass through a float; a 16 KB limit holds for streamed bodies.
+
+Left as is, on purpose: the 500 handler logs the Postgres error, which can
+include the task text the agent wrote (no keys or bank details ever reach
+the database); the two test files each have a small `makeAgent` helper.
