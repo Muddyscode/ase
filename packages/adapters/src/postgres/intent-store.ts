@@ -341,24 +341,23 @@ function transaction(sql: Sql, workspaceId: string): IntentTransaction {
     },
 
     async paymentHistory(agentId, target, amount, duplicatesSince, limit, excluding) {
-      // One round trip: the latest committed amounts to this target, and
-      // how many same-amount requests are committed or waiting right now.
-      const rows = await sql.query<{ amounts: string[] | null; duplicates: number }>(
-        `with mine as (
-           select amount_minor, status, created_at from public.spend_intents
-           where agent_id = $1 and currency = $2
+      // One round trip, two small lookups. Not a shared CTE: Postgres
+      // materialised it and read every one of the agent's intents, 75 ms at
+      // 100,000 of them. Each lookup alone stops early on the agent index:
+      // about 1.5 ms (Unit 6 Optimizer).
+      const sameTarget = `agent_id = $1 and currency = $2
              and ($3::text is null or merchant = $3::text)
              and ($4::uuid is null or payee_id = $4::uuid)
-             and ($5::uuid is null or id <> $5::uuid)
-         )
-         select
+             and ($5::uuid is null or id <> $5::uuid)`;
+      const rows = await sql.query<{ amounts: string[] | null; duplicates: number }>(
+        `select
            (select array_agg(amount_minor::text) from (
-              select amount_minor from mine
-              where status = any(string_to_array($6, ','))
+              select amount_minor from public.spend_intents
+              where ${sameTarget} and status = any(string_to_array($6, ','))
               order by created_at desc limit $7
             ) latest) as amounts,
-           (select count(*)::int from mine
-            where status = any(string_to_array($8, ','))
+           (select count(*)::int from public.spend_intents
+            where ${sameTarget} and status = any(string_to_array($8, ','))
               and amount_minor = $9::bigint and created_at >= ${at("$10")}) as duplicates`,
         [
           agentId,
