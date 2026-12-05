@@ -1,5 +1,9 @@
 # Photo brief for the landing page
 
+> **Retired on 2026-12-05.** The site uses SVG illustrations instead of
+> photographs (blueprint, Design language, Illustration; ADR 0006). Kept
+> for history.
+
 Six photographs. Each one shows a moment from a real Nigerian business day,
 the moment just before or just after authority is used. People in them are
 working, not posing, and never looking at the camera.

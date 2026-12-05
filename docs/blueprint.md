@@ -417,6 +417,24 @@ Two families only (owner decision, 2026-12-03; replaces Instrument Serif for dis
   - empty states show the open ring with one honest line.
 - **Icons:** SVG only, 1.5 px stroke, no emoji.
 
+### Illustration (owner decision, 2026-12-05; replaces photography)
+
+No photographs. Illustrations in the spirit of Stripe's: mostly SVG, animated,
+with micro-interactions (ADR 0006, section 3).
+
+- **SVG first**, drawn in the palette above. Vermilion still appears only at
+  the decision moment.
+- **Round things move.** A globe turns slowly and comes to rest on a point
+  (Lagos), then draws the path a payment takes. The ring rotates while
+  waiting and closes on a decision.
+- **Micro-interactions answer the visitor:** hover, focus and scroll reveal
+  the next step of the story, never decoration for its own sake.
+- **Reduce motion:** with it on, each illustration shows its final, still
+  frame.
+- **Light:** inline SVG with CSS or small JS. No video files, and no heavy
+  animation library unless a measurement justifies it.
+- The swap from photographs happens in Unit 12.
+
 ### Dashboard screens
 
 | Screen | Purpose | Key components |

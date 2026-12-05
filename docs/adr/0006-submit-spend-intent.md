@@ -1,6 +1,6 @@
 # ADR 0006: SubmitSpendIntent and the first REST endpoint (Unit 5)
 
-- Status: Proposed (2026-12-05). Waiting for your approval.
+- Status: Accepted (2026-12-05). Approved as proposed, including A1 to A15.
 - Date: 2026-12-05
 - Unit: 5 (`SubmitSpendIntent` and REST endpoint)
 - Deciders: Muddyscode (final say), Claude (proposal)
