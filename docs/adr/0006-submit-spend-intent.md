@@ -287,3 +287,23 @@ secret>`, letters and digits only; prefix stored, SHA-256 of the whole key
   foundation for never paying twice in Unit 8.
 - The API's database login cannot see across workspaces, by construction.
 - Unit 6 slots the Claude check in at step 8 without changing the endpoint.
+
+## 6. Changes found while building (Engineer phase, 2026-12-05)
+
+Recorded for the owner's approval; neither changes the endpoint's contract.
+
+1. **`spend_intents.unknown_payee_id`** (migration 0009). A transfer or bill
+   naming another workspace's payee, or one that never existed, hit the
+   cross-workspace foreign key and returned 500 instead of being recorded
+   and blocked (section 2.5). The id the agent named is now kept in
+   `unknown_payee_id`, which has no foreign key and is allowed only on
+   blocked intents (`spend_intents_unknown_payee_only_blocked`). The
+   response echoes the id as `payeeId`. RLS still makes "another
+   workspace's" and "does not exist" look identical, so nothing leaks.
+2. **Decision checks are bound as text and cast in SQL**
+   (`$4::text::jsonb`). postgres.js serialises a string bound to a jsonb
+   parameter a second time; PGlite does not. Only the real-Postgres race
+   test caught it.
+
+0009 was applied to ase-dev on 2026-12-05 with this change included; it had
+not been applied anywhere before, so no applied migration was edited.
