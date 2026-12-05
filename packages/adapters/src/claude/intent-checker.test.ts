@@ -6,7 +6,13 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { IntentQuestion } from "@ase/application";
 import { Money } from "@ase/domain";
 import { describe, expect, it } from "vitest";
-import { INTENT_MODEL, claudeIntentChecker, renderQuestion } from "./intent-checker";
+import {
+  INTENT_MODEL,
+  claudeIntentChecker,
+  cleanText,
+  renderQuestion,
+  type IntentCheckFailure,
+} from "./intent-checker";
 
 const question: IntentQuestion = {
   purpose: "Keep our infrastructure paid",
@@ -55,7 +61,9 @@ const reply = (over: Record<string, unknown> = {}, text?: string) =>
 
 const ask = (handler: Handler, deadline = 1_500) => {
   const { client, seen } = sdkWith(handler);
-  return { result: claudeIntentChecker({ apiKey: "x", client }).check(question, deadline), seen };
+  const failures: IntentCheckFailure[] = [];
+  const checker = claudeIntentChecker({ apiKey: "x", client, onFailure: (f) => failures.push(f) });
+  return { result: checker.check(question, deadline), seen, failures };
 };
 
 describe("claudeIntentChecker", () => {
@@ -78,12 +86,15 @@ describe("claudeIntentChecker", () => {
     expect(messages.at(-1)?.role).toBe("user");
   });
 
-  it("no key configured: error, without any call", async () => {
-    const r = await claudeIntentChecker({ apiKey: null }).check(question, 1_500);
+  it("no key configured: error, without any call, and says so", async () => {
+    const failures: IntentCheckFailure[] = [];
+    const onFailure = (f: IntentCheckFailure) => failures.push(f);
+    const r = await claudeIntentChecker({ apiKey: null, onFailure }).check(question, 1_500);
     expect(r.result).toBe("error");
-    expect(await claudeIntentChecker({ apiKey: "" }).check(question, 1_500)).toMatchObject({
-      result: "error",
-    });
+    expect(
+      await claudeIntentChecker({ apiKey: "", onFailure }).check(question, 1_500),
+    ).toMatchObject({ result: "error" });
+    expect(failures.map((f) => f.kind)).toEqual(["no_key", "no_key"]);
   });
 
   it("a timeout is timeout", async () => {
@@ -119,9 +130,9 @@ describe("claudeIntentChecker", () => {
     expect((await result).result).toBe("invalid");
   });
 
-  it.each([429, 500, 529, 401])("HTTP %i is error, and is not retried", async (status) => {
+  it.each([429, 500, 529, 401])("HTTP %i is error, reported, and not retried", async (status) => {
     let calls = 0;
-    const { result } = ask(() => {
+    const { result, failures } = ask(() => {
       calls += 1;
       return Promise.resolve(
         new Response(JSON.stringify({ type: "error", error: { type: "x", message: "no" } }), {
@@ -132,6 +143,26 @@ describe("claudeIntentChecker", () => {
     });
     expect((await result).result).toBe("error");
     expect(calls).toBe(1);
+    expect(failures).toEqual([{ kind: "error", status, model: INTENT_MODEL }]);
+  });
+
+  it.each([
+    ["NUL", "a\u0000b", "a b"],
+    ["a bell", "a\u0007b", "a b"],
+    ["a lone surrogate", "a\ud800b", "ab"],
+  ])("a reason with %s is cleaned before it can reach the database", async (_n, raw, clean) => {
+    const { result } = ask(() =>
+      Promise.resolve(reply({}, JSON.stringify({ verdict: "consistent", reason: raw }))),
+    );
+    expect((await result).reason).toBe(clean);
+  });
+
+  it("cutting never splits an emoji-sized character in half", () => {
+    const text = "x".repeat(199) + "\u{1F600}";
+    const cut = cleanText(text + "tail", 200);
+    expect([...cut]).toHaveLength(200);
+    expect(/\p{Cs}/u.test(cut.normalize())).toBe(false);
+    expect(cut.endsWith("\u{1F600}")).toBe(true);
   });
 
   it("a long reason is cut to 200 characters", async () => {

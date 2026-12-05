@@ -213,6 +213,9 @@ describe("Claude can never loosen a decision", () => {
     ["an unknown result", { ...answer("consistent"), result: "approve" } as unknown as IntentCheck],
     ["a reason over 200 characters", answer("consistent", "x".repeat(201))],
     ["a verdict with no reason", answer("consistent", null)],
+    ["a reason with NUL", answer("consistent", "a\u0000b")],
+    ["a reason with a lone surrogate", answer("consistent", "a\ud800b")],
+    ["an empty model", { ...answer("consistent"), model: "" }],
   ])("a malformed answer (%s) is invalid, which is review", async (_name, bad) => {
     checker.answer = bad;
     const intent = await created(card());

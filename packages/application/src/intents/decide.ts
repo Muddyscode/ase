@@ -181,8 +181,31 @@ export async function askChecker(
   }
 }
 
+const LONE_SURROGATE = /\p{Cs}/u;
+
+/**
+ * Text Postgres will store: no control characters but tab and newlines (jsonb
+ * refuses NUL), no lone surrogates (jsonb refuses those too), and a length
+ * counted in code points, as char_length counts them. Found in review: a
+ * reason with NUL was a 500 and left the intent stuck in evaluating.
+ */
+export function isStorableText(text: string, max: number): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if ((c < 0x20 || c === 0x7f) && c !== 0x09 && c !== 0x0a && c !== 0x0d) return false;
+  }
+  return !LONE_SURROGATE.test(text) && [...text].length <= max;
+}
+
+const MAX_MODEL_LENGTH = 100;
+
 function sanitise(answer: IntentCheck): IntentCheck {
-  const model = typeof answer.model === "string" ? answer.model.slice(0, 100) : null;
+  const model =
+    typeof answer.model === "string" &&
+    answer.model.length > 0 &&
+    isStorableText(answer.model, MAX_MODEL_LENGTH)
+      ? answer.model
+      : null;
   if (
     !(INTENT_RESULTS as readonly unknown[]).includes(answer.result) ||
     answer.result === "skipped"
@@ -190,7 +213,11 @@ function sanitise(answer: IntentCheck): IntentCheck {
     return failedIntentCheck("invalid", model);
   }
   if (!isIntentVerdict(answer.result)) return failedIntentCheck(answer.result, model);
-  if (typeof answer.reason !== "string" || answer.reason.length > MAX_INTENT_REASON_LENGTH) {
+  if (
+    typeof answer.reason !== "string" ||
+    !isStorableText(answer.reason, MAX_INTENT_REASON_LENGTH) ||
+    model === null
+  ) {
     return failedIntentCheck("invalid", model);
   }
   // Only the checker's own fresh answers come through here.

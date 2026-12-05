@@ -640,3 +640,57 @@ describe("Unit 6: the intent check (ADR 0007)", () => {
     expect(text).not.toContain(payee.rows[0]?.verified_name);
   });
 });
+
+describe("Reviewer findings (Unit 6)", () => {
+  it.each([
+    ["a NUL", "bad\u0000reason"],
+    ["a lone surrogate", "bad\ud800reason"],
+  ])("a checker reason with %s is review, not a 500 and a stuck intent", async (_n, reason) => {
+    const { key, agentId } = await makeAgent();
+    checker.answer = { result: "consistent", reason, model: "m", cached: false };
+    try {
+      const res = await post(key, card("2000"));
+      expect(res.status).toBe(201);
+      const body = intentResponse.parse(await res.json());
+      expect(body.status).toBe("awaiting_approval");
+      expect(body.decision?.checks.find((c) => c.rule === "intent_match")?.code).toBe(
+        "intent_invalid",
+      );
+      expect(
+        await count(
+          "select count(*)::text as n from spend_intents where agent_id = $1 and status = 'evaluating'",
+          [agentId],
+        ),
+      ).toBe(0);
+    } finally {
+      checker.answer = {
+        result: "consistent",
+        reason: "Fits the purpose.",
+        model: "fake-model",
+        cached: false,
+      };
+    }
+  });
+
+  it("an empty model name is review, and nothing is cached", async () => {
+    const { key } = await makeAgent();
+    checker.answer = { result: "consistent", reason: "Fine.", model: "", cached: false };
+    try {
+      const before = await count("select count(*)::text as n from intent_checks", []);
+      const body = intentResponse.parse(
+        await (
+          await post(key, { ...card("2000"), task: "Unique task for the empty model" })
+        ).json(),
+      );
+      expect(body.status).toBe("awaiting_approval");
+      expect(await count("select count(*)::text as n from intent_checks", [])).toBe(before);
+    } finally {
+      checker.answer = {
+        result: "consistent",
+        reason: "Fits the purpose.",
+        model: "fake-model",
+        cached: false,
+      };
+    }
+  });
+});

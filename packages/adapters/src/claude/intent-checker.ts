@@ -72,17 +72,42 @@ export interface ClaudeIntentCheckerOptions {
   /** For tests: an SDK client built with a fake fetch. */
   readonly client?: MessagesClient;
   readonly model?: string;
+  /**
+   * Told when a check fails, so a bad key or an outage is visible instead of
+   * silently sending everything to review. Never given request content.
+   * Defaults to one JSON line on stderr.
+   */
+  readonly onFailure?: (failure: IntentCheckFailure) => void;
 }
+
+export interface IntentCheckFailure {
+  readonly kind: "no_key" | "timeout" | "error" | "refused" | "invalid";
+  /** HTTP status, when the API answered with an error. */
+  readonly status: number | null;
+  readonly model: string;
+}
+
+const warnLine = (f: IntentCheckFailure): void => {
+  console.warn(JSON.stringify({ event: "intent_check_failed", ...f }));
+};
 
 export function claudeIntentChecker(options: ClaudeIntentCheckerOptions): IntentChecker {
   const model = options.model ?? INTENT_MODEL;
   const key = options.apiKey ?? "";
+  const report = options.onFailure ?? warnLine;
+  const fail = (kind: IntentCheckFailure["kind"], status: number | null = null): IntentCheck => {
+    report({ kind, status, model });
+    return failedIntentCheck(kind === "no_key" ? "error" : kind, model);
+  };
   const client: MessagesClient | null =
     options.client ?? (key === "" ? null : new Anthropic({ apiKey: key, maxRetries: 0 }));
 
   return {
     async check(question, deadlineMs): Promise<IntentCheck> {
-      if (client === null) return failedIntentCheck("error", null);
+      if (client === null) {
+        report({ kind: "no_key", status: null, model });
+        return failedIntentCheck("error", null);
+      }
       let message: Anthropic.Message;
       try {
         message = await client.messages.create(
@@ -100,17 +125,32 @@ export function claudeIntentChecker(options: ClaudeIntentCheckerOptions): Intent
           { timeout: deadlineMs, maxRetries: 0 },
         );
       } catch (error) {
-        if (error instanceof Anthropic.APIConnectionTimeoutError) {
-          return failedIntentCheck("timeout", model);
-        }
-        return failedIntentCheck("error", model);
+        if (error instanceof Anthropic.APIConnectionTimeoutError) return fail("timeout");
+        // APIError's status is typed loosely by the SDK; keep only a number.
+        const status: unknown = error instanceof Anthropic.APIError ? error.status : null;
+        return fail("error", typeof status === "number" ? status : null);
       }
       // No server-side fallback for Haiku 5.5: a refusal is review (ADR 0007, A6).
-      if (message.stop_reason === "refusal") return failedIntentCheck("refused", model);
-      if (message.stop_reason !== "end_turn") return failedIntentCheck("invalid", model);
-      return parseAnswer(message, model);
+      if (message.stop_reason === "refusal") return fail("refused");
+      if (message.stop_reason !== "end_turn") return fail("invalid");
+      const answer = parseAnswer(message, model);
+      return answer.result === "invalid" ? fail("invalid") : answer;
     },
   };
+}
+
+/**
+ * Make model output safe to store: control characters become spaces, lone
+ * surrogates go, and the cut is by code point so it never splits a pair.
+ */
+export function cleanText(text: string, max: number): string {
+  let out = "";
+  for (const ch of text) {
+    const c = ch.codePointAt(0) ?? 0;
+    if (c >= 0xd800 && c <= 0xdfff) continue;
+    out += c < 0x20 || c === 0x7f ? " " : ch;
+  }
+  return [...out.replace(/\s+/g, " ").trim()].slice(0, max).join("");
 }
 
 function parseAnswer(message: Anthropic.Message, model: string): IntentCheck {
@@ -129,7 +169,12 @@ function parseAnswer(message: Anthropic.Message, model: string): IntentCheck {
   if (!isIntentVerdict(verdict) || typeof reason !== "string") {
     return failedIntentCheck("invalid", model);
   }
-  // The schema cannot cap length; a long reason is cut, never trusted to fit.
-  const short = reason.trim().slice(0, MAX_INTENT_REASON_LENGTH);
-  return { result: verdict, reason: short, model: message.model || model, cached: false };
+  // The schema cannot cap length or forbid odd characters: clean and cut.
+  const answered = cleanText(message.model, 100);
+  return {
+    result: verdict,
+    reason: cleanText(reason, MAX_INTENT_REASON_LENGTH),
+    model: answered === "" ? model : answered,
+    cached: false,
+  };
 }
