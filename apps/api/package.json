@@ -8,7 +8,8 @@
     "start": "tsx src/dev-server.ts",
     "typecheck": "tsc --noEmit -p .",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "bench": "tsx bench/intents.ts"
   },
   "dependencies": {
     "@ase/adapters": "workspace:*",
