@@ -159,3 +159,41 @@ export {
   statusForOutcome,
   type IntentStatus,
 } from "./intent/intent";
+
+export {
+  INTENT_RESULTS,
+  INTENT_VERDICTS,
+  MAX_INTENT_REASON_LENGTH,
+  SKIPPED_INTENT_CHECK,
+  failedIntentCheck,
+  intentMatchCheck,
+  intentOutcome,
+  isIntentVerdict,
+  type IntentCheck,
+  type IntentCheckCode,
+  type IntentMatchCheck,
+  type IntentResult,
+  type IntentVerdict,
+} from "./policy/intent-check";
+export {
+  ANOMALY_CHECKS,
+  DUPLICATE_WINDOW_MINUTES,
+  MEDIAN_MULTIPLE,
+  MEDIAN_SAMPLE_SIZE,
+  MIN_PAYMENTS_FOR_MEDIAN,
+  evaluateAnomalies,
+  skippedAnomalies,
+  twiceMedianMinor,
+  type AnomalyCheck,
+  type AnomalyCheckName,
+  type AnomalyCode,
+  type AnomalyInput,
+  type AnomalyResult,
+} from "./policy/anomaly";
+export {
+  DECISION_CHECKS,
+  mergeDecision,
+  type Decision,
+  type DecisionCheck,
+  type DecisionCheckName,
+} from "./policy/merge";
