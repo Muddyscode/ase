@@ -405,6 +405,54 @@ describe("relock: tolerance triggers review (the done-when)", () => {
     expect((await relock(WS, intent.id)).kind).toBe("locked");
   });
 
+  it("a second relock within 60 s never locks the moved price on its own (review R1)", async () => {
+    const intent = await reviewed();
+    now = NOW + 10 * 60_000;
+    fx.rateMicro = 170_000_000_000n;
+    const moved = await relock(WS, intent.id);
+    expect(moved.kind).toBe("rate_moved");
+    // A double-click, a retry: the same request again, a second later.
+    now += 1_000;
+    expect((await relock(WS, intent.id)).kind).toBe("rate_moved");
+    expect(world.quotes.every((q) => q.lockedAt === null)).toBe(true);
+  });
+
+  it("the person can accept the moved price: that exact quote locks while it is fresh", async () => {
+    const intent = await reviewed();
+    now = NOW + 10 * 60_000;
+    fx.rateMicro = 170_000_000_000n;
+    const moved = await relock(WS, intent.id);
+    if (moved.kind !== "rate_moved") throw new Error(moved.kind);
+    // A different id is not a confirmation.
+    now += 1_000;
+    expect((await relock(WS, intent.id, { confirmedQuoteId: "quote_other" })).kind).toBe(
+      "rate_moved",
+    );
+    const accepted = await relock(WS, intent.id, { confirmedQuoteId: moved.quote.id });
+    expect(accepted).toMatchObject({ kind: "locked", requoted: false });
+    expect(world.quotes.filter((q) => q.lockedAt !== null)).toHaveLength(1);
+    expect(world.quotes.find((q) => q.lockedAt !== null)?.rateMicro).toBe(170_000_000_000n);
+  });
+
+  it("an accepted quote that has expired is never locked: the fresh price is judged again", async () => {
+    const intent = await reviewed();
+    now = NOW + 10 * 60_000;
+    fx.rateMicro = 170_000_000_000n;
+    const moved = await relock(WS, intent.id);
+    if (moved.kind !== "rate_moved") throw new Error(moved.kind);
+    now += QUOTE_TTL_MS + 1;
+    const r = await relock(WS, intent.id, { confirmedQuoteId: moved.quote.id });
+    expect(r.kind).toBe("rate_moved");
+    expect(world.quotes.every((q) => q.lockedAt === null)).toBe(true);
+  });
+
+  it("a clock a few ms behind the quote's own never fails the lock (review R2)", async () => {
+    const intent = await reviewed();
+    now = NOW - 5; // this instance's clock is 5 ms behind the one that quoted
+    const r = await relock(WS, intent.id);
+    expect(r).toMatchObject({ kind: "locked", requoted: false, quote: { lockedAt: NOW } });
+  });
+
   it("a tolerance of 0 reviews any move at all", async () => {
     world.toleranceBps.set(WS, 0);
     const intent = await reviewed();

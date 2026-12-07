@@ -180,6 +180,21 @@ describe("tolerance triggers review", () => {
     expect(status.rows[0]?.status).toBe("awaiting_approval");
   });
 
+  it("a repeat within 60 s does not lock the moved price; accepting that exact quote does (R1)", async () => {
+    const id = await reviewed();
+    offsetMs = 10 * 60_000;
+    fx.rateMicro = 170_000_000_000n;
+    const moved = await relock(WS(), id);
+    if (moved.kind !== "rate_moved") throw new Error(moved.kind);
+    offsetMs += 1_000;
+    expect((await relock(WS(), id)).kind).toBe("rate_moved");
+    expect((await quoteRows(id)).rows.every((q) => !q.locked)).toBe(true);
+    const accepted = await relock(WS(), id, { confirmedQuoteId: moved.quote.id });
+    expect(accepted).toMatchObject({ kind: "locked", requoted: false });
+    const locked = (await quoteRows(id)).rows.filter((q) => q.locked);
+    expect(locked).toEqual([{ rate_micro: "170000000000", locked: true }]);
+  });
+
   it("exactly at 2% the fresh quote is locked", async () => {
     const id = await reviewed();
     offsetMs = 10 * 60_000;

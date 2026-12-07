@@ -4,7 +4,8 @@
  * A card intent that went to a person has a quote that is usually long
  * expired by the time they approve. Approving needs a price that is good
  * now, so this use case:
- *   - locks the newest quote if it is still within its 60 s;
+ *   - locks the newest quote if it is still within its 60 s and within
+ *     tolerance of the first quote (or is the quote the person accepted);
  *   - otherwise writes a fresh quote and compares its rate with the
  *     intent's first quote (the reference: what the decision saw). Within
  *     the workspace's tolerance it is locked; beyond it, or with no usable
@@ -59,6 +60,15 @@ export type RelockResult =
       readonly decision: StoredDecision;
     };
 
+export interface RelockOptions {
+  /**
+   * The quote the person was shown and accepted. Only this lets a price
+   * beyond tolerance be locked, and only while it is unexpired: the approval
+   * flow (Unit 12) passes it when the person approves at the new price.
+   */
+  readonly confirmedQuoteId?: string;
+}
+
 export interface RelockDeps {
   readonly store: FxStore;
   readonly clock: Clock;
@@ -68,7 +78,11 @@ export interface RelockDeps {
 }
 
 export function relockFxQuote({ store, clock, fx, timer, onFxUnavailable }: RelockDeps) {
-  return async (workspaceId: WorkspaceId, intentId: IntentId): Promise<RelockResult> => {
+  return async (
+    workspaceId: WorkspaceId,
+    intentId: IntentId,
+    options: RelockOptions = {},
+  ): Promise<RelockResult> => {
     // The rate is asked for outside the transaction, as on submit.
     const answer = await askRate(fx, timer);
 
@@ -88,15 +102,30 @@ export function relockFxQuote({ store, clock, fx, timer, onFxUnavailable }: Relo
         return { kind: "not_awaiting_approval", status: intent.status };
       }
       const now = clock.now();
+      const tolerance = await tx.fxToleranceBps();
+      // The reference is the first quote, so small re-quotes cannot walk the
+      // price away from what the decision saw (A11).
+      const firstRate = quotes[0]?.rateMicro ?? null;
 
-      // Still within its 60 s: lock the price the person was shown.
-      const newest = quotes.at(-1);
-      if (newest !== undefined && !isQuoteExpired(newest, now)) {
-        const result = lockQuote(newest, now);
-        if (result.kind === "locked" && (await tx.lockQuote(newest.id, now))) {
-          return { kind: "locked", quote: { ...newest, lockedAt: now }, requoted: false };
+      // Still within its 60 s: lock that price, but only if it is within
+      // tolerance of the first quote, or it is the very quote the person
+      // accepted. Found in review (R1): a quote that had just failed the
+      // tolerance was otherwise locked by a second call a second later.
+      const confirmed = quotes.find((q) => q.id === options.confirmedQuoteId);
+      const candidate = confirmed ?? quotes.at(-1);
+      if (candidate !== undefined && !isQuoteExpired(candidate, now)) {
+        const acceptable =
+          candidate === confirmed ||
+          firstRate === null ||
+          !rateMovedBeyond(firstRate, candidate.rateMicro, tolerance);
+        // Clocks on two instances can differ by a few ms; never lock "before"
+        // the quote existed (R2). The database still refuses a late lock.
+        const lockAt = now < candidate.quotedAt ? candidate.quotedAt : now;
+        if (acceptable && (await tx.lockQuote(candidate.id, lockAt))) {
+          return { kind: "locked", quote: { ...candidate, lockedAt: lockAt }, requoted: false };
         }
-        // Expired in between (the database's clock is the last word): re-quote.
+        // Expired in between (the database's clock is the last word), or
+        // moved and not accepted: quote again and judge the fresh price.
       }
 
       const unavailable = (reason: FxUnavailableReason) =>
@@ -111,11 +140,9 @@ export function relockFxQuote({ store, clock, fx, timer, onFxUnavailable }: Relo
         return unavailable("out_of_range");
       }
 
-      // The reference is the first quote, so small re-quotes cannot walk the
-      // price away from what the decision saw (A11). No first quote (the rate
-      // was unavailable when decided): the person sees this price now.
-      const reference = quotes[0]?.rateMicro ?? fresh.rateMicro;
-      const tolerance = await tx.fxToleranceBps();
+      // No first quote (the rate was unavailable when decided): the person
+      // sees this price now.
+      const reference = firstRate ?? fresh.rateMicro;
       if (rateMovedBeyond(reference, fresh.rateMicro, tolerance)) {
         const quote = await tx.saveQuote(intentId, fresh);
         const check = fxRateCheck({
