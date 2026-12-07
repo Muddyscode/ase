@@ -9,11 +9,14 @@
  */
 import type {
   CachedIntentCheck,
+  FxStore,
+  FxTransaction,
   IntentStore,
   IntentTransaction,
   NewIntent,
   StoredDecision,
   StoredIntent,
+  StoredQuote,
 } from "@ase/application";
 import {
   AgentId,
@@ -31,6 +34,7 @@ import {
   timeWindow,
   type Currency,
   type DecisionCheck,
+  type FxQuote,
   type Instant,
   type Mandate,
   type Outcome,
@@ -152,7 +156,50 @@ interface IntentRow {
   created_at: string;
   outcome: Outcome | null;
   checks: DecisionCheck[] | null;
+  q_id: string | null;
+  q_rate_micro: string | null;
+  q_sell_minor: string | null;
+  q_buy_minor: string | null;
+  q_source: string | null;
+  q_rate_as_of: string | null;
+  q_created_at: string | null;
+  q_expires_at: string | null;
+  q_locked_at: string | null;
 }
+
+interface QuoteRow {
+  id: string;
+  rate_micro: string;
+  sell_minor: string;
+  buy_minor: string;
+  source: string;
+  rate_as_of: string;
+  created_at: string;
+  expires_at: string;
+  locked_at: string | null;
+}
+
+function toQuote(r: QuoteRow): StoredQuote {
+  return {
+    id: r.id,
+    rateMicro: BigInt(r.rate_micro),
+    sell: Money.of(BigInt(r.sell_minor), "NGN"),
+    buy: Money.of(BigInt(r.buy_minor), "USD"),
+    source: r.source,
+    rateAsOf: toInstant(r.rate_as_of),
+    quotedAt: toInstant(r.created_at),
+    expiresAt: toInstant(r.expires_at),
+    lockedAt: r.locked_at === null ? null : toInstant(r.locked_at),
+  };
+}
+
+/** The columns of a quote, as QuoteRow reads them, for table alias `q`. */
+const QUOTE_COLUMNS = (prefix: string) => `
+  q.id as ${prefix}id, q.rate_micro::text as ${prefix}rate_micro,
+  q.sell_minor::text as ${prefix}sell_minor, q.buy_minor::text as ${prefix}buy_minor,
+  q.source as ${prefix}source, ${ms("q.rate_as_of")} as ${prefix}rate_as_of,
+  ${ms("q.created_at")} as ${prefix}created_at, ${ms("q.expires_at")} as ${prefix}expires_at,
+  case when q.locked_at is null then null else ${ms("q.locked_at")} end as ${prefix}locked_at`;
 
 function toIntent(r: IntentRow): StoredIntent {
   if (!isRail(r.rail) || !isIntentStatus(r.status)) {
@@ -174,22 +221,41 @@ function toIntent(r: IntentRow): StoredIntent {
     // No decision yet only while evaluating (ADR 0007, 2.6).
     decision:
       r.outcome === null || r.checks === null ? null : { outcome: r.outcome, checks: r.checks },
+    fx:
+      r.q_id === null
+        ? null
+        : toQuote({
+            id: r.q_id,
+            rate_micro: r.q_rate_micro ?? "",
+            sell_minor: r.q_sell_minor ?? "",
+            buy_minor: r.q_buy_minor ?? "",
+            source: r.q_source ?? "",
+            rate_as_of: r.q_rate_as_of ?? "",
+            created_at: r.q_created_at ?? "",
+            expires_at: r.q_expires_at ?? "",
+            locked_at: r.q_locked_at,
+          }),
     createdAt: toInstant(r.created_at),
   };
 }
 
-/** An intent with its latest decision. */
+/** An intent with its latest decision, and its locked quote or else its newest (ADR 0008, 2.9). */
 const SELECT_INTENT = `
   select i.id, i.agent_id, i.mandate_id, i.idempotency_key, i.request_hash, i.rail,
          i.amount_minor::text as amount_minor, i.currency, i.merchant,
          coalesce(i.payee_id, i.unknown_payee_id) as payee_id,
          i.task, i.reason, i.status, ${ms("i.created_at")} as created_at,
-         d.outcome, d.checks
+         d.outcome, d.checks, ${QUOTE_COLUMNS("q_")}
   from public.spend_intents i
   left join lateral (
     select outcome, checks from public.decisions
     where intent_id = i.id order by decided_at desc, id desc limit 1
-  ) d on true`;
+  ) d on true
+  left join lateral (
+    select * from public.fx_quotes
+    where intent_id = i.id
+    order by (locked_at is not null) desc, created_at desc, id desc limit 1
+  ) q on true`;
 
 /** Committed or waiting for a person: what a duplicate looks like (ADR 0007, 2.3). */
 const DUPLICATE_STATUSES = [...COMMITTED_STATUSES, "awaiting_approval"].join(",");
@@ -210,9 +276,41 @@ async function writeDecision(
   );
 }
 
+/** One quote, written as the domain made it; the database checks it again (0012). */
+async function insertQuote(
+  sql: Sql,
+  workspaceId: string,
+  intentId: string,
+  quote: FxQuote,
+): Promise<StoredQuote> {
+  const rows = await sql.query<{ id: string }>(
+    `insert into public.fx_quotes
+       (workspace_id, intent_id, rate_micro, sell_minor, buy_minor, source, rate_as_of,
+        created_at, expires_at, locked_at)
+     values ($1, $2, $3::bigint, $4::bigint, $5::bigint, $6, ${at("$7")}, ${at("$8")},
+             ${at("$9")}, case when $10::text is null then null else ${at("$10")} end)
+     returning id`,
+    [
+      workspaceId,
+      intentId,
+      quote.rateMicro.toString(),
+      quote.sell.minor.toString(),
+      quote.buy.minor.toString(),
+      quote.source,
+      String(quote.rateAsOf),
+      String(quote.quotedAt),
+      String(quote.expiresAt),
+      quote.lockedAt === null ? null : String(quote.lockedAt),
+    ],
+  );
+  const row = rows[0];
+  if (row === undefined) throw new Error("insert returned no row");
+  return { ...quote, id: row.id };
+}
+
 // ---------------------------------------------------------------------------
 
-function transaction(sql: Sql, workspaceId: string): IntentTransaction {
+function transaction(sql: Sql, workspaceId: string): IntentTransaction & FxTransaction {
   return {
     async lockAgent(agentId) {
       const rows = await sql.query<{ id: string; status: "active" | "paused" }>(
@@ -322,6 +420,7 @@ function transaction(sql: Sql, workspaceId: string): IntentTransaction {
       }
       if (n.decision !== null) await writeDecision(sql, workspaceId, row.id, n.decision);
       const decision: StoredDecision | null = n.decision;
+      const fx = n.quote === null ? null : await insertQuote(sql, workspaceId, row.id, n.quote);
       return {
         id: IntentId(row.id),
         agentId: n.agentId,
@@ -336,6 +435,7 @@ function transaction(sql: Sql, workspaceId: string): IntentTransaction {
         reason: n.reason,
         status: rest[rest.length - 1] ?? "submitted",
         decision,
+        fx,
         createdAt: toInstant(row.created_at),
       };
     },
@@ -398,7 +498,7 @@ function transaction(sql: Sql, workspaceId: string): IntentTransaction {
       );
     },
 
-    async finishEvaluation(intent, status, decision) {
+    async finishEvaluation(intent, status, decision, quote) {
       // The guard trigger refuses any move but evaluating -> a final status.
       const rows = await sql.query<{ id: string }>(
         `update public.spend_intents set status = $1
@@ -407,7 +507,8 @@ function transaction(sql: Sql, workspaceId: string): IntentTransaction {
       );
       if (rows[0] === undefined) throw new Error(`intent ${intent.id} is not evaluating`);
       await writeDecision(sql, workspaceId, intent.id, decision);
-      return { ...intent, status, decision };
+      const fx = quote === null ? intent.fx : await insertQuote(sql, workspaceId, intent.id, quote);
+      return { ...intent, status, decision, fx };
     },
 
     async findIntent(agentId, id) {
@@ -417,12 +518,60 @@ function transaction(sql: Sql, workspaceId: string): IntentTransaction {
       );
       return rows[0] === undefined ? null : toIntent(rows[0]);
     },
+
+    // FxTransaction (ADR 0008, 2.7).
+
+    async findIntentById(id) {
+      const rows = await sql.query<IntentRow>(`${SELECT_INTENT} where i.id = $1`, [id]);
+      return rows[0] === undefined ? null : toIntent(rows[0]);
+    },
+
+    async fxToleranceBps() {
+      const rows = await sql.query<{ bps: number }>(
+        "select fx_tolerance_bps as bps from public.workspaces where id = $1",
+        [workspaceId],
+      );
+      const row = rows[0];
+      if (row === undefined) throw new Error("the workspace is not visible");
+      return row.bps;
+    },
+
+    async quotesFor(intentId) {
+      const rows = await sql.query<QuoteRow>(
+        `select ${QUOTE_COLUMNS("")} from public.fx_quotes q
+         where q.intent_id = $1 order by q.created_at, q.id`,
+        [intentId],
+      );
+      return rows.map(toQuote);
+    },
+
+    saveQuote(intentId, quote) {
+      return insertQuote(sql, workspaceId, intentId, quote);
+    },
+
+    async lockQuote(quoteId, lockAt) {
+      // The guard (0005) allows this one change; the check refuses a late lock.
+      const rows = await sql.query<{ id: string }>(
+        `update public.fx_quotes set locked_at = ${at("$2")}
+         where id = $1 and locked_at is null and expires_at >= ${at("$2")}
+         returning id`,
+        [quoteId, String(lockAt)],
+      );
+      return rows[0] !== undefined;
+    },
+
+    recordDecision(intentId, decision) {
+      return writeDecision(sql, workspaceId, intentId, decision);
+    },
   };
 }
 
-export function postgresIntentStore(db: Database): IntentStore {
+export function postgresIntentStore(db: Database): IntentStore & FxStore {
   return {
-    inWorkspace(workspaceId, fn) {
+    inWorkspace<T>(
+      workspaceId: WorkspaceId,
+      fn: (tx: IntentTransaction & FxTransaction) => Promise<T>,
+    ): Promise<T> {
       return db.transaction(async (sql) => {
         // One round trip: the workspace for RLS, and limits so a held lock
         // or a slow query fails fast (and the agent retries with the same

@@ -1,13 +1,17 @@
 /** From a stored intent to the wire shape in @ase/contracts. Formatting happens here, at the edge. */
 import type { StoredIntent } from "@ase/application";
 import type { IntentResponse } from "@ase/contracts";
+import { rateDecimal, type Money } from "@ase/domain";
+
+const iso = (ms: number): string => new Date(ms).toISOString();
+const money = (m: Money) => ({ minor: m.minor.toString(), currency: m.currency });
 
 export function toWire(intent: StoredIntent): IntentResponse {
   return {
     id: intent.id,
     status: intent.status,
     rail: intent.rail,
-    amount: { minor: intent.amount.minor.toString(), currency: intent.amount.currency },
+    amount: money(intent.amount),
     merchant: intent.merchant,
     payeeId: intent.payeeId,
     task: intent.task,
@@ -29,6 +33,19 @@ export function toWire(intent: StoredIntent): IntentResponse {
               ),
             })),
           },
-    createdAt: new Date(intent.createdAt).toISOString(),
+    fx:
+      intent.fx === null
+        ? null
+        : {
+            rate: rateDecimal(intent.fx.rateMicro),
+            rateMicro: intent.fx.rateMicro.toString(),
+            sell: money(intent.fx.sell),
+            buy: money(intent.fx.buy),
+            source: intent.fx.source,
+            rateAsOf: iso(intent.fx.rateAsOf),
+            expiresAt: iso(intent.fx.expiresAt),
+            lockedAt: intent.fx.lockedAt === null ? null : iso(intent.fx.lockedAt),
+          },
+    createdAt: iso(intent.createdAt),
   };
 }

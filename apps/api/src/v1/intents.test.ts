@@ -471,7 +471,7 @@ describe("Reviewer findings (Unit 5)", () => {
 });
 
 describe("Unit 6: the intent check (ADR 0007)", () => {
-  it("an approval carries twelve checks in order, the intent check and anomalies last", async () => {
+  it("an approval carries thirteen checks in order, the intent, anomaly and FX checks last", async () => {
     const { key } = await makeAgent();
     const body = intentResponse.parse(await (await post(key, card("2000"))).json());
     expect(body.status).toBe("approved");
@@ -480,8 +480,9 @@ describe("Unit 6: the intent check (ADR 0007)", () => {
       "anomaly_amount",
       "anomaly_duplicate",
       "anomaly_first_payee",
+      "fx_rate",
     ]);
-    expect(body.decision?.checks).toHaveLength(12);
+    expect(body.decision?.checks).toHaveLength(13);
   });
 
   it("a hard block never asks Claude", async () => {
@@ -692,5 +693,78 @@ describe("Reviewer findings (Unit 6)", () => {
         cached: false,
       };
     }
+  });
+});
+
+describe("Unit 7: FX quote and lock (ADR 0008)", () => {
+  const quotes = (intentId: string) =>
+    db.query<{ rate_micro: string; sell_minor: string; locked: boolean; source: string }>(
+      `select rate_micro::text, sell_minor::text, locked_at is not null as locked, source
+       from fx_quotes where intent_id = $1 order by created_at`,
+      [intentId],
+    );
+
+  it("an approved card carries its locked naira price, in the contract's shape", async () => {
+    const { key } = await makeAgent();
+    const body = intentResponse.parse(await (await post(key, card("2000"))).json());
+    expect(body.status).toBe("approved");
+    expect(body.fx).toMatchObject({
+      rate: "1600.00000000",
+      rateMicro: "160000000000",
+      sell: { minor: "3200000", currency: "NGN" },
+      buy: { minor: "2000", currency: "USD" },
+      source: "mock",
+    });
+    // Locked when the decision was written (transaction 2, after Claude), and
+    // a quote written then expires 60 s later.
+    const lockedAt = Date.parse(body.fx?.lockedAt ?? "");
+    expect(lockedAt).toBeGreaterThanOrEqual(Date.parse(body.createdAt));
+    expect(Date.parse(body.fx?.expiresAt ?? "")).toBe(lockedAt + 60_000);
+    expect((await quotes(body.id)).rows).toEqual([
+      { rate_micro: "160000000000", sell_minor: "3200000", locked: true, source: "mock" },
+    ]);
+  });
+
+  it("a card for a person to approve has an unlocked quote; a replay and a GET show the same", async () => {
+    const { key } = await makeAgent();
+    const idem = randomUUID();
+    const first = await post(key, card("12000"), idem);
+    const text = await first.text();
+    const body = intentResponse.parse(JSON.parse(text));
+    expect(body.status).toBe("awaiting_approval");
+    expect(body.fx).toMatchObject({ sell: { minor: "19200000" }, lockedAt: null });
+    const replay = await post(key, card("12000"), idem);
+    expect(await replay.text()).toBe(text);
+    const read = intentResponse.parse(await (await get(key, body.id)).json());
+    expect(read.fx).toEqual(body.fx);
+  });
+
+  it("a blocked card and a naira transfer have no quote", async () => {
+    const { key } = await makeAgent();
+    const blocked = intentResponse.parse(
+      await (await post(key, card("2000", "shady.example"))).json(),
+    );
+    expect(blocked.status).toBe("blocked");
+    expect(blocked.fx).toBeNull();
+    expect((await quotes(blocked.id)).rows).toHaveLength(0);
+
+    const payouts = await makeAgent({ mandate: "ngn-payouts" });
+    const transfer = intentResponse.parse(
+      await (
+        await post(payouts.key, {
+          rail: "transfer",
+          amount: { minor: "350000", currency: "NGN" },
+          payeeId: a.payeeId,
+          task: "Pay rider for order 4821",
+          reason: "Delivered",
+        })
+      ).json(),
+    );
+    expect(transfer.fx).toBeNull();
+    expect(transfer.decision?.checks.at(-1)).toMatchObject({
+      rule: "fx_rate",
+      outcome: "pass",
+      details: { needed: false },
+    });
   });
 });

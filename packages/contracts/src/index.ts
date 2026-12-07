@@ -125,6 +125,24 @@ export const intentResponse = z.object({
       checks: z.array(check),
     })
     .nullable(),
+  /**
+   * Card intents: the locked quote, or else the newest (ADR 0008, 2.9). null
+   * for transfers, bills, blocked or evaluating card intents.
+   */
+  fx: z
+    .object({
+      /** Naira per dollar, exact, 8 decimal places. */
+      rate: z.string().regex(/^\d+\.\d{8}$/),
+      /** The stored integer: kobo per dollar x 1,000,000. */
+      rateMicro: z.string().regex(/^\d+$/),
+      sell: amount,
+      buy: amount,
+      source: z.string(),
+      rateAsOf: z.iso.datetime(),
+      expiresAt: z.iso.datetime(),
+      lockedAt: z.iso.datetime().nullable(),
+    })
+    .nullable(),
   createdAt: z.iso.datetime(),
 });
 export type IntentResponse = z.infer<typeof intentResponse>;

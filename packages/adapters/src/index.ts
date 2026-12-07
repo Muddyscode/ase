@@ -7,3 +7,9 @@ export { postgresDatabase } from "./postgres/postgres-js";
 export type { Database, Sql } from "./postgres/sql";
 export { INTENT_MODEL, claudeIntentChecker, renderQuestion } from "./claude/intent-checker";
 export { systemTimer } from "./system-timer";
+export {
+  DEFAULT_MOCK_RATE_MICRO,
+  mockFxProvider,
+  parseNairaPerDollar,
+  type MockFxProvider,
+} from "./fx/mock-fx-provider";

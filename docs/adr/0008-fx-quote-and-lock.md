@@ -329,3 +329,32 @@ backfill. I will check that before applying.
 - A real FX source (with the real card issuer).
 - The approval route and the dashboard's FX lock view (Unit 12).
 - Naira budgets for dollar cards, unless you choose them (Q2).
+
+## 8. Engineer-phase decisions
+
+These came up while building. None changes what was approved; each is a
+detail the ADR left open, or a small correction.
+
+1. **API field names are camelCase** (`rateMicro`, `expiresAt`,
+   `lockedAt`, `rateAsOf`), not the snake_case sketched in 2.9, to match
+   every other field in the response (`payeeId`, `createdAt`).
+2. **The quote is written in the transaction that writes the decision**, so
+   on the Claude path its `quotedAt` (and `lockedAt`) is a little after the
+   intent's `createdAt`. The rate itself is the one read before transaction
+   1; `rateAsOf` shows when it was true.
+3. **The database checks the arithmetic too** (migration 0012):
+   `sell_minor` must equal the rounded-up product of `buy_minor` and
+   `rate_micro`, `expires_at` must be exactly 60 s after `created_at`, and
+   `rate_as_of` cannot be after `created_at`. The domain does the same sums
+   in bigint; the database does them in exact `numeric`.
+4. **"Not quoted" is a reason of its own.** An intent stuck in `evaluating`
+   and finished on read never had its rate kept, so its `fx_rate` check
+   says `not_quoted` (review). It is not logged as a provider failure.
+5. **Re-quoting with no usable rate also writes a decision** (as 2.7 says),
+   so the history shows each time a person tried to approve and why the
+   price could not be fixed.
+6. **The real-Postgres race test holds every transaction after it reads the
+   quotes**, so ten re-quotes truly overlap. Without that barrier they
+   finished one after another and the test passed even with the agent lock
+   removed. With it, removing the lock makes the database's one-lock index
+   refuse nine of them, and the test fails, as it should.

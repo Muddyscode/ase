@@ -11,7 +11,9 @@
  *   TEST_PG_APP_URL    the same database as ase_app (no BYPASSRLS)
  */
 import { createHash, randomUUID } from "node:crypto";
-import { postgresDatabase } from "@ase/adapters";
+import { mockFxProvider, postgresDatabase, postgresIntentStore, systemTimer } from "@ase/adapters";
+import { relockFxQuote, type FxStore } from "@ase/application";
+import { IntentId, WorkspaceId, instant } from "@ase/domain";
 import { intentResponse } from "@ase/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../create-app.js";
@@ -200,5 +202,58 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("on real Postg
       checker.gate = () => Promise.resolve();
       release();
     }
+  });
+
+  it("ten relocks at once on one expired quote lock exactly one fresh quote (ADR 0008)", async () => {
+    const { key, agentId } = await makeAgent();
+    // $150 is over the $100 threshold: it waits for a person, with an unlocked quote.
+    const res = await post(0, key, "15000", randomUUID());
+    const body = intentResponse.parse(await res.json());
+    expect(body.status).toBe("awaiting_approval");
+    // Two minutes later the quote has expired; every instance re-quotes at once.
+    const later = { now: () => instant(Date.now() + 120_000) };
+    const fx = mockFxProvider({ now: later.now });
+    // Hold each transaction just after it reads the quotes, until all ten have
+    // read them or 200 ms pass. Without the agent lock all ten would see no
+    // locked quote at once; with it they arrive one at a time.
+    let arrived = 0;
+    const barrier = async () => {
+      arrived += 1;
+      const start = Date.now();
+      while (arrived < INSTANCES && Date.now() - start < 200) {
+        await new Promise((r) => setTimeout(r, 5));
+      }
+    };
+    const gated = (db: (typeof pools)[number]): FxStore => {
+      const store: FxStore = postgresIntentStore(db);
+      return {
+        inWorkspace: (ws, fn) =>
+          store.inWorkspace(ws, (tx) =>
+            fn({
+              ...tx,
+              async quotesFor(id) {
+                const quotes = await tx.quotesFor(id);
+                await barrier();
+                return quotes;
+              },
+            }),
+          ),
+      };
+    };
+    const relocks = pools.map((db) =>
+      relockFxQuote({ store: gated(db), clock: later, fx, timer: systemTimer }),
+    );
+    const results = await Promise.all(
+      relocks.map((relock) => relock(WorkspaceId(workspaceId), IntentId(body.id))),
+    );
+    const kinds = results.map((r) => r.kind).sort();
+    expect(kinds.filter((k) => k === "locked")).toHaveLength(1);
+    expect(kinds.filter((k) => k === "already_locked")).toHaveLength(INSTANCES - 1);
+    const rows = await owner.query<{ n: string }>(
+      `select count(*)::text as n from fx_quotes q join spend_intents i on i.id = q.intent_id
+       where i.agent_id = $1 and q.locked_at is not null`,
+      [agentId],
+    );
+    expect(rows[0]?.n).toBe("1");
   });
 });

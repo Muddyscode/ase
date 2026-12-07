@@ -308,7 +308,7 @@ interface IssuerAdapter {
 | `payees` | id, workspace_id, kind, label, tags, bank_code, account_number, verified_name, biller_id, customer_ref, status, active_from, added_by, created_at | kind in (bank_account, biller); unique (workspace_id, bank_code, account_number) among non-disabled; never updated except status |
 | `spend_intents` | id, workspace_id, agent_id, mandate_id, idempotency_key, rail, origin, amount_minor, currency, merchant, payee_id, task, reason, status, created_at | unique (agent_id, idempotency_key); merchant set only for cards, payee_id only for transfers and bills; index (workspace_id, status, created_at desc) |
 | `decisions` | id, intent_id, outcome, checks jsonb, decided_by, decided_at | human overrides added as new rows |
-| `fx_quotes` | id, intent_id, rate_micro, sell_minor, buy_minor, expires_at, locked_at | |
+| `fx_quotes` | id, intent_id, rate_micro, sell_minor, buy_minor, source, rate_as_of, expires_at, locked_at | 60 s from created_at; sell_minor = ceil(buy_minor x rate_micro / 10^8); card intents only; at most one locked per intent (ADR 0008) |
 | `rail_attempts` | id, intent_id, rail, provider_id, attempt_no, idempotency_key, status, provider_ref, error, latency_ms | unique (intent_id, attempt_no); status in (succeeded, failed, unknown) |
 | `cards` | id, intent_id, mandate_id, issuer_id, issuer_card_ref, last4, kind, merchant, limit_minor, period_cap_minor, status, expires_at | kind in (single_use, recurring); partial unique (intent_id) where kind = 'single_use' and status = 'active' |
 | `card_authorisations` | id, card_id, intent_id, amount_minor, currency, outcome, decided_at | one per issuer authorisation request; append-only |
