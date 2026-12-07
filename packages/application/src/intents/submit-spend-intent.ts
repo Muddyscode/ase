@@ -2,6 +2,8 @@
  * SubmitSpendIntent (ADR 0006, 2.5; ADR 0007, 2.1).
  *
  * Three steps, so Claude is never asked while the agent's row is locked:
+ *   0. For a card, ask the FX provider for the rate, outside any
+ *      transaction (ADR 0008, 2.5).
  *   1. Transaction 1: lock, idempotency, hard rules. A hard block, or a
  *      cached intent check, finishes here. Otherwise the intent is recorded
  *      as `evaluating` and the lock is released.
@@ -22,12 +24,14 @@ import {
   skippedAnomalies,
   Money,
   type Currency,
+  type FxUnavailableReason,
   type IntentCheck,
   type Rail,
   type SpendRequest,
 } from "@ase/domain";
 import type {
   Clock,
+  FxProvider,
   IntentChecker,
   IntentQuestion,
   IntentStore,
@@ -38,13 +42,17 @@ import type {
 import type { AuthenticatedAgent } from "./authenticate-agent";
 import {
   INTENT_CACHE_TTL_MS,
+  NOT_QUOTED,
   anomaliesFor,
   askChecker,
+  askRate,
   finishEvaluation,
+  fxFor,
   isStuck,
   judge,
   questionFor,
   questionHash,
+  quoteToStore,
 } from "./decide";
 
 export interface SubmitCommand {
@@ -79,6 +87,9 @@ export interface SubmitDeps {
   readonly checker: IntentChecker;
   readonly hasher: KeyHasher;
   readonly timer: Timer;
+  readonly fx: FxProvider;
+  /** Told why a card had no usable rate, for the log (ADR 0008, 2.4). Never request content. */
+  readonly onFxUnavailable?: (reason: FxUnavailableReason) => void;
 }
 
 /** What transaction 1 leaves for steps 2 and 3. */
@@ -91,10 +102,14 @@ type FirstStep =
       readonly hash: string;
     };
 
-export function submitSpendIntent({ store, clock, checker, hasher, timer }: SubmitDeps) {
+export function submitSpendIntent(deps: SubmitDeps) {
+  const { store, clock, checker, hasher, timer, fx, onFxUnavailable } = deps;
   return async (cmd: SubmitCommand): Promise<SubmitResult> => {
     const workspaceId = cmd.agent.workspaceId;
     const agentId = cmd.agent.agentId;
+
+    // Step 0: no transaction, no lock. Only cards are paid in dollars.
+    const rate = cmd.rail === "card" ? await askRate(fx, timer) : NOT_QUOTED;
 
     // Step 1.
     const first = await store.inWorkspace(workspaceId, async (tx): Promise<FirstStep> => {
@@ -107,7 +122,8 @@ export function submitSpendIntent({ store, clock, checker, hasher, timer }: Subm
       if (existing !== null) {
         if (existing.requestHash !== cmd.requestHash) return { done: { kind: "key_reused" } };
         if (isStuck(existing, now)) {
-          const intent = await finishEvaluation(tx, agent, existing, timedOut(), now);
+          // Its own rate was never kept: a person decides, with a fresh quote then.
+          const intent = await finishEvaluation(tx, agent, existing, timedOut(), NOT_QUOTED, now);
           return { done: { kind: "replayed", intent } };
         }
         return {
@@ -137,8 +153,19 @@ export function submitSpendIntent({ store, clock, checker, hasher, timer }: Subm
 
       // A hard block is final: Claude is not asked (A1).
       if (hard.outcome === "block" || mandate === null) {
-        const decision = mergeDecision(hard, SKIPPED_INTENT_CHECK, skippedAnomalies());
-        const intent = await tx.record({ ...base, path: decisionPath(decision.outcome), decision });
+        const fxStep = fxFor(request, "block", rate, now);
+        const decision = mergeDecision(
+          hard,
+          SKIPPED_INTENT_CHECK,
+          skippedAnomalies(),
+          fxStep.check,
+        );
+        const intent = await tx.record({
+          ...base,
+          path: decisionPath(decision.outcome),
+          decision,
+          quote: null,
+        });
         return { done: { kind: "created", intent } };
       }
 
@@ -146,8 +173,16 @@ export function submitSpendIntent({ store, clock, checker, hasher, timer }: Subm
       const cached = await tx.findCachedIntentCheck(hash, instant(now - INTENT_CACHE_TTL_MS));
       if (cached !== null) {
         const check: IntentCheck = { result: cached.verdict, ...cached, cached: true };
-        const decision = mergeDecision(hard, check, await anomaliesFor(tx, request, now, null));
-        const intent = await tx.record({ ...base, path: decisionPath(decision.outcome), decision });
+        const anomaly = await anomaliesFor(tx, request, now, null);
+        const fxStep = fxFor(request, hard.outcome, rate, now);
+        if (fxStep.unavailable !== null) onFxUnavailable?.(fxStep.unavailable);
+        const decision = mergeDecision(hard, check, anomaly, fxStep.check);
+        const intent = await tx.record({
+          ...base,
+          path: decisionPath(decision.outcome),
+          decision,
+          quote: quoteToStore(decision.outcome, fxStep.quote, now),
+        });
         return { done: { kind: "created", intent } };
       }
 
@@ -155,6 +190,7 @@ export function submitSpendIntent({ store, clock, checker, hasher, timer }: Subm
         ...base,
         path: ["submitted", "evaluating"],
         decision: null,
+        quote: null,
       });
       return { intent, question: questionFor(mandate, payee, request, cmd.task, cmd.reason), hash };
     });
@@ -180,7 +216,7 @@ export function submitSpendIntent({ store, clock, checker, hasher, timer }: Subm
       if (current === null) throw new Error("the evaluating intent disappeared");
       // A reader may have finished it as stuck meanwhile; that decision stands.
       if (current.status !== "evaluating") return current;
-      return finishEvaluation(tx, agent, current, check, now);
+      return finishEvaluation(tx, agent, current, check, rate, now, onFxUnavailable);
     });
     return { kind: "created", intent };
   };

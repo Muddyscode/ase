@@ -12,6 +12,10 @@ import {
   evaluateAnomalies,
   evaluateHardRules,
   failedIntentCheck,
+  fxRateCheck,
+  lockQuote,
+  quoteFor,
+  rateProblem,
   instant,
   isIntentVerdict,
   mergeDecision,
@@ -20,15 +24,21 @@ import {
   statusForOutcome,
   type AgentState,
   type AnomalyResult,
+  type FxQuote,
+  type FxRate,
+  type FxRateCheck,
+  type FxUnavailableReason,
   type HardRuleDecision,
   type Instant,
   type IntentCheck,
   type IntentId,
   type Mandate,
+  type Outcome,
   type Payee,
   type SpendRequest,
 } from "@ase/domain";
 import type {
+  FxProvider,
   IntentChecker,
   IntentQuestion,
   IntentTransaction,
@@ -49,6 +59,87 @@ export const INTENT_CHECK_GRACE_MS = 250;
 export const STUCK_EVALUATION_MS = 10_000;
 /** "Same question, same answer" for this long (blueprint caching table). */
 export const INTENT_CACHE_TTL_MS = 24 * HOUR_MS;
+/** How long the FX provider has (ADR 0008, 2.4), and the same small grace. */
+export const FX_RATE_DEADLINE_MS = 500;
+export const FX_RATE_GRACE_MS = 100;
+
+/** What asking the FX provider gave: a rate to check, or why there is none. */
+export type RateAnswer =
+  | { readonly rate: FxRate; readonly unavailable?: undefined }
+  | { readonly rate?: undefined; readonly unavailable: "timeout" | "error" | "not_quoted" };
+
+/** Used when no one asked: a stuck intent finished on read (ADR 0008). */
+export const NOT_QUOTED: RateAnswer = Object.freeze({ unavailable: "not_quoted" as const });
+
+/** Ask for a rate, cut off at the deadline. A throw is `error`; late is `timeout`. */
+export async function askRate(fx: FxProvider, timer: Timer): Promise<RateAnswer> {
+  const wait = timer.after(FX_RATE_DEADLINE_MS + FX_RATE_GRACE_MS);
+  try {
+    return await Promise.race<RateAnswer>([
+      fx.rate(FX_RATE_DEADLINE_MS).then(
+        (rate) => ({ rate }),
+        () => ({ unavailable: "error" }),
+      ),
+      wait.elapsed.then(() => ({ unavailable: "timeout" })),
+    ]);
+  } finally {
+    wait.cancel();
+  }
+}
+
+export interface FxStep {
+  readonly check: FxRateCheck;
+  /** Unlocked; null when nothing is to be quoted. */
+  readonly quote: FxQuote | null;
+  /** Why there is no rate, when there is none; for the log. */
+  readonly unavailable: FxUnavailableReason | null;
+}
+
+/** The fx_rate check, and the quote to store with the decision (ADR 0008, 2.5, 2.6). */
+export function fxFor(
+  request: SpendRequest,
+  hardOutcome: Outcome,
+  answer: RateAnswer,
+  now: Instant,
+): FxStep {
+  if (request.rail !== "card") {
+    return { check: fxRateCheck({ kind: "not_needed" }), quote: null, unavailable: null };
+  }
+  if (hardOutcome === "block") {
+    return { check: fxRateCheck({ kind: "skipped" }), quote: null, unavailable: null };
+  }
+  if (answer.rate === undefined) return noRate(answer.unavailable);
+  const problem = rateProblem(answer.rate, now);
+  if (problem !== null) return noRate(problem);
+  let quote: FxQuote;
+  try {
+    quote = quoteFor(request.amount, answer.rate, now);
+  } catch {
+    // The naira cost would not fit in bigint: no usable quote, so a person decides.
+    return noRate("out_of_range");
+  }
+  return { check: fxRateCheck({ kind: "quoted", quote }), quote, unavailable: null };
+}
+
+const noRate = (reason: FxUnavailableReason): FxStep => ({
+  check: fxRateCheck({ kind: "unavailable", reason }),
+  quote: null,
+  unavailable: reason,
+});
+
+/** Locked on approval, kept unlocked for review, dropped on block (ADR 0008, 2.5). */
+export function quoteToStore(
+  outcome: Outcome,
+  quote: FxQuote | null,
+  now: Instant,
+): FxQuote | null {
+  if (quote === null || outcome === "block") return null;
+  if (outcome === "review") return quote;
+  const locked = lockQuote(quote, now);
+  // Written and locked in the same instant, so this cannot expire; a bug if it does.
+  if (locked.kind !== "locked") throw new Error(`a new quote could not be locked: ${locked.kind}`);
+  return locked.quote;
+}
 
 export interface Judged {
   readonly mandate: Mandate | null;
@@ -233,7 +324,9 @@ export async function finishEvaluation(
   agent: AgentState,
   intent: StoredIntent,
   check: IntentCheck,
+  rate: RateAnswer,
   now: Instant,
+  onFxUnavailable?: (reason: FxUnavailableReason) => void,
 ): Promise<StoredIntent> {
   const request = requestOf(intent);
   const { mandate, hard } = await judge(tx, agent, request, now, intent.id);
@@ -246,8 +339,15 @@ export async function finishEvaluation(
       : failedIntentCheck("error", check.model);
   const anomaly =
     hard.outcome === "block" ? skippedAnomalies() : await anomaliesFor(tx, request, now, intent.id);
-  const decision = mergeDecision(hard, asked, anomaly);
-  return tx.finishEvaluation(intent, statusForOutcome(decision.outcome), decision);
+  const fx = fxFor(request, hard.outcome, rate, now);
+  if (fx.unavailable !== null && fx.unavailable !== "not_quoted") onFxUnavailable?.(fx.unavailable);
+  const decision = mergeDecision(hard, asked, anomaly, fx.check);
+  return tx.finishEvaluation(
+    intent,
+    statusForOutcome(decision.outcome),
+    decision,
+    quoteToStore(decision.outcome, fx.quote, now),
+  );
 }
 
 /** A stored intent back into the request the rules judge. */

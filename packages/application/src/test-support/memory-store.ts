@@ -9,6 +9,9 @@ import {
   Money,
   type AgentId,
   type AgentState,
+  type FxQuote,
+  type FxRate,
+  type Instant,
   type Mandate,
   type Payee,
   type IntentCheck,
@@ -17,6 +20,10 @@ import {
 } from "@ase/domain";
 import type {
   CachedIntentCheck,
+  FxProvider,
+  FxStore,
+  FxTransaction,
+  StoredQuote,
   IntentChecker,
   IntentQuestion,
   IntentStore,
@@ -39,6 +46,10 @@ export interface MemoryWorld {
   })[];
   /** Every engine decision written, in order (decisions are append-only). */
   decisions: { intentId: string; decision: StoredDecision }[];
+  /** Every FX quote written, in order. */
+  quotes: (StoredQuote & { workspaceId: WorkspaceId; intentId: string })[];
+  /** fx_tolerance_bps per workspace; 200 when not set (the column default). */
+  toleranceBps: Map<WorkspaceId, number>;
 }
 
 export function memoryWorld(): MemoryWorld {
@@ -49,17 +60,70 @@ export function memoryWorld(): MemoryWorld {
     intents: [],
     intentChecks: [],
     decisions: [],
+    quotes: [],
+    toleranceBps: new Map(),
   };
+}
+
+/** The quote an intent shows: the locked one, else the newest (ADR 0008, 2.9). */
+function quoteOf(world: MemoryWorld, intentId: string): StoredQuote | null {
+  const mine = world.quotes.filter((q) => q.intentId === intentId);
+  const pick = mine.find((q) => q.lockedAt !== null) ?? mine.at(-1);
+  return pick === undefined ? null : bare(pick);
+}
+
+/** A stored quote without the store's own bookkeeping fields. */
+function bare(q: StoredQuote & { workspaceId: WorkspaceId; intentId: string }): StoredQuote {
+  return {
+    id: q.id,
+    rateMicro: q.rateMicro,
+    sell: q.sell,
+    buy: q.buy,
+    source: q.source,
+    rateAsOf: q.rateAsOf,
+    quotedAt: q.quotedAt,
+    expiresAt: q.expiresAt,
+    lockedAt: q.lockedAt,
+  };
+}
+
+let nextQuoteId = 1;
+
+function insertQuote(
+  world: MemoryWorld,
+  workspaceId: WorkspaceId,
+  intentId: string,
+  quote: FxQuote,
+): StoredQuote {
+  // The database's rules (migrations 0005 and 0012), so tests catch what it would refuse.
+  const intent = world.intents.find((i) => i.id === intentId && i.workspaceId === workspaceId);
+  if (intent === undefined || intent.rail !== "card" || !intent.amount.equals(quote.buy)) {
+    throw new Error("an FX quote buys exactly a card intent's amount");
+  }
+  if (quote.lockedAt !== null) {
+    if (quote.lockedAt > quote.expiresAt) throw new Error("violates locked_at <= expires_at");
+    if (world.quotes.some((q) => q.intentId === intentId && q.lockedAt !== null)) {
+      throw new Error("duplicate key value violates unique constraint fx_quotes_one_locked_idx");
+    }
+  }
+  const stored = { ...quote, id: `quote_${nextQuoteId++}` };
+  world.quotes.push({ ...stored, workspaceId, intentId });
+  return stored;
 }
 
 const DUPLICATE_STATUSES: readonly IntentStatus[] = [...COMMITTED_STATUSES, "awaiting_approval"];
 
-export function memoryStore(world: MemoryWorld): IntentStore {
+export function memoryStore(world: MemoryWorld): IntentStore & FxStore {
   let queue: Promise<unknown> = Promise.resolve();
   let nextId = 1;
+  const view = (i: StoredIntent | undefined): StoredIntent | null =>
+    i === undefined ? null : { ...i, fx: quoteOf(world, i.id) };
   return {
-    inWorkspace(workspaceId, fn) {
-      const tx: IntentTransaction = {
+    inWorkspace<T>(
+      workspaceId: WorkspaceId,
+      fn: (tx: IntentTransaction & FxTransaction) => Promise<T>,
+    ): Promise<T> {
+      const tx: IntentTransaction & FxTransaction = {
         lockAgent: (agentId) => {
           const a = world.agents.get(agentId);
           return Promise.resolve(
@@ -70,7 +134,7 @@ export function memoryStore(world: MemoryWorld): IntentStore {
         },
         findByIdempotencyKey: (agentId, key) =>
           Promise.resolve(
-            world.intents.find((i) => i.agentId === agentId && i.idempotencyKey === key) ?? null,
+            view(world.intents.find((i) => i.agentId === agentId && i.idempotencyKey === key)),
           ),
         mandateInForce: (agentId, now) => {
           const mine = world.mandates
@@ -117,12 +181,14 @@ export function memoryStore(world: MemoryWorld): IntentStore {
             reason: n.reason,
             status: n.path[n.path.length - 1] ?? "submitted",
             decision: n.decision,
+            fx: null,
             createdAt: n.createdAt,
           };
           world.intents.push(stored);
           if (n.decision !== null)
             world.decisions.push({ intentId: stored.id, decision: n.decision });
-          return Promise.resolve(stored);
+          if (n.quote !== null) insertQuote(world, workspaceId, stored.id, n.quote);
+          return Promise.resolve(view(stored) as StoredIntent);
         },
         paymentHistory: (agentId, target, amount, duplicatesSince, limit, excluding) => {
           const same = world.intents.filter(
@@ -167,7 +233,7 @@ export function memoryStore(world: MemoryWorld): IntentStore {
           world.intentChecks.push({ ...check, workspaceId, questionHash, createdAt });
           return Promise.resolve();
         },
-        finishEvaluation: (intent, status, decision) => {
+        finishEvaluation: (intent, status, decision, quote) => {
           const index = world.intents.findIndex(
             (i) => i.id === intent.id && i.workspaceId === workspaceId,
           );
@@ -178,14 +244,51 @@ export function memoryStore(world: MemoryWorld): IntentStore {
           const next = { ...current, status, decision };
           world.intents[index] = next;
           world.decisions.push({ intentId: intent.id, decision });
-          return Promise.resolve(next);
+          if (quote !== null) insertQuote(world, workspaceId, intent.id, quote);
+          return Promise.resolve(view(next) as StoredIntent);
         },
         findIntent: (agentId, id) =>
           Promise.resolve(
-            world.intents.find(
-              (i) => i.id === id && i.agentId === agentId && i.workspaceId === workspaceId,
-            ) ?? null,
+            view(
+              world.intents.find(
+                (i) => i.id === id && i.agentId === agentId && i.workspaceId === workspaceId,
+              ),
+            ),
           ),
+        findIntentById: (id) =>
+          Promise.resolve(
+            view(world.intents.find((i) => i.id === id && i.workspaceId === workspaceId)),
+          ),
+        fxToleranceBps: () => Promise.resolve(world.toleranceBps.get(workspaceId) ?? 200),
+        quotesFor: (intentId) =>
+          Promise.resolve(
+            world.quotes
+              .filter((q) => q.intentId === intentId && q.workspaceId === workspaceId)
+              .map(bare),
+          ),
+        saveQuote: (intentId, quote) =>
+          Promise.resolve(insertQuote(world, workspaceId, intentId, quote)),
+        lockQuote: (quoteId, at) => {
+          const q = world.quotes.find((x) => x.id === quoteId && x.workspaceId === workspaceId);
+          if (q === undefined || q.lockedAt !== null || at > q.expiresAt) {
+            return Promise.resolve(false);
+          }
+          if (world.quotes.some((x) => x.intentId === q.intentId && x.lockedAt !== null)) {
+            return Promise.reject(new Error("fx_quotes_one_locked_idx"));
+          }
+          world.quotes[world.quotes.indexOf(q)] = { ...q, lockedAt: at };
+          return Promise.resolve(true);
+        },
+        recordDecision: (intentId, decision) => {
+          const i = world.intents.findIndex(
+            (x) => x.id === intentId && x.workspaceId === workspaceId,
+          );
+          const current = world.intents[i];
+          if (current === undefined) return Promise.reject(new Error("no such intent"));
+          world.intents[i] = { ...current, decision };
+          world.decisions.push({ intentId, decision });
+          return Promise.resolve();
+        },
       };
       const run = queue.then(() => fn(tx));
       queue = run.catch(() => undefined);
@@ -257,3 +360,38 @@ export const fakeHasher: KeyHasher = {
   },
   equal: (a, b) => a === b,
 };
+
+/** An FX provider you script: a rate, a throw, or a hang; and a gate to delay it. */
+export interface FakeFx {
+  calls: number;
+  /** Kobo per dollar x 1,000,000; N1,600.00 by default. */
+  rateMicro: bigint;
+  /** When the rate was true; defaults to the clock's now at the call. */
+  asOf: (() => Instant) | null;
+  source: string;
+  answer: "rate" | "throw" | "hang";
+  gate: () => Promise<void>;
+}
+
+export function fakeFx(now: () => Instant): FakeFx & FxProvider {
+  const fake: FakeFx & FxProvider = {
+    calls: 0,
+    rateMicro: 160_000_000_000n,
+    asOf: null,
+    source: "fake",
+    answer: "rate",
+    gate: () => Promise.resolve(),
+    async rate(): Promise<FxRate> {
+      fake.calls += 1;
+      await fake.gate();
+      if (fake.answer === "throw") throw new Error("fx feed down");
+      if (fake.answer === "hang") return new Promise(() => undefined);
+      return {
+        rateMicro: fake.rateMicro,
+        asOf: fake.asOf === null ? now() : fake.asOf(),
+        source: fake.source,
+      };
+    },
+  };
+  return fake;
+}

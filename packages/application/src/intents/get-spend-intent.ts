@@ -6,7 +6,7 @@
 import { IntentId, failedIntentCheck } from "@ase/domain";
 import type { Clock, IntentStore, StoredIntent } from "../ports";
 import type { AuthenticatedAgent } from "./authenticate-agent";
-import { finishEvaluation, isStuck } from "./decide";
+import { NOT_QUOTED, finishEvaluation, isStuck } from "./decide";
 
 export function getSpendIntent(store: IntentStore, clock: Clock) {
   return (agent: AuthenticatedAgent, id: string): Promise<StoredIntent | null> =>
@@ -20,6 +20,13 @@ export function getSpendIntent(store: IntentStore, clock: Clock) {
       const current = await tx.findIntent(agent.agentId, intentId);
       const now = clock.now();
       if (current === null || !isStuck(current, now)) return current;
-      return finishEvaluation(tx, state, current, failedIntentCheck("timeout", null), now);
+      return finishEvaluation(
+        tx,
+        state,
+        current,
+        failedIntentCheck("timeout", null),
+        NOT_QUOTED,
+        now,
+      );
     });
 }

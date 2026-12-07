@@ -7,6 +7,8 @@ import type {
   AgentState,
   Currency,
   DecisionCheck,
+  FxQuote,
+  FxRate,
   Instant,
   IntentCheck,
   IntentId,
@@ -57,6 +59,11 @@ export interface StoredDecision {
   readonly checks: readonly DecisionCheck[];
 }
 
+/** An FX quote as stored (ADR 0008). */
+export interface StoredQuote extends FxQuote {
+  readonly id: string;
+}
+
 /** A spend intent as stored, with its latest decision. */
 export interface StoredIntent {
   readonly id: IntentId;
@@ -73,6 +80,8 @@ export interface StoredIntent {
   readonly status: IntentStatus;
   /** null only while the status is `evaluating` (ADR 0007, 2.6). */
   readonly decision: StoredDecision | null;
+  /** Card intents: the locked quote, or else the newest. null if never quoted. */
+  readonly fx: StoredQuote | null;
   readonly createdAt: Instant;
 }
 
@@ -93,6 +102,8 @@ export interface NewIntent {
   readonly path: readonly IntentStatus[];
   /** null when the path ends at `evaluating`: the decision comes later. */
   readonly decision: StoredDecision | null;
+  /** Written with the intent; already locked when the decision approves. */
+  readonly quote: FxQuote | null;
 }
 
 /** Where a payment goes: a card merchant, or a saved payee. */
@@ -158,7 +169,41 @@ export interface IntentTransaction {
     intent: StoredIntent,
     status: "approved" | "awaiting_approval" | "blocked",
     decision: StoredDecision,
+    quote: FxQuote | null,
   ): Promise<StoredIntent>;
+}
+
+/** What re-quoting reads and writes, in one transaction (ADR 0008, 2.7). */
+export interface FxTransaction {
+  /** Any intent in this workspace, with its latest decision and quote. */
+  findIntentById(id: IntentId): Promise<StoredIntent | null>;
+  /** Lock the agent's row until commit, as every decision does. */
+  lockAgent(agentId: AgentId): Promise<AgentState | null>;
+  /** This workspace's tolerance in basis points. */
+  fxToleranceBps(): Promise<number>;
+  /** Every quote for the intent, oldest first. */
+  quotesFor(intentId: IntentId): Promise<readonly StoredQuote[]>;
+  saveQuote(intentId: IntentId, quote: FxQuote): Promise<StoredQuote>;
+  /**
+   * Set locked_at once, if the quote is still unlocked and unexpired at `at`.
+   * false if not: another request locked it, or it expired.
+   */
+  lockQuote(quoteId: string, at: Instant): Promise<boolean>;
+  /** Append an engine decision; the intent's status is unchanged. */
+  recordDecision(intentId: IntentId, decision: StoredDecision): Promise<void>;
+}
+
+export interface FxStore {
+  inWorkspace<T>(workspaceId: WorkspaceId, fn: (tx: FxTransaction) => Promise<T>): Promise<T>;
+}
+
+/**
+ * Where exchange rates come from (blueprint section 4: the core never knows
+ * which source). Should answer within `deadlineMs`; the use case enforces it
+ * anyway, and checks the answer before using it (ADR 0008, 2.4).
+ */
+export interface FxProvider {
+  rate(deadlineMs: number): Promise<FxRate>;
 }
 
 export interface IntentStore {

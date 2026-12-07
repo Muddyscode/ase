@@ -20,6 +20,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   fakeChecker,
   fakeHasher,
+  fakeFx,
   manualTimer,
   memoryStore,
   memoryWorld,
@@ -88,6 +89,7 @@ function history(merchant: string, minors: bigint[], at = instant(Date.UTC(2026,
       reason: "Earlier",
       status: "approved",
       decision: null,
+      fx: null,
       createdAt: at,
     });
   }
@@ -107,6 +109,7 @@ beforeEach(() => {
     checker,
     hasher: fakeHasher,
     timer,
+    fx: fakeFx(() => instant(now)),
   };
   submit = submitSpendIntent(deps);
   get = getSpendIntent(deps.store, deps.clock);
@@ -193,7 +196,8 @@ describe("Claude can never loosen a decision", () => {
   it("a checker that hangs is a timeout, which is review", async () => {
     checker.answer = "hang";
     const pending = submit(card());
-    await until(() => timer.pending > 0);
+    // The FX wait comes and goes first; wait for the checker's own.
+    await until(() => checker.calls >= 1 && timer.pending > 0);
     timer.fire();
     const r = await pending;
     if (r.kind !== "created") throw new Error(r.kind);
@@ -228,7 +232,7 @@ describe("Claude can never loosen a decision", () => {
     expect((await created(card())).status).toBe("awaiting_approval");
   });
 
-  it("a consistent answer with clean history approves, with twelve checks in order", async () => {
+  it("a consistent answer with clean history approves, with thirteen checks in order", async () => {
     const intent = await created(card());
     expect(intent.status).toBe("approved");
     expect(intent.decision?.checks.map((c) => c.rule)).toEqual([
@@ -244,6 +248,7 @@ describe("Claude can never loosen a decision", () => {
       "anomaly_amount",
       "anomaly_duplicate",
       "anomaly_first_payee",
+      "fx_rate",
     ]);
   });
 });
@@ -440,6 +445,7 @@ describe("two transactions, and Claude between them", () => {
       reason: "r",
       status: "evaluating",
       decision: null,
+      fx: null,
       createdAt: instant(NOW),
     });
     now = NOW + STUCK_EVALUATION_MS; // not yet
@@ -470,6 +476,7 @@ describe("two transactions, and Claude between them", () => {
       reason: "r",
       status: "evaluating",
       decision: null,
+      fx: null,
       createdAt: instant(NOW),
     });
     now = NOW + 60_000;

@@ -14,6 +14,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   fakeChecker,
   fakeHasher,
+  fakeFx,
   manualTimer,
   memoryStore,
   memoryWorld,
@@ -92,6 +93,7 @@ function history(target: { merchant: string } | { payeeId: PayeeId }, amounts: M
       reason: "Earlier payment",
       status: "approved",
       decision: null,
+      fx: null,
       createdAt: LAST_MONTH,
     });
   }
@@ -109,6 +111,7 @@ beforeEach(() => {
     checker,
     hasher: fakeHasher,
     timer: manualTimer(),
+    fx: fakeFx(() => NOW),
   });
 });
 
@@ -138,7 +141,7 @@ describe("SubmitSpendIntent: the founder's software bills (card)", () => {
     const intent = await outcomeOf(card());
     expect(intent.status).toBe("approved");
     expect(intent.decision?.outcome).toBe("approve");
-    expect(intent.decision?.checks).toHaveLength(12);
+    expect(intent.decision?.checks).toHaveLength(13);
     expect(checker.calls).toBe(1);
     expect(intent.mandateId).toBe("m_usd");
   });
