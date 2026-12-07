@@ -1,6 +1,7 @@
 /**
  * Unit 6 is done when the LLM can't loosen a decision. These tests prove it
- * for every hard outcome, every intent result and every anomaly result.
+ * for every hard outcome, every intent result, every anomaly result and,
+ * since Unit 7, every FX check.
  */
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
@@ -14,7 +15,10 @@ import {
   type HardRuleDecision,
 } from "./hard-rules";
 import { INTENT_RESULTS, SKIPPED_INTENT_CHECK, type IntentCheck } from "./intent-check";
-import { DECISION_CHECKS, mergeDecision } from "./merge";
+import { fxRateCheck, type FxRateCheck } from "./fx-check";
+import { quoteFor } from "../fx/fx";
+import { instant } from "../time/instant";
+import { DECISION_CHECKS, mergeDecision, withFxCheck } from "./merge";
 import { atLeastAsStrict, strictest, type Outcome } from "./outcome";
 
 const asOutcome = (c: CheckOutcome): Outcome => (c === "pass" ? "approve" : c);
@@ -56,6 +60,28 @@ const anomaly: fc.Arbitrary<AnomalyResult> = fc
     }),
   );
 
+const NOW = instant(1_800_000_000_000);
+const QUOTE = quoteFor(
+  usd(2_000n),
+  { rateMicro: 160_000_000_000n, asOf: NOW, source: "mock" },
+  NOW,
+);
+const SKIPPED_FX = fxRateCheck({ kind: "skipped" });
+const PASS_FX = fxRateCheck({ kind: "quoted", quote: QUOTE });
+
+const fxCheck: fc.Arbitrary<FxRateCheck> = fc.constantFrom(
+  fxRateCheck({ kind: "not_needed" }),
+  SKIPPED_FX,
+  PASS_FX,
+  fxRateCheck({ kind: "unavailable", reason: "timeout" }),
+  fxRateCheck({
+    kind: "moved",
+    referenceRateMicro: 150_000_000_000n,
+    quote: QUOTE,
+    toleranceBps: 200,
+  }),
+);
+
 const allPass: HardRuleDecision = {
   outcome: "approve",
   checks: HARD_RULES.map((rule) => ({
@@ -69,18 +95,19 @@ const allPass: HardRuleDecision = {
 
 /** Skipping is legal only on a hard block, so pair them that way. */
 const legalInputs = fc
-  .tuple(hardDecision, intentCheck, anomaly)
-  .map(([hard, intent, anom]) =>
-    intent.result === "skipped" && hard.outcome !== "block"
-      ? ([hard, { ...intent, result: "timeout" as const }, anom] as const)
-      : ([hard, intent, anom] as const),
-  );
+  .tuple(hardDecision, intentCheck, anomaly, fxCheck)
+  .map(([hard, intent, anom, fx]) => {
+    if (hard.outcome === "block") return [hard, intent, anom, fx] as const;
+    const i = intent.result === "skipped" ? { ...intent, result: "timeout" as const } : intent;
+    const f = fx === SKIPPED_FX ? PASS_FX : fx;
+    return [hard, i, anom, f] as const;
+  });
 
 describe("mergeDecision (the done-when)", () => {
-  it("is never looser than the hard rules, whatever the intent check and anomalies say", () => {
+  it("is never looser than the hard rules, whatever the intent, anomaly and FX checks say", () => {
     fc.assert(
-      fc.property(legalInputs, ([hard, intent, anom]) => {
-        const merged = mergeDecision(hard, intent, anom);
+      fc.property(legalInputs, ([hard, intent, anom, fx]) => {
+        const merged = mergeDecision(hard, intent, anom, fx);
         expect(atLeastAsStrict(merged.outcome, hard.outcome)).toBe(true);
       }),
       { numRuns: 2_000 },
@@ -89,26 +116,26 @@ describe("mergeDecision (the done-when)", () => {
 
   it("a hard block stays a block, for every intent result", () => {
     fc.assert(
-      fc.property(hardDecision, intentCheck, anomaly, (hard, intent, anom) => {
+      fc.property(hardDecision, intentCheck, anomaly, fxCheck, (hard, intent, anom, fx) => {
         fc.pre(hard.outcome === "block");
-        expect(mergeDecision(hard, intent, anom).outcome).toBe("block");
+        expect(mergeDecision(hard, intent, anom, fx).outcome).toBe("block");
       }),
     );
   });
 
   it("a hard review is never approved, for every intent result", () => {
     fc.assert(
-      fc.property(legalInputs, ([hard, intent, anom]) => {
+      fc.property(legalInputs, ([hard, intent, anom, fx]) => {
         fc.pre(hard.outcome === "review");
-        expect(mergeDecision(hard, intent, anom).outcome).not.toBe("approve");
+        expect(mergeDecision(hard, intent, anom, fx).outcome).not.toBe("approve");
       }),
     );
   });
 
-  it("the outcome is exactly the strictest of the twelve checks, which are all present in order", () => {
+  it("the outcome is exactly the strictest of the thirteen checks, which are all present in order", () => {
     fc.assert(
-      fc.property(legalInputs, ([hard, intent, anom]) => {
-        const merged = mergeDecision(hard, intent, anom);
+      fc.property(legalInputs, ([hard, intent, anom, fx]) => {
+        const merged = mergeDecision(hard, intent, anom, fx);
         expect(merged.checks.map((c) => c.rule)).toEqual(DECISION_CHECKS);
         expect(merged.outcome).toBe(strictest(...merged.checks.map((c) => asOutcome(c.outcome))));
       }),
@@ -125,21 +152,81 @@ describe("mergeDecision (the done-when)", () => {
           priorAmounts: [usd(100n), usd(100n), usd(100n)],
           duplicatesInWindow: 0,
         });
-        const merged = mergeDecision(hard, intent, clean);
+        const merged = mergeDecision(hard, intent, clean, PASS_FX);
         expect(merged.outcome === "approve").toBe(intent.result === "consistent");
       }),
     );
   });
 
   it("refuses a skipped intent check unless the hard rules block", () => {
-    expect(() => mergeDecision(allPass, SKIPPED_INTENT_CHECK, skippedAnomalies())).toThrow(
+    expect(() => mergeDecision(allPass, SKIPPED_INTENT_CHECK, skippedAnomalies(), PASS_FX)).toThrow(
       InvalidPolicyInputError,
     );
   });
 
+  it("refuses a skipped FX check unless the hard rules block", () => {
+    const consistent: IntentCheck = {
+      result: "consistent",
+      reason: "r",
+      model: "m",
+      cached: false,
+    };
+    const clean = evaluateAnomalies({
+      amount: usd(100n),
+      priorAmounts: [usd(100n), usd(100n), usd(100n)],
+      duplicatesInWindow: 0,
+    });
+    expect(() => mergeDecision(allPass, consistent, clean, SKIPPED_FX)).toThrow(
+      InvalidPolicyInputError,
+    );
+  });
+
+  it("an FX review turns an otherwise clean approval into review", () => {
+    const consistent: IntentCheck = {
+      result: "consistent",
+      reason: "r",
+      model: "m",
+      cached: false,
+    };
+    const clean = evaluateAnomalies({
+      amount: usd(100n),
+      priorAmounts: [usd(100n), usd(100n), usd(100n)],
+      duplicatesInWindow: 0,
+    });
+    expect(mergeDecision(allPass, consistent, clean, PASS_FX).outcome).toBe("approve");
+    const unavailable = fxRateCheck({ kind: "unavailable", reason: "error" });
+    expect(mergeDecision(allPass, consistent, clean, unavailable).outcome).toBe("review");
+  });
+
   it("refuses a hard decision with missing checks", () => {
     expect(() =>
-      mergeDecision({ outcome: "block", checks: [] }, SKIPPED_INTENT_CHECK, skippedAnomalies()),
+      mergeDecision(
+        { outcome: "block", checks: [] },
+        SKIPPED_INTENT_CHECK,
+        skippedAnomalies(),
+        SKIPPED_FX,
+      ),
     ).toThrow(InvalidPolicyInputError);
+  });
+});
+
+describe("withFxCheck (re-quoting, ADR 0008 2.7)", () => {
+  it("never loosens a decision and always ends with one fx_rate check", () => {
+    fc.assert(
+      fc.property(legalInputs, fxCheck, ([hard, intent, anom, fx], later) => {
+        const merged = mergeDecision(hard, intent, anom, fx);
+        const again = withFxCheck(merged, later);
+        expect(atLeastAsStrict(again.outcome, merged.outcome)).toBe(true);
+        expect(again.checks.map((c) => c.rule)).toEqual(DECISION_CHECKS);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it("adds the check to a twelve-check decision stored before Unit 7", () => {
+    const old = { outcome: "review" as const, checks: allPass.checks };
+    const again = withFxCheck(old, PASS_FX);
+    expect(again.checks.at(-1)?.rule).toBe("fx_rate");
+    expect(again.outcome).toBe("review");
   });
 });

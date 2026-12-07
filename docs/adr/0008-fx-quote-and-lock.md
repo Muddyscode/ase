@@ -1,6 +1,6 @@
 # ADR 0008: FX quote, lock and the tolerance guard
 
-- Status: Proposed (2026-12-05)
+- Status: Accepted (2026-12-07). Q1, Q2 and Q3 answered as recommended.
 - Unit: 7
 - Builds on: ADR 0002 (money and ledger), ADR 0004 (rails), ADR 0005
   (schema, `fx_quotes`), ADR 0007 (two transactions, decision merge)
