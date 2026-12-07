@@ -242,3 +242,51 @@ describe("intent_checks (migration 0010)", () => {
     expect(await refused(check(over))).not.toBeNull();
   });
 });
+
+describe("fx_quotes (migration 0012)", () => {
+  /** A valid quote for the seeded $50.00 card intent at N1,538.40, with columns swapped. */
+  const quote = (over: Record<string, string>) => {
+    const cols: Record<string, string> = {
+      workspace_id: `'{workspaceId}'`,
+      intent_id: `'{cardIntentId}'`,
+      rate_micro: "153840000000",
+      sell_minor: "7692000",
+      buy_minor: "5000",
+      expires_at: "now() + interval '60 seconds'",
+      source: "'mock'",
+      rate_as_of: "now()",
+      ...over,
+    };
+    return `insert into fx_quotes (${Object.keys(cols).join(", ")}) values (${Object.values(cols).join(", ")})`;
+  };
+
+  it("accepts a well-formed quote, and one whose cost was rounded up", async () => {
+    expect(await refused(quote({}))).toBeNull();
+    // 5000 cents at 153840000001 is 7692000.00005 kobo: 7692001 after rounding up.
+    expect(await refused(quote({ rate_micro: "153840000001", sell_minor: "7692001" }))).toBeNull();
+  });
+
+  it.each([
+    ["a naira cost rounded down", { rate_micro: "153840000001", sell_minor: "7692000" }],
+    ["a naira cost that does not match the rate", { sell_minor: "7000000" }],
+    ["a quote that lives longer than 60 s", { expires_at: "now() + interval '61 seconds'" }],
+    ["a rate dated after the quote", { rate_as_of: "now() + interval '1 second'" }],
+    ["an empty source", { source: "''" }],
+    ["a source with a space", { source: "'my feed'" }],
+    ["a source over 64 characters", { source: `'${"x".repeat(65)}'` }],
+    [
+      "a quote for a transfer",
+      { intent_id: "'{transferIntentId}'", buy_minor: "350000", sell_minor: "538440000" },
+    ],
+    ["a quote for a different amount", { buy_minor: "4000", sell_minor: "6153600" }],
+  ])("refuses %s", async (_name, over) => {
+    expect(await refused(quote(over))).not.toBeNull();
+  });
+
+  it("refuses a second locked quote for the same intent", async () => {
+    const locked = quote({ locked_at: "now()" });
+    expect(await refused(`${locked}; ${locked}`)).toMatch(/fx_quotes_one_locked_idx/);
+    // Two unlocked quotes for one intent are fine (re-quoting, ADR 0008 2.7).
+    expect(await refused(`${quote({})}; ${quote({})}`)).toBeNull();
+  });
+});

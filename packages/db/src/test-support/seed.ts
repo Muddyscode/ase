@@ -127,8 +127,10 @@ export async function seedWorkspace(db: PGlite, name: string): Promise<SeededWor
       [s.workspaceId, s.cardIntentId],
     );
     await q(
-      `insert into fx_quotes (id, workspace_id, intent_id, rate_micro, sell_minor, buy_minor, expires_at)
-       values ($1, $2, $3, 153840000000, 7692000, 5000, now() + interval '60 seconds')`,
+      `insert into fx_quotes (id, workspace_id, intent_id, rate_micro, sell_minor, buy_minor,
+         expires_at, source, rate_as_of)
+       values ($1, $2, $3, 153840000000, 7692000, 5000, now() + interval '60 seconds',
+         'mock', now())`,
       [s.fxQuoteId, s.workspaceId, s.cardIntentId],
     );
     await q(
