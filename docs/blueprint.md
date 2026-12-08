@@ -289,7 +289,7 @@ interface IssuerAdapter {
 
 ## 5. Database, API and performance
 
-**Sixteen tables** (`intent_checks` added in Unit 6, ADR 0007):
+**Seventeen tables** (`intent_checks` added in Unit 6, ADR 0007; `intent_failures` in Unit 8, ADR 0009):
 
 - all scoped by `workspace_id`, with row-level security;
 - money stored as `bigint` minor units;
@@ -301,7 +301,7 @@ interface IssuerAdapter {
 | --- | --- | --- |
 | `workspaces` | id, name, fx_tolerance_bps, payee_cooling_off_minutes, created_at | cooling-off at least 60 |
 | `members` | id, workspace_id, user_id, role | unique (workspace_id, user_id); role in (owner, approver) |
-| `ledger_accounts` | id, workspace_id, kind, currency | kind in (wallet, hold, issuer_float, fx_clearing, fees) |
+| `ledger_accounts` | id, workspace_id, kind, currency | kind in (wallet, hold, issuer_float, fx_clearing, fees, external); one of each kind and currency per workspace. `external` is the other side of money in and out (ADR 0009) |
 | `ledger_entries` | id, workspace_id, txn_id, account_id, amount_minor, currency, created_at | each txn_id sums to 0 per currency (deferred trigger); index (account_id, created_at) |
 | `agents` | id, workspace_id, name, status, api_key_hash, key_prefix | unique key_prefix; status in (active, paused) |
 | `mandates` | id, agent_id, version, purpose, period, budget_minor, single_cap_minor, approval_threshold_minor, payee_rules jsonb, active_from | unique (agent_id, version); one active per agent |
@@ -309,11 +309,12 @@ interface IssuerAdapter {
 | `spend_intents` | id, workspace_id, agent_id, mandate_id, idempotency_key, rail, origin, amount_minor, currency, merchant, payee_id, task, reason, status, created_at | unique (agent_id, idempotency_key); merchant set only for cards, payee_id only for transfers and bills; index (workspace_id, status, created_at desc) |
 | `decisions` | id, intent_id, outcome, checks jsonb, decided_by, decided_at | human overrides added as new rows |
 | `fx_quotes` | id, intent_id, rate_micro, sell_minor, buy_minor, source, rate_as_of, expires_at, locked_at | 60 s from created_at; sell_minor = ceil(buy_minor x rate_micro / 10^8); card intents only; at most one locked per intent (ADR 0008) |
-| `rail_attempts` | id, intent_id, rail, provider_id, attempt_no, idempotency_key, status, provider_ref, error, latency_ms | unique (intent_id, attempt_no); status in (succeeded, failed, unknown) |
+| `rail_attempts` | id, intent_id, rail, provider_id, attempt_no, idempotency_key, status, provider_ref, error, latency_ms | unique (intent_id, attempt_no); status in (succeeded, failed, unknown); at most one succeeded per intent; a transfer or bill attempt is refused while one is unknown (ADR 0009) |
 | `cards` | id, intent_id, mandate_id, issuer_id, issuer_card_ref, last4, kind, merchant, limit_minor, period_cap_minor, status, expires_at | kind in (single_use, recurring); partial unique (intent_id) where kind = 'single_use' and status = 'active' |
 | `card_authorisations` | id, card_id, intent_id, amount_minor, currency, outcome, decided_at | one per issuer authorisation request; append-only |
 | `receipts` | id, workspace_id, intent_id, seq, body jsonb, hash, prev_hash | unique (workspace_id, seq); append-only |
-| `outbox` | id, kind, payload jsonb, status, run_after, attempts | index (status, run_after) |
+| `outbox` | id, kind, payload jsonb, status, run_after, attempts | index (status, run_after); one execute_intent per intent, written by a trigger on every move to approved; claimed with a lease (ADR 0009) |
+| `intent_failures` | id, workspace_id, intent_id, code, message, created_at | why an intent failed or needs a person; one per intent; append-only (ADR 0009) |
 | `intent_checks` | id, workspace_id, question_hash, verdict, reason, model, created_at | the 24-hour intent-check cache; verdict in (consistent, unclear, inconsistent); index (workspace_id, question_hash, created_at desc); append-only |
 
 **Card numbers:** full card numbers are never stored. We keep the issuer's reference and the last 4 digits only.

@@ -484,3 +484,35 @@ Webhook routes, settlement, captures and voids (Unit 9); receipts (Unit
   constraints, and proven by a test that counts at the provider.
 - Transfers can be slow when a provider misbehaves, by design.
 - One more app to run locally (the worker), one at a time with the API.
+
+## Amendments during the Engineer phase (2026-12-08)
+
+Found by the chaos test and real Postgres. Each changes a detail above,
+not the design; listed here for approval rather than edited in place.
+
+1. **Card sweeps run until the card would have expired.** Section 2.5
+   step 4 said sweeps at 1 min and 10 min. In 10 of 1,000 chaos runs an
+   issuer's lookup went unanswered twice, and a surplus card stayed open.
+   Sweeps now run at 1, 10 and 20 minutes and once more at 31 minutes,
+   just after the card's 30-minute lifetime. A card still not found by
+   then has expired at the issuer; it could never spend, because
+   authorisation declines any card we do not hold. The chaos test now
+   probes such cards at every step and counts them separately (1 in
+   1,000 runs).
+2. **The worker gives up only once the intent is safe.** If putting the
+   intent somewhere safe fails (the store is down), the job is not marked
+   dead; it runs again when its lease ends.
+3. **The wallet lock is `FOR NO KEY UPDATE`.** It serialises funding as
+   section 2.4 needs, without blocking every insert whose foreign key
+   points at the workspace row.
+4. **Payouts go only to a payee still `active` at send time.** Disabling
+   a payee after approval stops the payment (`payee_missing`, hold
+   released). Card authorisation counts a mandate as revoked if that
+   version or any later one for the agent is revoked: stricter, so it can
+   only decline more.
+5. **Migration 0014** pins `search_path` on `app.cards_closed_is_final`,
+   which Supabase's linter flagged on ase-dev. A test now checks every
+   function in the `app` schema.
+6. **Bills are exercised by unit tests, not the chaos runs.** They share
+   the transfer path (`runPayout`); the chaos runs use a card and a
+   transfer per run.
