@@ -1,6 +1,6 @@
 # ADR 0010: Webhooks, settlement and voids
 
-- Status: Proposed (2026-12-08). Waiting for the owner's answers to Q1 to Q6.
+- Status: Proposed (2026-12-08). Waiting for the owner's answers to Q1 to Q7.
 - Unit: 9
 - Builds on: ADR 0002 (ledger, reversals), ADR 0004 (rails, money stays
   with licensed providers), ADR 0008 (locked quote), ADR 0009 (execution,
@@ -28,10 +28,14 @@ Carried into this unit by earlier answers:
 
 What I found while preparing this ADR:
 
-1. **Every production deploy of `ase-api` failed from the start of Unit
-   8** (TS2322 in `parseBreaker`). Vercel's build compiles more loosely
-   than our `tsconfig`. Fixed in `517a819` and `da9e552`; whether the
-   build is green again is in the report.
+1. **Production `ase-api` has not deployed since Unit 6 began.** The last
+   good production deploy is `5496734` (Unit 5's code). Every build since
+   `ba6837a`, the first with the Anthropic SDK, has failed inside Vercel's
+   own TypeScript compile, which does not use our `tsconfig`: first it
+   could not read the SDK's types, then it rejected `parseBreaker`. Two
+   fixes for the second (`517a819`, `da9e552`) only brought the first back
+   into view. Locally and in CI everything is green; the live API is
+   simply still Unit 5. Section 2.0 fixes this first.
 2. **Vercel's SSO protection covers every `*.vercel.app` address** of
    `ase-api` (`all_except_custom_domains`). A provider's webhook cannot get
    through it, and neither can a scheduler. See Q2.
@@ -46,6 +50,21 @@ What I found while preparing this ADR:
    move money.
 
 ## 2. Decision
+
+### 2.0 First: make production deploy again (Q7)
+
+Vercel compiles each TypeScript file of `apps/api` itself, with its own
+settings. Our code relies on ours (strict null checks, how packages are
+resolved), so its build fails where ours passes. Patching code to suit a
+compiler we do not configure would never end.
+
+**Proposal: we build the API, Vercel only runs it.** A `build` script in
+`apps/api` bundles `src/index.ts` and the workspace packages into one
+JavaScript file with esbuild (a dev dependency of `apps/api`, nothing
+global), after our own `tsc` check has passed. Vercel then deploys that
+output and compiles no TypeScript. Done when the next production deploy
+is `READY` and `GET /health` answers on it. This comes before any Unit 9
+code, because webhooks need a live API.
 
 ### 2.1 Words
 
@@ -389,6 +408,12 @@ the direction).
 
   Both wait for a Nigerian fintech lawyer's review. Do you agree with
   this direction, so later units do not build against it?
+
+- **Q7. Fixing production deploys (section 2.0).** (a) We bundle the API
+  with esbuild and Vercel runs the result, as proposed; (b) keep Vercel's
+  compile and change our code and settings until it passes. **Recommended:
+  (a):** one build, ours, the same one CI checks. Until this is fixed, the
+  live API stays at Unit 5.
 
 ## 7. Consequences
 
