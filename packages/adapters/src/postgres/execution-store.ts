@@ -439,7 +439,10 @@ export function postgresExecutionStore(db: Database): ExecutionStore {
 
 // --- Provider health ---------------------------------------------------------
 
-const isInstant = (v: unknown): v is Instant => typeof v === "number" && Number.isSafeInteger(v);
+/** A stored instant, or null. Returns a typed value rather than narrowing, which every compiler setup accepts. */
+function asInstant(v: unknown): Instant | null {
+  return typeof v === "number" && Number.isSafeInteger(v) ? (v as Instant) : null;
+}
 
 /** A stored breaker, checked on the way in. Anything odd reads as closed: the call still runs through every other guard. */
 export function parseBreaker(value: unknown): BreakerState {
@@ -447,17 +450,24 @@ export function parseBreaker(value: unknown): BreakerState {
   if (v === null || typeof v !== "object") return CLOSED;
   switch (v["kind"]) {
     case "closed": {
-      const f = v["failures"];
-      return Array.isArray(f) && f.every(isInstant) ? { kind: "closed", failures: f } : CLOSED;
+      const raw = v["failures"];
+      if (!Array.isArray(raw)) return CLOSED;
+      const failures: Instant[] = [];
+      for (const item of raw as unknown[]) {
+        const at = asInstant(item);
+        if (at === null) return CLOSED;
+        failures.push(at);
+      }
+      return { kind: "closed", failures };
     }
     case "open": {
-      // Copied first: narrowing an indexed read in place fails under Vercel's build.
-      const until = v["until"];
-      return isInstant(until) ? { kind: "open", until } : CLOSED;
+      const until = asInstant(v["until"]);
+      return until === null ? CLOSED : { kind: "open", until };
     }
     case "half_open": {
-      const t = v["trialAt"];
-      return t === null || isInstant(t) ? { kind: "half_open", trialAt: t } : CLOSED;
+      if (v["trialAt"] === null) return { kind: "half_open", trialAt: null };
+      const trialAt = asInstant(v["trialAt"]);
+      return trialAt === null ? CLOSED : { kind: "half_open", trialAt };
     }
     default:
       return CLOSED;
