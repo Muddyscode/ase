@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/dev-server.ts",
     "start": "tsx src/dev-server.ts",
+    "build": "tsc --noEmit -p . && node scripts/build.mjs",
     "typecheck": "tsc --noEmit -p .",
     "lint": "eslint .",
     "test": "vitest run",
@@ -24,6 +25,7 @@
     "@ase/db": "workspace:*",
     "@electric-sql/pglite": "0.5.16",
     "@types/node": "^24.0.0",
+    "esbuild": "0.28.2",
     "tsx": "^4.23.15"
   }
 }

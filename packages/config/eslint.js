@@ -121,6 +121,7 @@ export function layer(name, options = {}) {
       "**/.next/",
       "**/.turbo/",
       "**/coverage/",
+      "**/.vercel/",
       "**/next-env.d.ts",
     ]),
     js.configs.recommended,
@@ -131,6 +132,11 @@ export function layer(name, options = {}) {
         "no-restricted-imports": ["error", { patterns: restrictedImportPatterns(name, false) }],
         "@typescript-eslint/no-explicit-any": "error",
       },
+    },
+    {
+      // Build scripts run directly on Node (apps/api/scripts/build.mjs).
+      files: ["scripts/**/*.mjs"],
+      languageOptions: { globals: { console: "readonly", process: "readonly" } },
     },
     {
       files: TOOLING_FILES,
