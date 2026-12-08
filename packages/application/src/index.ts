@@ -26,3 +26,31 @@ export {
   type RelockResult,
 } from "./fx/relock-fx-quote";
 export { getSpendIntent } from "./intents/get-spend-intent";
+export * from "./rails/ports";
+export {
+  CARD_DEADLINE_MS,
+  CARD_TTL_MS,
+  CONFIRM_DELAYS_MS,
+  CONFIRM_GIVE_UP_MS,
+  DEADLINE_GRACE_MS,
+  PAYOUT_DEADLINE_MS,
+  SWEEP_DELAYS_MS,
+  attemptKey,
+  executeIntent,
+  nextConfirmAt,
+  type ExecutionDeps,
+  type JobOutcome,
+} from "./rails/execute";
+export {
+  JOB_LEASE_MS,
+  MAX_JOB_ATTEMPTS,
+  retryDelayMs,
+  runJob,
+  runWorker,
+  type JobReport,
+} from "./rails/worker";
+export {
+  AUTHORISATION_DEADLINE_MS,
+  authoriseCardCharge,
+  type AuthoriseDeps,
+} from "./rails/authorise-card-charge";
