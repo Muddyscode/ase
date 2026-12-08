@@ -450,8 +450,11 @@ export function parseBreaker(value: unknown): BreakerState {
       const f = v["failures"];
       return Array.isArray(f) && f.every(isInstant) ? { kind: "closed", failures: f } : CLOSED;
     }
-    case "open":
-      return isInstant(v["until"]) ? { kind: "open", until: v["until"] } : CLOSED;
+    case "open": {
+      // Copied first: narrowing an indexed read in place fails under Vercel's build.
+      const until = v["until"];
+      return isInstant(until) ? { kind: "open", until } : CLOSED;
+    }
     case "half_open": {
       const t = v["trialAt"];
       return t === null || isInstant(t) ? { kind: "half_open", trialAt: t } : CLOSED;
