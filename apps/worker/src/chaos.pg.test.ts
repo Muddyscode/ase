@@ -30,12 +30,16 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("chaos on real
 
   it(`${RUNS} runs over ${CONNECTIONS} connections: no duplicates, every run consistent`, async () => {
     // A database kept between sessions holds global breakers and statistics
-    // stamped in earlier sessions' virtual time: start after all of it.
-    const [latest] = await owner.query<{ ms: string | null }>(
+    // stamped in earlier sessions' virtual time: start after all of it. Its
+    // issuer references are unique across workspaces, and the mock issuer
+    // names cards by seed: start at a seed it has not seen (one workspace
+    // per run). On CI's empty database this is seed 10,000 at time zero.
+    const [latest] = await owner.query<{ ms: string | null; runs: number }>(
       `select floor(extract(epoch from greatest(
          (select max(created_at) from rail_attempts),
          (select max(run_after) from outbox)
-       )) * 1000)::bigint::text as ms`,
+       )) * 1000)::bigint::text as ms,
+       (select count(*)::integer from workspaces) as runs`,
     );
     const summary = await chaos(() => world, RUNS, {
       startAt: Number(latest?.ms ?? 0) + 3_600_000,
@@ -43,7 +47,7 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("chaos on real
       crashRate: 0.05,
       // The issuer's 2 s wait for our answer runs in real time: our answer needs real queries.
       authoriseTimer: systemTimer,
-      firstSeed: 10_000,
+      firstSeed: 10_000 + (latest?.runs ?? 0),
     });
     console.log(JSON.stringify({ ...summary, failures: summary.failures.length }, null, 2));
     expect(summary.duplicateLiveCards).toBe(0);
