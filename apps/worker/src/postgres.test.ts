@@ -8,6 +8,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chaos } from "./chaos";
 import { postgresWorld } from "./postgres-world";
+import { monnifyFromEnv } from "./wiring";
 import { appDatabase, ownerDatabase } from "./test-support/pglite";
 import type { ChaosWorld, Run } from "./chaos";
 
@@ -231,4 +232,25 @@ describe("chaos on PGlite", () => {
     // Not vacuous: most payments really went through.
     expect(summary.outcomes["card card_issued, transfer settled"] ?? 0).toBeGreaterThan(15);
   }, 180_000);
+});
+
+describe("monnifyFromEnv", () => {
+  const full = {
+    MONNIFY_BASE_URL: "https://sandbox.monnify.com",
+    MONNIFY_API_KEY: "MK_TEST_X",
+    MONNIFY_SECRET_KEY: "S",
+    MONNIFY_WALLET_ACCOUNT_NUMBER: "2592594893",
+  };
+
+  it("uses Monnify only when every value is set", () => {
+    expect(monnifyFromEnv(full)?.walletAccountNumber).toBe("2592594893");
+    expect(monnifyFromEnv({ ...full, MONNIFY_SECRET_KEY: "" })).toBeNull();
+    expect(monnifyFromEnv({})).toBeNull();
+  });
+
+  it("refuses anything but the sandbox", () => {
+    expect(() => monnifyFromEnv({ ...full, MONNIFY_BASE_URL: "https://api.monnify.com" })).toThrow(
+      /sandbox/,
+    );
+  });
 });

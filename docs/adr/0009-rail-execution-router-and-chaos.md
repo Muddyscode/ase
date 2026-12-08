@@ -526,3 +526,38 @@ not the design; listed here for approval rather than edited in place.
    unknown, and the intent is already `confirming`, which cannot go back
    to `sending`. The 2-minute figure is an assumption to check against
    Monnify's documentation at the adapter step.
+8. **Monnify transfers (`packages/adapters/src/rails/monnify.ts`).**
+   Monnify's docs refuse automated reads, so the adapter is built on what
+   the sandbox did on 2026-12-08, each case kept as a test:
+   - Login: `POST /api/v1/auth/login`, Basic auth, a bearer token for
+     3,599 s. A rejected token is renewed once.
+   - Send: `POST /api/v2/disbursements/single`. Amounts are naira with kobo
+     as decimals, written from the exact `bigint`, never a float.
+     `destinationAccountName` is required (D01), so payees' verified names
+     are used.
+   - **A reused reference is refused (D05).** That is a third wall against
+     paying twice, after the code and the schema. The adapter reads D05 as
+     unknown, never failed: an earlier send got through.
+   - Status: `GET /api/v2/disbursements/single/summary?reference=`. Only
+     `SUCCESS` is success and only `FAILED` and `REVERSED` are failure.
+     Every other status (`PENDING`, `PENDING_AUTHORIZATION`, anything new)
+     is unknown and keeps being asked. Not found is HTTP 404, D02, which
+     amendment 7's 2-minute rule governs.
+   - Name enquiry is `GET /api/v2/disbursements/account/validate` (v1 is
+     retired). It did not resolve the sandbox accounts tried.
+   - The worker uses Monnify for transfers only when all four `MONNIFY_*`
+     values are set, never beside a mock (failover to a mock could "pay"),
+     and refuses any host but `sandbox.monnify.com`.
+
+   **Open, for the owner:**
+   - **Two-factor approval.** This Monnify account emails an OTP for every
+     transfer, and a transfer waits in `PENDING_AUTHORIZATION` until it is
+     entered. Today such a transfer is held, asked about, and after 30
+     minutes goes to a person, with the money still held. That is safe, but
+     nothing completes on its own.
+   - **Fees.** The sandbox charged N35.00 per transfer from the wallet. The
+     ledger does not record it yet (planned for settlement, Unit 9).
+   - **Whose account.** The sandbox wallet is Àṣẹ's. In production, Àṣẹ
+     must not hold customers' funds (CLAUDE.md), so each business pays
+     from an account in its own name. That decision belongs in Unit 9's
+     ADR.

@@ -1,12 +1,14 @@
 /**
  * Wires the worker: the Postgres stores, the clock and timer, and the rails.
- * Unit 8 runs on mock rails only (CLAUDE.md: build on the mocks; Monnify's
- * sandbox comes later, ADR 0009 Q1).
+ * Cards and bills run on mocks. Bank transfers use the Monnify sandbox when
+ * its keys are in the environment, and mocks otherwise (ADR 0009, Q1).
+ * Never both: a mock beside a real provider could "pay" by failover.
  */
 import {
   mockBiller,
   mockIssuer,
   mockTransfers,
+  monnifyTransfers,
   noFaults,
   postgresExecutionStore,
   postgresRailHealth,
@@ -15,6 +17,7 @@ import {
   type MockBiller,
   type MockIssuer,
   type MockTransfers,
+  type MonnifyConfig,
 } from "@ase/adapters";
 import {
   authoriseCardCharge,
@@ -24,7 +27,7 @@ import {
   type Rails,
   type Timer,
 } from "@ase/application";
-import { instant } from "@ase/domain";
+import { instant, type ProviderId } from "@ase/domain";
 
 export const systemClock: Clock = { now: () => instant(Date.now()) };
 
@@ -70,16 +73,38 @@ export function mockRails(options: MockRailOptions): MockRails {
   };
 }
 
+/**
+ * The Monnify sandbox settings, if all of them are set; null otherwise.
+ * Only a sandbox base URL is accepted (CLAUDE.md: sandbox money only).
+ */
+export function monnifyFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): MonnifyConfig | null {
+  const baseUrl = env["MONNIFY_BASE_URL"] ?? "";
+  const apiKey = env["MONNIFY_API_KEY"] ?? "";
+  const secretKey = env["MONNIFY_SECRET_KEY"] ?? "";
+  const walletAccountNumber = env["MONNIFY_WALLET_ACCOUNT_NUMBER"] ?? "";
+  if ([baseUrl, apiKey, secretKey, walletAccountNumber].some((v) => v === "")) return null;
+  if (new URL(baseUrl).hostname !== "sandbox.monnify.com") {
+    throw new Error("MONNIFY_BASE_URL must be the Monnify sandbox (sandbox money only).");
+  }
+  return { id: "monnify" as ProviderId, baseUrl, apiKey, secretKey, walletAccountNumber };
+}
+
 export function workerDeps(
   db: Database,
   timer: Timer,
   clock: Clock = systemClock,
-): ExecutionDeps & { readonly rails: MockRails } {
+  env: Readonly<Record<string, string | undefined>> = {},
+): ExecutionDeps & { readonly rails: Rails; readonly transfersVia: string } {
   const store = postgresExecutionStore(db);
+  const mocks = mockRails({ timer, clock, store });
+  const monnify = monnifyFromEnv(env);
   return {
     store,
     health: postgresRailHealth(db),
-    rails: mockRails({ timer, clock, store }),
+    rails: monnify === null ? mocks : { ...mocks, transfers: [monnifyTransfers(monnify)] },
+    transfersVia: monnify === null ? "mock transfers" : "the Monnify sandbox",
     clock,
     timer,
   };

@@ -40,3 +40,4 @@ export {
   type MovedMoney,
   type Operation,
 } from "./rails/mock-rails";
+export { monnifyTransfers, plainDecimal, type MonnifyConfig } from "./rails/monnify";
