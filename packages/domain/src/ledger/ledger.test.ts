@@ -185,11 +185,11 @@ describe("Ledger accounts", () => {
     expect(() => ledger.openAccount(again)).toThrow(DuplicateAccountError);
   });
 
-  it("rejects an account kind outside the blueprint's five", () => {
+  it("rejects an account kind outside the known kinds", () => {
     const bogus = {
       id: AccountId("x"),
       workspaceId: WS,
-      kind: "external",
+      kind: "suspense",
       currency: "NGN",
     } as unknown as Account; // simulates an untyped caller, e.g. a database row
     expect(() => new Ledger(WS).openAccount(bogus)).toThrow(InvalidAccountKindError);

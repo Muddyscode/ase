@@ -16,8 +16,15 @@ import {
 } from "./errors";
 import type { AccountId, TransactionId, WorkspaceId } from "./ids";
 
-/** Blueprint section 5: ledger_accounts.kind. */
-export const ACCOUNT_KINDS = ["wallet", "hold", "issuer_float", "fx_clearing", "fees"] as const;
+/** Blueprint section 5: ledger_accounts.kind. `external` is the other side of money in and out (ADR 0009, 2.4). */
+export const ACCOUNT_KINDS = [
+  "wallet",
+  "hold",
+  "issuer_float",
+  "fx_clearing",
+  "fees",
+  "external",
+] as const;
 export type AccountKind = (typeof ACCOUNT_KINDS)[number];
 
 export function isAccountKind(value: unknown): value is AccountKind {

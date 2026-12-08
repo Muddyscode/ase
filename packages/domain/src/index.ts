@@ -228,3 +228,49 @@ export {
   type DecisionCheck,
   type DecisionCheckName,
 } from "./policy/merge";
+export {
+  HEADROOM_FULL_MULTIPLE,
+  InvalidProviderIdError,
+  LATENCY_CEILING_MS,
+  ProviderId,
+  RANK_WEIGHTS,
+  STATS_WINDOW,
+  p95,
+  rankProviders,
+  type ProviderStats,
+  type RankedProvider,
+} from "./rails/routing";
+export {
+  BREAKER_FAILURES,
+  BREAKER_OPEN_MS,
+  BREAKER_TRIAL_TIMEOUT_MS,
+  BREAKER_WINDOW_MS,
+  CLOSED,
+  isBreakerOpen,
+  recordCall,
+  requestCall,
+  type BreakerState,
+  type CallOutcome,
+  type Permission,
+} from "./rails/breaker";
+export {
+  authoriseCharge,
+  type AuthorisationAnswer,
+  type AuthorisationContext,
+  type CardForAuthorisation,
+  type CardKind,
+  type CardStatus,
+  type ChargeRequest,
+  type DeclineReason,
+} from "./rails/card-authorisation";
+export {
+  UnbalancedPostingError,
+  assertPostingBalanced,
+  cardIssuedPosting,
+  holdPosting,
+  payoutPosting,
+  releasePosting,
+  topUpPosting,
+  type Posting,
+  type PostingLeg,
+} from "./rails/funding";

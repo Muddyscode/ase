@@ -1,6 +1,6 @@
 # ADR 0009: Rail execution, the router, the breaker and the chaos proof
 
-- Status: Proposed (2026-12-07). Waiting for your answers to section 6.
+- Status: Accepted (2026-12-08). Q1 to Q4 answered as recommended.
 - Unit: 8
 - Builds on: ADR 0002 (ledger), ADR 0004 (rails, three-state results,
   failover per rail), ADR 0005 (schema, `rail_attempts`, `cards`,
