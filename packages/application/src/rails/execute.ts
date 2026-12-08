@@ -54,6 +54,13 @@ export const DEADLINE_GRACE_MS = 250;
 export const CARD_TTL_MS = 30 * 60_000;
 /** Re-query an unknown payout at these delays after the attempt (ADR 0004, 2.6). */
 export const CONFIRM_DELAYS_MS: readonly number[] = [10_000, 30_000, 120_000, 600_000];
+/**
+ * A provider's "no payment with this reference" is believed only once the
+ * attempt is this old; before that it may simply not have recorded it yet,
+ * and failing over would pay twice. An assumption until the Monnify adapter
+ * checks it against the provider's documentation (ADR 0009, amendment 7).
+ */
+export const NOT_FOUND_TRUSTED_AFTER_MS = 120_000;
 /** Still unknown after this long: a person decides. */
 export const CONFIRM_GIVE_UP_MS = 30 * 60_000;
 /**
@@ -640,7 +647,10 @@ async function runPayout(
         await settlePayout(deps, ws, intentId, last.attemptNo, answer.providerRef, null);
         return DONE;
       }
-      if (answer.status === "failed") {
+      // "Not found" soon after sending may only mean the provider has not
+      // recorded it yet: believe it only once the attempt is old enough.
+      const settledLongEnough = deps.clock.now() - last.createdAt >= NOT_FOUND_TRUSTED_AFTER_MS;
+      if (answer.status === "failed" && settledLongEnough) {
         await deps.store.inWorkspace(ws, async (tx) => {
           await tx.lockIntent(intentId);
           await tx.resolveAttempt(
@@ -652,7 +662,16 @@ async function runPayout(
             null,
           );
         });
-        continue;
+        // ADR 0009, 2.5: after an unknown, never a new attempt. Proven not
+        // sent, the payment fails and the hold goes back to the wallet.
+        await failPayout(
+          deps,
+          ws,
+          intentId,
+          "provider_failed",
+          "The provider confirmed this payment was never made.",
+        );
+        return DONE;
       }
       await keepConfirming(deps, ws, intentId, last);
       return DONE;

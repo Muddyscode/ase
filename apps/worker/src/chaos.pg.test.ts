@@ -29,7 +29,16 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("chaos on real
   });
 
   it(`${RUNS} runs over ${CONNECTIONS} connections: no duplicates, every run consistent`, async () => {
+    // A database kept between sessions holds global breakers and statistics
+    // stamped in earlier sessions' virtual time: start after all of it.
+    const [latest] = await owner.query<{ ms: string | null }>(
+      `select floor(extract(epoch from greatest(
+         (select max(created_at) from rail_attempts),
+         (select max(run_after) from outbox)
+       )) * 1000)::bigint::text as ms`,
+    );
     const summary = await chaos(() => world, RUNS, {
+      startAt: Number(latest?.ms ?? 0) + 3_600_000,
       faultRate: 0.3,
       crashRate: 0.05,
       // The issuer's 2 s wait for our answer runs in real time: our answer needs real queries.

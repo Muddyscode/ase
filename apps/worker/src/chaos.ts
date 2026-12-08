@@ -318,7 +318,7 @@ export async function chaos(
   let duplicateTransfers = 0;
   let cardsLeftToExpire = 0;
   let strayCardChargesApproved = 0;
-  let startAt = 0;
+  let startAt = options.startAt ?? 0;
   for (let i = 0; i < runs; i++) {
     const r = await chaosRun(await world(), {
       ...options,

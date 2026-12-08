@@ -12,6 +12,7 @@ import { memoryExecution, type MemIntent, type MemoryExecution } from "../test-s
 import { authoriseCardCharge } from "./authorise-card-charge";
 import {
   CONFIRM_GIVE_UP_MS,
+  NOT_FOUND_TRUSTED_AFTER_MS,
   SWEEP_DELAYS_MS,
   closeCard,
   confirmPayout,
@@ -441,6 +442,27 @@ describe("executeIntent, transfers", () => {
     expect(failure(PAYOUT)).toBe("unconfirmed_after_30_min");
     expect(p.sends + q.sends).toBe(1);
     expect(hold()).toBe(TRANSFER_NGN); // never released on a guess
+  });
+
+  it("does not believe an early 'not found'; once it does, the payment fails and is never re-sent", async () => {
+    const p = fakeTransfers("apay", ["hang"]); // nothing moved, no answer
+    const q = fakeTransfers("bpay");
+    mem.approve(transferIntent(), clock.now());
+    const d = deps([], [p, q]);
+    await executeIntent(d, WS, PAYOUT);
+    // Asked at once, apay says "no such transfer"; too early to trust.
+    expect(status(PAYOUT)).toBe("confirming");
+    expect(q.sends).toBe(0);
+
+    t += NOT_FOUND_TRUSTED_AFTER_MS;
+    await confirmPayout(d, WS, PAYOUT);
+    expect(status(PAYOUT)).toBe("failed");
+    expect(failure(PAYOUT)).toBe("provider_failed");
+    expect(p.sends + q.sends).toBe(1);
+    expect(p.moved() + q.moved()).toBe(0);
+    expect(wallet()).toBe(NAIRA_TOPUP);
+    expect(hold()).toBe(0n);
+    ledgerBalances();
   });
 
   it("fails and releases the hold when the payee is gone", async () => {
