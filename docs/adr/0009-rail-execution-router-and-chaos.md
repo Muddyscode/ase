@@ -516,3 +516,13 @@ not the design; listed here for approval rather than edited in place.
 6. **Bills are exercised by unit tests, not the chaos runs.** They share
    the transfer path (`runPayout`); the chaos runs use a card and a
    transfer per run.
+7. **A provider's "not found" for an unknown payout is believed only after
+   2 minutes** (`NOT_FOUND_TRUSTED_AFTER_MS`, found in the Reviewer
+   phase). A provider can take a moment to record a payment it has
+   received, so an early "not found" may be wrong; until 2 minutes have
+   passed it is treated as still unknown and asked again. Once believed,
+   the payment fails (`provider_failed`, hold released) and is never sent
+   to another provider: section 2.5 forbids a new attempt after an
+   unknown, and the intent is already `confirming`, which cannot go back
+   to `sending`. The 2-minute figure is an assumption to check against
+   Monnify's documentation at the adapter step.
