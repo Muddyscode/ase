@@ -40,3 +40,11 @@ desktop.ini
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Videos never go in the repo (owner rule, 2026-12-08). Milestone videos
+# are rendered and kept outside the repository.
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.avi
