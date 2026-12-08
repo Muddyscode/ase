@@ -1,0 +1,46 @@
+/**
+ * Chaos on a real Postgres server (ADR 0009, 2.11): 100 runs, the workers
+ * spread over several connections so they truly race for row locks, which
+ * PGlite (one connection) cannot do.
+ *
+ * Skipped unless both URLs are set. CI sets them against its throwaway
+ * Postgres container. Never point them at ase-dev or production: the test
+ * inserts rows as the owner.
+ *   TEST_PG_OWNER_URL  a superuser or owner connection, to seed rows
+ *   TEST_PG_APP_URL    the same database as ase_app (no BYPASSRLS)
+ */
+import { postgresDatabase, systemTimer } from "@ase/adapters";
+import { afterAll, describe, expect, it } from "vitest";
+import { chaos } from "./chaos";
+import { postgresWorld, roundRobin } from "./postgres-world";
+
+const OWNER_URL = process.env["TEST_PG_OWNER_URL"];
+const APP_URL = process.env["TEST_PG_APP_URL"];
+const CONNECTIONS = 4;
+const RUNS = 100;
+
+describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("chaos on real Postgres", () => {
+  const owner = postgresDatabase(OWNER_URL ?? "");
+  const pools = Array.from({ length: CONNECTIONS }, () => postgresDatabase(APP_URL ?? ""));
+  const world = postgresWorld(owner, roundRobin(pools));
+
+  afterAll(async () => {
+    await Promise.all([owner.end(), ...pools.map((p) => p.end())]);
+  });
+
+  it(`${RUNS} runs over ${CONNECTIONS} connections: no duplicates, every run consistent`, async () => {
+    const summary = await chaos(() => world, RUNS, {
+      faultRate: 0.3,
+      crashRate: 0.05,
+      // The issuer's 2 s wait for our answer runs in real time: our answer needs real queries.
+      authoriseTimer: systemTimer,
+      firstSeed: 10_000,
+    });
+    console.log(JSON.stringify({ ...summary, failures: summary.failures.length }, null, 2));
+    expect(summary.duplicateLiveCards).toBe(0);
+    expect(summary.duplicateTransfers).toBe(0);
+    expect(summary.strayCardChargesApproved).toBe(0);
+    expect(summary.failures.map((f) => ({ seed: f.seed, problems: f.problems }))).toEqual([]);
+    expect(summary.outcomes["card card_issued, transfer settled"] ?? 0).toBeGreaterThan(60);
+  }, 600_000);
+});

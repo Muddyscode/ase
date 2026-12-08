@@ -1,0 +1,346 @@
+/**
+ * The chaos test (ADR 0009, 2.11). Each run approves one card payment and
+ * one transfer, then lets two workers execute them while the rails fail at
+ * random, the worker crashes before and after commits, and a second worker
+ * sometimes runs the same job at once. Time is virtual: the runner jumps
+ * to the next due job instead of waiting.
+ *
+ * At the end of every run it compares what the database says with what the
+ * mock providers really did. The one thing that must never happen: two live
+ * cards, or two transfers, for one payment.
+ */
+import { randomFaults, seededRandom } from "@ase/adapters";
+import {
+  executeIntent,
+  confirmPayout,
+  runWorker,
+  type ExecTransaction,
+  type ExecutionDeps,
+  type ExecutionStore,
+  type RailHealthStore,
+  type Timer,
+} from "@ase/application";
+import { instant, type Instant, type IntentId, type WorkspaceId } from "@ase/domain";
+import { mockRails, type MockRails } from "./wiring";
+
+/** What one run's world looks like at the end, read straight from the store. */
+export interface Observed {
+  readonly cardStatus: string;
+  readonly transferStatus: string;
+  /** Cards the store holds for the card payment that are not closed (active or frozen). */
+  readonly storedLiveCards: number;
+  readonly storedCardRefs: readonly string[];
+  /** The card payment's attempts: our idempotency key and what we believe happened. */
+  readonly cardAttempts: readonly { readonly key: string; readonly status: string }[];
+  /** Attempts marked succeeded, per payment. */
+  readonly cardSucceeded: number;
+  readonly transferSucceeded: number;
+  /** Ledger totals per currency across the workspace: must be zero. */
+  readonly ledgerNgn: bigint;
+  readonly ledgerUsd: bigint;
+  readonly wallet: bigint;
+  readonly hold: bigint;
+  readonly pendingJobs: number;
+  readonly deadJobs: number;
+}
+
+export interface Run {
+  readonly workspaceId: WorkspaceId;
+  readonly cardIntentId: IntentId;
+  readonly transferIntentId: IntentId;
+  readonly topUp: bigint;
+  /** Naira the card payment costs (its locked quote). */
+  readonly cardNaira: bigint;
+  readonly transferNaira: bigint;
+}
+
+/** A place to run: the memory store or Postgres. */
+export interface ChaosWorld {
+  readonly store: ExecutionStore;
+  readonly health: RailHealthStore;
+  /** Approve a fresh card payment and transfer in a fresh workspace, at `now`. */
+  newRun(now: Instant): Promise<Run>;
+  /** When the next pending job in this run's workspace is due; null if none. */
+  nextDue(run: Run): Promise<Instant | null>;
+  observe(run: Run): Promise<Observed>;
+}
+
+export interface ChaosOptions {
+  readonly seed: number;
+  /** Chance each provider call misbehaves. */
+  readonly faultRate?: number;
+  /** Chance a transaction crashes, before or after its commit. */
+  readonly crashRate?: number;
+  /** Chance a second worker runs the same payment at the same time. */
+  readonly doubleRunRate?: number;
+  /** Real-time timer for the issuer's 2 s wait for Àṣẹ's answer. */
+  readonly authoriseTimer?: Timer;
+  /**
+   * Where virtual time starts. Breakers and provider statistics are global,
+   * so runs sharing a world must never move time backwards.
+   */
+  readonly startAt?: number;
+  /** Wraps the store, to break a rule on purpose (the deliberate-break check). */
+  readonly breakStore?: (store: ExecutionStore) => ExecutionStore;
+}
+
+export interface RunResult {
+  readonly seed: number;
+  /** Virtual time when the run ended. */
+  readonly endedAt: number;
+  readonly observed: Observed;
+  /** Open cards at the issuers for the payment that we know about: must be at most one. */
+  readonly issuerLiveCards: number;
+  /**
+   * Cards we never learned about: every lookup went unanswered. They must
+   * have expired at the issuer by the end, and never been able to spend.
+   */
+  readonly leftToExpire: number;
+  /** Transfers that really moved money for the transfer payment. */
+  readonly transfersMoved: number;
+  /** Charges approved on a card the store does not hold as the payment's card. */
+  readonly strayCardChargesApproved: number;
+  readonly problems: readonly string[];
+}
+
+export class ChaosCrash extends Error {}
+
+/**
+ * Provider deadlines fire on the next turn of the event loop: a mock that
+ * answers always beats them, and one that hangs always loses, without
+ * waiting in real time. Short waits (health checks) never fire.
+ */
+export const fastTimer: Timer = {
+  after(ms) {
+    let handle: ReturnType<typeof setTimeout> | undefined;
+    const elapsed = new Promise<void>((resolve) => {
+      if (ms >= 2_000) handle = setTimeout(resolve, 0);
+    });
+    return { elapsed, cancel: () => clearTimeout(handle) };
+  },
+};
+
+/** Crash the worker at random: inside a transaction (rolled back) or right after its commit. */
+function crashingStore(store: ExecutionStore, random: () => number, rate: number): ExecutionStore {
+  return {
+    claimJobs: (limit, lease, now) => store.claimJobs(limit, lease, now),
+    async inWorkspace<T>(ws: WorkspaceId, fn: (tx: ExecTransaction) => Promise<T>) {
+      const result = await store.inWorkspace(ws, async (tx) => {
+        const r = await fn(tx);
+        if (random() < rate / 2) throw new ChaosCrash("crashed before commit");
+        return r;
+      });
+      if (random() < rate / 2) throw new ChaosCrash("crashed after commit");
+      return result;
+    },
+  };
+}
+
+const MAX_STEPS = 400;
+
+/** One seeded run, start to finish. */
+export async function chaosRun(world: ChaosWorld, options: ChaosOptions): Promise<RunResult> {
+  const random = seededRandom(options.seed);
+  let t = Math.max(Date.now(), options.startAt ?? 0);
+  const clock = { now: (): Instant => instant(t) };
+  const faults = randomFaults(random, options.faultRate ?? 0.3);
+  const base = options.breakStore ? options.breakStore(world.store) : world.store;
+  const store = crashingStore(base, random, options.crashRate ?? 0.05);
+  const rails: MockRails = mockRails({
+    timer: fastTimer,
+    clock,
+    store: world.store,
+    faults,
+    refPrefix: `run${options.seed}`,
+    ...(options.authoriseTimer === undefined ? {} : { authoriseTimer: options.authoriseTimer }),
+  });
+  const deps: ExecutionDeps = { store, health: world.health, rails, clock, timer: fastTimer };
+
+  const run = await world.newRun(clock.now());
+  const problems: string[] = [];
+  const issuers = rails.issuers;
+  const transfers = rails.transfers;
+
+  /**
+   * Try to spend every open card the store does not hold as the payment's
+   * card. Àṣẹ must decline all of them, whether or not it knows they exist.
+   */
+  let strayCardChargesApproved = 0;
+  async function probeUnknownCards(): Promise<number> {
+    const held = (await world.observe(run)).storedCardRefs;
+    let approved = 0;
+    for (const issuer of issuers) {
+      for (const [key, card] of issuer.cards) {
+        if (card.metadata.intentId !== run.cardIntentId || card.status !== "active") continue;
+        if (held.includes(card.cardRef)) continue;
+        const answer = await issuer.charge(card.cardRef, {
+          merchant: card.merchant,
+          amountMinor: card.limitMinor,
+          currency: "USD",
+        });
+        if (answer.outcome !== "approve") continue;
+        // A second worker may have adopted this very card while we asked: then it was the payment's card.
+        const after = await world.observe(run);
+        const adopted = after.cardAttempts.some((a) => a.key === key && a.status === "succeeded");
+        if (!adopted) approved += 1;
+      }
+    }
+    return approved;
+  }
+
+  // A second worker that picked up the same payment (an expired lease).
+  const doubles: Promise<unknown>[] = [];
+  if (random() < (options.doubleRunRate ?? 0.3)) {
+    doubles.push(executeIntent(deps, run.workspaceId, run.cardIntentId).catch(() => undefined));
+  }
+  if (random() < (options.doubleRunRate ?? 0.3)) {
+    doubles.push(executeIntent(deps, run.workspaceId, run.transferIntentId).catch(() => undefined));
+  }
+
+  let steps = 0;
+  for (; steps < MAX_STEPS; steps++) {
+    // Two workers at once; claiming leases each job to one of them.
+    const [a, b] = await Promise.all([
+      runWorker(deps, 5).catch(() => []),
+      runWorker(deps, 5).catch(() => []),
+    ]);
+    strayCardChargesApproved += await probeUnknownCards();
+    if (a.length + b.length > 0) continue;
+    if (random() < (options.doubleRunRate ?? 0.3) / 3) {
+      // Now and then, a stray confirm alongside nothing else.
+      await confirmPayout(deps, run.workspaceId, run.transferIntentId).catch(() => undefined);
+    }
+    const due = await world.nextDue(run);
+    if (due === null) break;
+    t = Math.max(t + 1, due);
+  }
+  await Promise.all(doubles);
+  if (steps >= MAX_STEPS) problems.push("did not finish within the step limit");
+
+  const observed = await world.observe(run);
+  const transfersMoved = transfers.reduce((n, p) => n + p.movedFor(run.transferIntentId), 0);
+
+  // Every card still open at an issuer: one we know about, or one we never heard of.
+  let issuerLiveCards = 0;
+  let leftToExpire = 0;
+  for (const issuer of issuers) {
+    for (const [key, card] of issuer.cards) {
+      if (card.metadata.intentId !== run.cardIntentId || card.status === "closed") continue;
+      const attempt = observed.cardAttempts.find((a) => a.key === key);
+      const neverHeard =
+        attempt?.status === "unknown" && !observed.storedCardRefs.includes(card.cardRef);
+      if (!neverHeard) {
+        issuerLiveCards += 1;
+      } else {
+        leftToExpire += 1;
+        if (t < card.expiresAt)
+          problems.push("a card we never heard of had not expired at the end");
+      }
+    }
+  }
+
+  // The invariants.
+  if (issuerLiveCards > 1) problems.push(`${issuerLiveCards} live cards for one payment`);
+  if (transfersMoved > 1) problems.push(`${transfersMoved} transfers for one payment`);
+  if (observed.storedLiveCards > 1) problems.push("two active cards stored");
+  if (observed.cardSucceeded > 1 || observed.transferSucceeded > 1) {
+    problems.push("two successful attempts for one payment");
+  }
+  if (observed.ledgerNgn !== 0n || observed.ledgerUsd !== 0n) problems.push("ledger unbalanced");
+  if (strayCardChargesApproved > 0) problems.push("a stray card was allowed to spend");
+  if (observed.pendingJobs > 0 && steps < MAX_STEPS) problems.push("jobs left pending");
+
+  // Each final state must match what the providers did and what the ledger holds.
+  let spent = 0n;
+  let held = 0n;
+  switch (observed.cardStatus) {
+    case "card_issued":
+      spent += run.cardNaira;
+      if (observed.storedLiveCards !== 1) problems.push("card_issued without one active card");
+      break;
+    case "failed":
+      if (observed.storedLiveCards !== 0) problems.push("failed card payment with a live card");
+      break;
+    default:
+      problems.push(`card payment ended ${observed.cardStatus}`);
+  }
+  switch (observed.transferStatus) {
+    case "settled":
+      spent += run.transferNaira;
+      if (transfersMoved !== 1) problems.push(`settled, but ${transfersMoved} transfers moved`);
+      break;
+    case "failed":
+      if (transfersMoved !== 0) problems.push("failed, but the money moved");
+      break;
+    case "needs_attention":
+      // A person decides; the money stays held, whether or not it moved.
+      held += run.transferNaira;
+      break;
+    default:
+      problems.push(`transfer ended ${observed.transferStatus}`);
+  }
+  if (observed.hold !== held) problems.push(`hold is ${observed.hold}, expected ${held}`);
+  if (observed.wallet !== run.topUp - spent - held) {
+    problems.push(`wallet is ${observed.wallet}, expected ${run.topUp - spent - held}`);
+  }
+
+  return {
+    seed: options.seed,
+    endedAt: t,
+    observed,
+    issuerLiveCards,
+    leftToExpire,
+    transfersMoved,
+    strayCardChargesApproved,
+    problems,
+  };
+}
+
+export interface ChaosSummary {
+  readonly runs: number;
+  readonly duplicateLiveCards: number;
+  readonly duplicateTransfers: number;
+  /** Runs where a card we never heard of was left to expire (it could never spend). */
+  readonly cardsLeftToExpire: number;
+  readonly strayCardChargesApproved: number;
+  readonly outcomes: Readonly<Record<string, number>>;
+  readonly failures: readonly RunResult[];
+}
+
+export async function chaos(
+  world: () => ChaosWorld | Promise<ChaosWorld>,
+  runs: number,
+  options: Omit<ChaosOptions, "seed"> & { readonly firstSeed?: number },
+): Promise<ChaosSummary> {
+  const outcomes: Record<string, number> = {};
+  const failures: RunResult[] = [];
+  let duplicateLiveCards = 0;
+  let duplicateTransfers = 0;
+  let cardsLeftToExpire = 0;
+  let strayCardChargesApproved = 0;
+  let startAt = 0;
+  for (let i = 0; i < runs; i++) {
+    const r = await chaosRun(await world(), {
+      ...options,
+      seed: (options.firstSeed ?? 1) + i,
+      startAt,
+    });
+    startAt = r.endedAt + 1;
+    const key = `card ${r.observed.cardStatus}, transfer ${r.observed.transferStatus}`;
+    outcomes[key] = (outcomes[key] ?? 0) + 1;
+    if (r.issuerLiveCards > 1) duplicateLiveCards += 1;
+    if (r.transfersMoved > 1) duplicateTransfers += 1;
+    if (r.leftToExpire > 0) cardsLeftToExpire += 1;
+    strayCardChargesApproved += r.strayCardChargesApproved;
+    if (r.problems.length > 0) failures.push(r);
+  }
+  return {
+    runs,
+    duplicateLiveCards,
+    duplicateTransfers,
+    cardsLeftToExpire,
+    strayCardChargesApproved,
+    outcomes,
+    failures,
+  };
+}

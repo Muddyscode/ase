@@ -1,0 +1,40 @@
+/**
+ * The worker process (ADR 0009, 2.10): claim due jobs from the outbox, run
+ * them, repeat. Runs locally and in CI only until Unit 9 decides hosting
+ * (ADR 0009 Q2). Stop it with Ctrl+C; a job cut off mid-way runs again
+ * when its lease ends, and every job is safe to run twice.
+ */
+import { postgresDatabase, systemTimer } from "@ase/adapters";
+import { runWorker } from "@ase/application";
+import { workerDeps } from "./wiring";
+
+const POLL_MS = 1_000;
+const BATCH = 10;
+
+const url = process.env["APP_DATABASE_URL"];
+if (url === undefined || url === "") {
+  console.error("Set APP_DATABASE_URL (as ase_app) in .env to run the worker.");
+  process.exit(1);
+}
+
+const db = postgresDatabase(url);
+const deps = workerDeps(db, systemTimer);
+let stopping = false;
+process.on("SIGINT", () => (stopping = true));
+process.on("SIGTERM", () => (stopping = true));
+
+console.log("ase worker: polling the outbox on mock rails");
+while (!stopping) {
+  let ran = 0;
+  try {
+    const reports = await runWorker(deps, BATCH);
+    ran = reports.length;
+    for (const r of reports) if (r.kind !== "done") console.log(`job ${r.kind}: ${r.error}`);
+  } catch (error) {
+    // The claim itself failed (database unreachable): wait and try again.
+    console.error(`claim failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (ran < BATCH) await systemTimer.after(POLL_MS).elapsed;
+}
+await db.end();
+console.log("ase worker: stopped");

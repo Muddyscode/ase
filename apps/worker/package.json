@@ -3,17 +3,24 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": {
-    ".": "./src/index.ts"
-  },
   "scripts": {
+    "dev": "tsx --env-file-if-exists=../../.env src/main.ts",
+    "start": "tsx --env-file-if-exists=../../.env src/main.ts",
+    "chaos": "tsx src/chaos-cli.ts",
     "typecheck": "tsc --noEmit -p .",
     "lint": "eslint .",
     "test": "vitest run"
   },
-  "dependencies": {},
+  "dependencies": {
+    "@ase/adapters": "workspace:*",
+    "@ase/application": "workspace:*",
+    "@ase/domain": "workspace:*"
+  },
   "devDependencies": {
     "@ase/config": "workspace:*",
-    "@types/node": "^24.0.0"
+    "@ase/db": "workspace:*",
+    "@electric-sql/pglite": "0.5.16",
+    "@types/node": "^24.0.0",
+    "tsx": "^4.23.15"
   }
 }
