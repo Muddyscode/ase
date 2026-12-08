@@ -4,7 +4,8 @@
  * Makes a demo workspace on a development database: one agent whose job is
  * "Keep our infrastructure paid", with a $400 monthly budget, a $200 cap per
  * payment, approval above $100, and dollar cards only for vercel.com,
- * openai.com and anthropic.com. Prints the agent's key once; only its hash
+ * openai.com and anthropic.com, and N1,000,000 of sandbox naira in the
+ * wallet for the worker to fund payments from. Prints the agent's key once; only its hash
  * is stored, so a lost key means running this again.
  *
  * Refuses anything but a local database or the ase-dev project, so it can
@@ -48,6 +49,9 @@ function randomAlnum(length: number): string {
   return out;
 }
 
+/** N1,000,000.00 of sandbox naira, in kobo. */
+const TOP_UP_KOBO = "100000000";
+
 const twelve = randomAlnum(12);
 const key = `ase_sk_${twelve}_${randomAlnum(32)}`;
 const workspaceId = randomUUID();
@@ -71,6 +75,18 @@ try {
           card: { mode: "allow", merchants: ["vercel.com", "openai.com", "anthropic.com"] },
         })},
         30, now())`;
+    // Sandbox money for the worker to fund payments from (ADR 0009, 2.4):
+    // N1,000,000.00 from `external` into the wallet. Not real money.
+    const txn = randomUUID();
+    await tx`
+      insert into public.ledger_accounts (workspace_id, kind, currency)
+      values (${workspaceId}, 'external', 'NGN'), (${workspaceId}, 'wallet', 'NGN')`;
+    await tx`
+      insert into public.ledger_entries (workspace_id, txn_id, account_id, amount_minor, currency)
+      select ${workspaceId}, ${txn}, a.id,
+             case a.kind when 'external' then -${TOP_UP_KOBO}::bigint else ${TOP_UP_KOBO}::bigint end,
+             'NGN'
+      from public.ledger_accounts a where a.workspace_id = ${workspaceId}`;
   });
   console.log(`Workspace  ${workspaceId}`);
   console.log(`Agent      ${agentId}`);
