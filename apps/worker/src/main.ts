@@ -18,12 +18,14 @@ if (url === undefined || url === "") {
 }
 
 const db = postgresDatabase(url);
-const deps = workerDeps(db, systemTimer);
+const deps = workerDeps(db, systemTimer, undefined, process.env);
 let stopping = false;
 process.on("SIGINT", () => (stopping = true));
 process.on("SIGTERM", () => (stopping = true));
 
-console.log("ase worker: polling the outbox on mock rails");
+console.log(
+  `ase worker: polling the outbox; cards and bills on mocks, transfers via ${deps.transfersVia}`,
+);
 while (!stopping) {
   let ran = 0;
   try {
