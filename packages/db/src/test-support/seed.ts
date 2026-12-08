@@ -19,6 +19,8 @@ export interface SeededWorkspace {
   readonly payeeId: string;
   readonly cardIntentId: string;
   readonly transferIntentId: string;
+  /** A transfer being paid (status `sending`), which owns the seeded attempt. */
+  readonly sendingIntentId: string;
   readonly cardId: string;
   readonly attemptId: string;
   readonly fxQuoteId: string;
@@ -41,6 +43,7 @@ export const WORKSPACE_TABLES = [
   "receipts",
   "outbox",
   "intent_checks",
+  "intent_failures",
 ] as const;
 
 export const ALL_TABLES = ["workspaces", ...WORKSPACE_TABLES] as const;
@@ -60,6 +63,7 @@ export async function seedWorkspace(db: PGlite, name: string): Promise<SeededWor
     payeeId: randomUUID(),
     cardIntentId: randomUUID(),
     transferIntentId: randomUUID(),
+    sendingIntentId: randomUUID(),
     cardId: randomUUID(),
     attemptId: randomUUID(),
     fxQuoteId: randomUUID(),
@@ -122,6 +126,16 @@ export async function seedWorkspace(db: PGlite, name: string): Promise<SeededWor
       [s.transferIntentId, s.workspaceId, s.agentId, s.ngnMandateId, hex64("c"), s.payeeId],
     );
     await q(
+      `insert into spend_intents (id, workspace_id, agent_id, mandate_id, idempotency_key,
+         request_hash, rail, amount_minor, currency, payee_id, task, reason)
+       values ($1, $2, $3, $4, 'key-sending', $5, 'transfer', 250000, 'NGN', $6,
+         'Pay rider for order 4822', 'Delivered')`,
+      [s.sendingIntentId, s.workspaceId, s.agentId, s.ngnMandateId, hex64("e"), s.payeeId],
+    );
+    for (const status of ["evaluating", "approved", "funding", "sending"]) {
+      await q("update spend_intents set status = $1 where id = $2", [status, s.sendingIntentId]);
+    }
+    await q(
       `insert into decisions (workspace_id, intent_id, outcome, checks, decided_by)
        values ($1, $2, 'approve', '[]', 'engine')`,
       [s.workspaceId, s.cardIntentId],
@@ -137,7 +151,7 @@ export async function seedWorkspace(db: PGlite, name: string): Promise<SeededWor
       `insert into rail_attempts (id, workspace_id, intent_id, rail, provider_id, attempt_no,
          idempotency_key, status)
        values ($1, $2, $3, 'transfer', 'mock-transfer', 1, 'att-1', 'unknown')`,
-      [s.attemptId, s.workspaceId, s.transferIntentId],
+      [s.attemptId, s.workspaceId, s.sendingIntentId],
     );
     await q(
       `insert into cards (id, workspace_id, intent_id, mandate_id, issuer_id, issuer_card_ref,
@@ -159,6 +173,11 @@ export async function seedWorkspace(db: PGlite, name: string): Promise<SeededWor
     await q(`insert into outbox (workspace_id, kind, payload) values ($1, 'issue_card', '{}')`, [
       s.workspaceId,
     ]);
+    await q(
+      `insert into intent_failures (workspace_id, intent_id, code, message)
+       values ($1, $2, 'insufficient_funds', 'The wallet held less than the payment.')`,
+      [s.workspaceId, s.transferIntentId],
+    );
     await q(
       `insert into intent_checks (workspace_id, question_hash, verdict, reason, model)
        values ($1, $2, 'consistent', 'Hosting fits the purpose.', 'claude-haiku-5-5')`,
