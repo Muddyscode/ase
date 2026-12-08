@@ -32,7 +32,9 @@ jobs:
 
       - run: pnpm format:check
 
-      - run: pnpm turbo run typecheck lint test
+      # Two at a time, as `pnpm check` does: the runner has two CPUs, and the
+      # PGlite setups time out when every package tests at once.
+      - run: pnpm turbo run typecheck lint test --concurrency=2
 
   # The unit tests use PGlite (Postgres in WebAssembly). This job applies the
   # same migrations to a real Postgres server, so a PGlite difference cannot
