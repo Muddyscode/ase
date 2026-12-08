@@ -36,6 +36,7 @@ export {
   PAYOUT_DEADLINE_MS,
   SWEEP_DELAYS_MS,
   attemptKey,
+  confirmPayout,
   executeIntent,
   nextConfirmAt,
   type ExecutionDeps,

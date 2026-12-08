@@ -56,8 +56,19 @@ export const CARD_TTL_MS = 30 * 60_000;
 export const CONFIRM_DELAYS_MS: readonly number[] = [10_000, 30_000, 120_000, 600_000];
 /** Still unknown after this long: a person decides. */
 export const CONFIRM_GIVE_UP_MS = 30 * 60_000;
-/** Look for a late card at these delays after its unknown attempt. */
-export const SWEEP_DELAYS_MS: readonly number[] = [60_000, 600_000];
+/**
+ * Look for a late card at these delays after its unknown attempt. The last
+ * look comes after the card's own lifetime: a card we still cannot find by
+ * then has expired at the issuer (and our authorisation declined it all
+ * along, since we never stored it). Chaos runs showed two looks were not
+ * enough: a lookup that fails twice left a surplus card open.
+ */
+export const SWEEP_DELAYS_MS: readonly number[] = [
+  60_000,
+  600_000,
+  1_200_000,
+  CARD_TTL_MS + 60_000,
+];
 
 export interface ExecutionDeps {
   readonly store: ExecutionStore;
