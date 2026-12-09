@@ -19,6 +19,12 @@ if (url === undefined || url === "") {
 
 const db = postgresDatabase(url);
 const deps = workerDeps(db, systemTimer, undefined, process.env);
+if (deps.receiptKeyEphemeral) {
+  console.log(
+    "ase worker: no RECEIPT_SIGNING_KEY, so receipts are signed with a key made for this run " +
+      "and will not verify after a restart. Fine for trying things out locally.",
+  );
+}
 let stopping = false;
 process.on("SIGINT", () => (stopping = true));
 process.on("SIGTERM", () => (stopping = true));
