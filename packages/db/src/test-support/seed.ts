@@ -44,6 +44,8 @@ export const WORKSPACE_TABLES = [
   "outbox",
   "intent_checks",
   "intent_failures",
+  "webhook_events",
+  "settlement_events",
 ] as const;
 
 export const ALL_TABLES = ["workspaces", ...WORKSPACE_TABLES] as const;
@@ -177,6 +179,17 @@ export async function seedWorkspace(db: PGlite, name: string): Promise<SeededWor
       `insert into intent_failures (workspace_id, intent_id, code, message)
        values ($1, $2, 'insufficient_funds', 'The wallet held less than the payment.')`,
       [s.workspaceId, s.transferIntentId],
+    );
+    await q(
+      `insert into webhook_events (workspace_id, provider_id, rail, event_key, kind, reference,
+         signature_ok, raw_body)
+       values ($1, 'mock-transfer', 'transfer', $2, 'payout_update', 'att-1', true, '{}')`,
+      [s.workspaceId, `evt-${prefix}`],
+    );
+    await q(
+      `insert into settlement_events (workspace_id, intent_id, kind, amount_minor, currency, txn_id)
+       values ($1, $2, 'payout_failed', 500000, 'NGN', $3)`,
+      [s.workspaceId, s.transferIntentId, txn],
     );
     await q(
       `insert into intent_checks (workspace_id, question_hash, verdict, reason, model)
