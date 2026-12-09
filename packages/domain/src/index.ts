@@ -290,3 +290,31 @@ export {
   type RailEvent,
   type RailEventKind,
 } from "./rails/settlement";
+export {
+  NotCanonicalError,
+  canonicalJson,
+  parseCanonical,
+  type CanonicalValue,
+} from "./receipt/canonical";
+export {
+  RECEIPT_HASH_PREFIX,
+  RECEIPT_SCHEMA,
+  RECEIPT_STATUSES,
+  entryCanonical,
+  factsValue,
+  isReceiptStatus,
+  maskTail,
+  planEntry,
+  receiptHashInput,
+  verifyChain,
+  type ChainCrypto,
+  type ChainFailureCode,
+  type ChainResult,
+  type EntryHeader,
+  type EntryPlan,
+  type PriorEntry,
+  type ReceiptFacts,
+  type ReceiptKind,
+  type ReceiptPayeeFacts,
+  type SealedEntry,
+} from "./receipt/receipt";
