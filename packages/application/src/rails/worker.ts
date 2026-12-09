@@ -16,6 +16,7 @@ import {
   type ExecutionDeps,
   type JobOutcome,
 } from "./execute";
+import { sealReceipt } from "../receipts/seal";
 import type { Job } from "./ports";
 import { applyWebhook, sweepCard } from "./settle";
 
@@ -48,6 +49,10 @@ async function handle(deps: ExecutionDeps, job: Job): Promise<JobOutcome> {
       return applyWebhook(deps, ws, job.payload);
     case "sweep_card":
       return sweepCard(deps, ws, job.payload);
+    case "seal_receipt":
+      if (deps.seal === undefined) throw new Error("receipt sealing is not wired");
+      await sealReceipt(deps.seal, ws, intentIdOf(job.payload));
+      return { kind: "done" };
     default:
       // Not ours: give it up rather than guess.
       throw new BadJobError(`unknown job kind ${job.kind}`);
