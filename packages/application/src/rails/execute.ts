@@ -30,6 +30,7 @@ import {
   type ProviderId,
   type WorkspaceId,
 } from "@ase/domain";
+import type { SealDeps } from "../receipts/seal";
 import type { Clock, Timer } from "../ports";
 import type {
   BillAdapter,
@@ -89,6 +90,8 @@ export interface ExecutionDeps {
   readonly rails: Rails;
   readonly clock: Clock;
   readonly timer: Timer;
+  /** Receipt sealing (ADR 0011); the seal_receipt job fails until it is wired. */
+  readonly seal?: SealDeps;
 }
 
 export type JobOutcome =

@@ -10,7 +10,9 @@ import {
   CLOSED,
   Money,
   canTransition,
+  isReceiptStatus,
   p95,
+  receiptHashInput,
   type AuthorisationAnswer,
   type BreakerState,
   type CardStatus,
@@ -24,8 +26,11 @@ import {
   type ProviderId,
   type Rail,
   type RailEvent,
+  type ReceiptFacts,
+  type SealedEntry,
   type WorkspaceId,
 } from "@ase/domain";
+import type { ChainSnapshot, ReceiptStore, ReceiptTransaction } from "../receipts/ports";
 import type {
   ExecIntent,
   ExecTransaction,
@@ -144,6 +149,8 @@ export interface ExecState {
   webhooks: MemWebhook[];
   payees: { id: string; workspaceId: string; target: PayoutTarget }[];
   revokedMandates: string[];
+  /** The receipt chain (migration 0017), every workspace's entries. */
+  receipts: SealedEntry[];
   seq: number;
 }
 
@@ -160,6 +167,7 @@ export function execState(): ExecState {
     webhooks: [],
     payees: [],
     revokedMandates: [],
+    receipts: [],
     seq: 0,
   };
 }
@@ -213,7 +221,15 @@ export interface MemoryExecutionOptions {
   readonly afterCommit?: () => void;
   /** Which walls stand; all by default. Read on every call, so a test can change it. */
   readonly walls?: () => Walls;
+  /**
+   * Queue seal_receipt jobs as migration 0017's triggers do, and check each
+   * appended entry's hash with this function. Off unless given.
+   */
+  readonly receipts?: { readonly sha256Hex: (text: string) => string };
 }
+
+/** Memory intents do not record their agent; every receipt names this one. */
+export const MEMORY_AGENT = "memory-agent";
 
 const ALL_WALLS: Walls = { webhooks: true, settlements: true, status: true };
 /** Statuses a stale read keeps returning while the status wall is down. */
@@ -228,6 +244,8 @@ export interface MemoryExecution {
   readonly state: ExecState;
   readonly store: ExecutionStore;
   readonly health: RailHealthStore;
+  /** The receipt chain over the same state and locks (needs the `receipts` option). */
+  readonly receipts: ReceiptStore;
   /** Approve an intent the way the trigger does: status `approved` plus its job. */
   approve(intent: Omit<MemIntent, "status">, now: Instant): void;
   topUp(workspaceId: string, naira: bigint): void;
@@ -375,6 +393,7 @@ export function memoryExecution(options: MemoryExecutionOptions = {}): MemoryExe
           currency: settlement.amount.currency,
           txn,
         });
+        seal(s, ws, settlement.intentId);
         return true;
       },
       async settlements(id) {
@@ -429,13 +448,17 @@ export function memoryExecution(options: MemoryExecutionOptions = {}): MemoryExe
         if (i === undefined) return false;
         if (!walls().status) {
           // The guard is down: the move "succeeds" whatever the status was.
-          if (canTransition(i.status, to)) i.status = to;
+          if (canTransition(i.status, to) && i.status !== to) {
+            i.status = to;
+            sealOnStatus(s, ws, id, to);
+          }
           return true;
         }
         if (i.status !== from) return false;
         if (!canTransition(from, to)) refuse(`spend intent cannot go from ${from} to ${to}`);
         i.status = to;
         if (to === "approved") enqueueIn(s, ws, "execute_intent", { intent_id: id }, 0);
+        sealOnStatus(s, ws, id, to);
         return true;
       },
       async attempts(id) {
@@ -482,6 +505,7 @@ export function memoryExecution(options: MemoryExecutionOptions = {}): MemoryExe
         a.providerRef = providerRef;
         a.error = error;
         a.latencyMs = latencyMs;
+        seal(s, ws, id);
         return true;
       },
       async liveCard(id) {
@@ -520,6 +544,7 @@ export function memoryExecution(options: MemoryExecutionOptions = {}): MemoryExe
         const c = s.cards.find((x) => x.id === cardId && x.workspaceId === ws);
         if (c === undefined) return;
         if (c.status === "closed" && status !== "closed") refuse("a closed card stays closed");
+        if (c.status !== status) seal(s, ws, c.intentId);
         c.status = status;
       },
       async recordFailure(id, code, message) {
@@ -571,6 +596,15 @@ export function memoryExecution(options: MemoryExecutionOptions = {}): MemoryExe
         });
       },
     };
+  }
+
+  /** Migration 0017's triggers: every change a receipt records queues a seal job. */
+  function seal(s: ExecState, ws: string, intentId: string) {
+    if (options.receipts !== undefined)
+      enqueueIn(s, ws, "seal_receipt", { intent_id: intentId }, 0);
+  }
+  function sealOnStatus(s: ExecState, ws: string, intentId: string, to: IntentStatus) {
+    if (isReceiptStatus(to) || to === "needs_attention") seal(s, ws, intentId);
   }
 
   function enqueueIn(
@@ -693,6 +727,174 @@ export function memoryExecution(options: MemoryExecutionOptions = {}): MemoryExe
     },
   };
 
+  // --- Receipts (migration 0017) ----------------------------------------------
+
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  /** What a receipt says about a memory intent. Fields memory does not hold are fixed stand-ins. */
+  function factsIn(s: ExecState, ws: string, intentId: string): ReceiptFacts | null {
+    const i = s.intents.find((x) => x.id === intentId && x.workspaceId === ws);
+    if (i === undefined) return null;
+    const settlements = s.settlements.filter(
+      (x) => x.workspaceId === ws && x.intentId === intentId,
+    );
+    return {
+      intent: {
+        id: i.id,
+        agentId: MEMORY_AGENT,
+        mandateId: i.mandateId ?? "none",
+        mandateVersion: 1,
+        rail: i.rail,
+        origin: "agent",
+        amountMinor: i.amountMinor,
+        currency: i.currency,
+        merchant: i.merchant,
+        task: i.task,
+        reason: "memory",
+        submittedAt: iso(0),
+      },
+      payee: null,
+      decisions: [],
+      fx:
+        i.quote === null
+          ? null
+          : {
+              quoteId: `quote-${i.id}`,
+              rateMicro: i.quote.rateMicro,
+              sellMinor: i.quote.sellMinor,
+              buyMinor: i.quote.buyMinor,
+              lockedAt: null,
+            },
+      attempts: s.attempts
+        .filter((a) => a.workspaceId === ws && a.intentId === intentId)
+        .sort((a, b) => a.attemptNo - b.attemptNo)
+        .map((a) => ({
+          attemptNo: a.attemptNo,
+          provider: a.providerId,
+          providerRef: a.providerRef,
+          status: a.status,
+        })),
+      cards: s.cards
+        .filter((c) => c.workspaceId === ws && c.intentId === intentId)
+        .map((c) => ({
+          issuer: c.issuerId,
+          last4: c.last4,
+          limitMinor: c.limitMinor,
+          status: c.status,
+        })),
+      settlements: settlements.map((x) => ({
+        kind: x.kind,
+        amountMinor: x.amountMinor,
+        currency: x.currency,
+        at: iso(x.txn),
+      })),
+      ledgerTransactions: settlements.map((x) => `txn-${x.txn}`),
+      status: i.status,
+    };
+  }
+
+  const chainOf = (s: ExecState, ws: string) =>
+    s.receipts.filter((e) => e.workspaceId === ws).sort((a, b) => (a.seq < b.seq ? -1 : 1));
+
+  function receiptTx(s: ExecState, ws: string): ReceiptTransaction {
+    return {
+      async lockChain() {},
+      async facts(intentId) {
+        return factsIn(s, ws, intentId);
+      },
+      async entriesFor(intentId) {
+        return chainOf(s, ws).filter((e) => e.intentId === intentId);
+      },
+      async head() {
+        const last = chainOf(s, ws).at(-1);
+        return last === undefined ? null : { seq: last.seq, hash: last.hash };
+      },
+      async append(entry) {
+        // The link trigger and constraints of migration 0017.
+        if (entry.workspaceId !== ws) refuse("receipts row-level security");
+        const head = chainOf(s, ws).at(-1);
+        if (entry.seq !== (head?.seq ?? 0n) + 1n) refuse("receipt seq does not follow");
+        if (entry.prevHash !== (head?.hash ?? null)) refuse("receipt prev_hash");
+        const sha = options.receipts?.sha256Hex;
+        if (sha !== undefined && sha(receiptHashInput(entry)) !== entry.hash) {
+          refuse("receipt hash does not match its entry");
+        }
+        if (
+          entry.kind === "receipt" &&
+          s.receipts.some((e) => e.intentId === entry.intentId && e.kind === "receipt")
+        ) {
+          refuse("receipts_one_per_intent_idx");
+        }
+        if (
+          entry.kind === "addendum" &&
+          !s.receipts.some(
+            (e) =>
+              e.workspaceId === ws &&
+              e.seq === entry.receiptSeq &&
+              e.kind === "receipt" &&
+              e.intentId === entry.intentId,
+          )
+        ) {
+          refuse("an addendum must name its intent's receipt");
+        }
+        s.receipts.push({ ...entry });
+      },
+    };
+  }
+
+  const receipts: ReceiptStore = {
+    inWorkspace<T>(workspaceId: WorkspaceId, fn: (tx: ReceiptTransaction) => Promise<T>) {
+      return lock.run(async () => {
+        const draft = clone(state);
+        const result = await fn(receiptTx(draft, workspaceId));
+        state = draft;
+        options.afterCommit?.();
+        return result;
+      });
+    },
+    snapshot(workspaceId) {
+      return lock.run(async (): Promise<ChainSnapshot> => {
+        const entries = chainOf(state, workspaceId).map((e) => ({ ...e }));
+        const waiting = new Set(
+          state.jobs
+            .filter(
+              (j) =>
+                j.workspaceId === workspaceId &&
+                j.kind === "seal_receipt" &&
+                j.status === "pending",
+            )
+            .map((j) => j.payload["intent_id"]),
+        );
+        const current = new Map<string, ReceiptFacts>();
+        for (const i of state.intents) {
+          if (i.workspaceId !== workspaceId || waiting.has(i.id)) continue;
+          const relevant =
+            isReceiptStatus(i.status) ||
+            i.status === "needs_attention" ||
+            entries.some((e) => e.intentId === i.id);
+          const f = relevant ? factsIn(state, workspaceId, i.id) : null;
+          if (f !== null) current.set(i.id, f);
+        }
+        return { entries, current };
+      });
+    },
+    workspaces() {
+      return lock.run(async () => [
+        ...new Set(state.intents.map((i) => i.workspaceId as WorkspaceId)),
+      ]);
+    },
+    receiptOf(workspaceId, intentId) {
+      return lock.run(async () => {
+        const i = state.intents.find((x) => x.id === intentId && x.workspaceId === workspaceId);
+        if (i === undefined) return null;
+        return {
+          agentId: MEMORY_AGENT,
+          entries: chainOf(state, workspaceId).filter((e) => e.intentId === intentId),
+        };
+      });
+    },
+  };
+
   /** app.rail_workspace: the one workspace an event's reference leads to. */
   function workspaceOf(
     s: ExecState,
@@ -753,6 +955,7 @@ export function memoryExecution(options: MemoryExecutionOptions = {}): MemoryExe
     },
     store,
     health,
+    receipts,
     approve(intent, now) {
       state.intents.push({ ...intent, status: "approved" });
       enqueueIn(state, intent.workspaceId, "execute_intent", { intent_id: intent.id }, now);

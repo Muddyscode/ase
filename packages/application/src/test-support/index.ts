@@ -1,6 +1,7 @@
 // Test support for other packages' tests (chaos runs in apps/worker). Not for production code.
 export {
   ConstraintError,
+  MEMORY_AGENT,
   execState,
   memoryExecution,
   type ExecState,

@@ -76,3 +76,16 @@ export {
   decideCharge,
   type AuthoriseDeps,
 } from "./rails/authorise-card-charge";
+
+export * from "./receipts/ports";
+export {
+  getReceipt,
+  sealReceipt,
+  verifyAllChains,
+  verifyReceiptChain,
+  type ReceiptView,
+  type SealDeps,
+  type SealResult,
+  type VerifyDeps,
+  type WorkspaceVerdict,
+} from "./receipts/seal";
