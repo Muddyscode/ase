@@ -133,8 +133,21 @@ export function intentOfReference(reference: string | null): IntentId | null {
   return m?.[1] === undefined ? null : (m[1] as IntentId);
 }
 
-const sameCard = (card: StoredCard, intent: ExecIntent) =>
-  card.intentId === intent.id && card.kind === "single_use";
+/**
+ * Is this the payment's own card, rather than a surplus one from a failed
+ * attempt? A surplus card is closed and never approved (every charge on it
+ * is declined), so the payment's card is the one still open, or one with
+ * an approved charge. Matching on the intent alone is not enough: a
+ * surplus card's "closed" event would void a payment whose card still works.
+ */
+async function isPaymentCard(
+  tx: ExecTransaction,
+  card: StoredCard,
+  intent: ExecIntent,
+): Promise<boolean> {
+  if (card.intentId !== intent.id || card.kind !== "single_use") return false;
+  return card.status !== "closed" || (await tx.firstApproval(card.id)) !== null;
+}
 
 /** Send the intent to a person, recording why (one reason per intent). */
 async function toPerson(
@@ -257,10 +270,17 @@ async function sweepCardIn(
   closedAtIssuer: boolean,
 ): Promise<Instant | null> {
   if (intent.status !== "card_issued") return null;
-  const card = (await tx.cardsFor(intent.id)).find((c) => sameCard(c, intent));
   const quote = intent.lockedQuote;
+  const cards = (await tx.cardsFor(intent.id)).filter((c) => c.kind === "single_use");
+  // The payment's card is the one still open; if every card is closed, none
+  // of them can spend any more.
+  const card = cards.find((c) => c.status !== "closed") ?? cards[0];
   if (card === undefined || quote === null) return null;
-  const approved = await tx.firstApproval(card.id);
+  let approved: Instant | null = null;
+  for (const c of cards) {
+    const at = await tx.firstApproval(c.id);
+    if (at !== null && (approved === null || at < approved)) approved = at;
+  }
   if (approved === null) {
     const dead =
       closedAtIssuer || card.status === "closed" || now >= card.expiresAt + VOID_AFTER_EXPIRY_MS;
@@ -347,7 +367,20 @@ export async function applyWebhook(
       event.cardRef === null ? null : await tx.findCardByRef(hook.providerId, event.cardRef);
     if (card === null) return; // matched by reference, so this does not happen
     const intent = await tx.lockIntent(card.intentId);
-    if (intent === null || intent.rail !== "card" || !sameCard(card, intent)) return;
+    if (intent === null || intent.rail !== "card") return;
+    if (!(await isPaymentCard(tx, card, intent))) {
+      // A surplus card closing is expected. Money moving on one is not:
+      // every charge on it was declined, so a person looks.
+      if (event.kind === "card_capture" || event.kind === "card_refund") {
+        await toPerson(
+          tx,
+          intent,
+          "surplus_card_moved_money",
+          "Money moved on a card that was never the payment's card. Nothing was posted.",
+        );
+      }
+      return;
+    }
     switch (event.kind) {
       case "card_capture":
         await applyCapture(tx, deps, intent, card, event);

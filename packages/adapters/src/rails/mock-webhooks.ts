@@ -9,7 +9,13 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { WebhookReceiver } from "@ase/application";
-import { Money, isRailEventKind, type RailEvent, type RailEventKind } from "@ase/domain";
+import {
+  Money,
+  isRailEventKind,
+  type ChargeRequest,
+  type RailEvent,
+  type RailEventKind,
+} from "@ase/domain";
 
 export const MOCK_SIGNATURE_HEADER = "x-mock-signature";
 export const MOCK_WEBHOOK_SECRET = "mock-webhook-secret";
@@ -42,6 +48,21 @@ export function signEvent(secret: string, event: RailEvent): SignedDelivery {
     currency: event.amount === null ? null : event.amount.currency,
   };
   const rawBody = JSON.stringify(body);
+  return { rawBody, headers: { [MOCK_SIGNATURE_HEADER]: hmac(secret, rawBody) } };
+}
+
+/** A signed authorisation request, as the mock issuer would POST it. */
+export function signAuthorisation(
+  secret: string,
+  req: { readonly requestId: string; readonly cardRef: string; readonly charge: ChargeRequest },
+): SignedDelivery {
+  const rawBody = JSON.stringify({
+    requestId: req.requestId,
+    cardRef: req.cardRef,
+    merchant: req.charge.merchant,
+    amountMinor: req.charge.amountMinor.toString(),
+    currency: req.charge.currency,
+  });
   return { rawBody, headers: { [MOCK_SIGNATURE_HEADER]: hmac(secret, rawBody) } };
 }
 
@@ -81,6 +102,30 @@ export function mockReceiver(secret: string): WebhookReceiver {
         amount = Money.of(BigInt(minor), currency);
       }
       return { eventKey: id, kind: type, reference, cardRef, amount };
+    },
+
+    parseAuthorisation(rawBody) {
+      let v: unknown;
+      try {
+        v = JSON.parse(rawBody);
+      } catch {
+        return null;
+      }
+      if (v === null || typeof v !== "object") return null;
+      const o = v as Record<string, unknown>;
+      const requestId = textOrNull(o["requestId"]);
+      const cardRef = textOrNull(o["cardRef"]);
+      const merchant = textOrNull(o["merchant"]);
+      const minor = o["amountMinor"];
+      const currency = o["currency"];
+      if (typeof requestId !== "string" || typeof cardRef !== "string") return null;
+      if (typeof merchant !== "string" || typeof currency !== "string") return null;
+      if (typeof minor !== "string" || !/^[1-9][0-9]{0,17}$/.test(minor)) return null;
+      return {
+        requestId,
+        cardRef,
+        charge: { merchant, amountMinor: BigInt(minor), currency },
+      };
     },
   };
 }

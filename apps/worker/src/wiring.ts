@@ -27,6 +27,7 @@ import {
   type Rails,
   type Timer,
 } from "@ase/application";
+import { createHash } from "node:crypto";
 import { instant, type ProviderId } from "@ase/domain";
 
 export const systemClock: Clock = { now: () => instant(Date.now()) };
@@ -88,8 +89,22 @@ export function monnifyFromEnv(
   if (new URL(baseUrl).hostname !== "sandbox.monnify.com") {
     throw new Error("MONNIFY_BASE_URL must be the Monnify sandbox (sandbox money only).");
   }
-  return { id: "monnify" as ProviderId, baseUrl, apiKey, secretKey, walletAccountNumber };
+  return {
+    id: "monnify" as ProviderId,
+    baseUrl,
+    apiKey,
+    secretKey,
+    walletAccountNumber,
+    // Header names and size only: enough to check our reading of Monnify's
+    // signature against the first real delivery, without logging a secret.
+    onUnverifiedWebhook: (info) => {
+      console.warn(JSON.stringify({ event: "webhook_unverified", provider: "monnify", ...info }));
+    },
+  };
 }
+
+export const sha256Hex = (text: string): string =>
+  createHash("sha256").update(text, "utf8").digest("hex");
 
 export function workerDeps(
   db: Database,

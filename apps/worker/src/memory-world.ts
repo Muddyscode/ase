@@ -12,6 +12,8 @@ const PAYEE = "55555555-5555-4555-8555-555555555555";
 
 export const CARD_USD = 50_00n;
 export const CARD_NGN = 76_920_00n;
+/** N1,538.40 per dollar: 50 dollars cost exactly N76,920.00. */
+export const CARD_RATE_MICRO = 153_840_000_000n;
 export const TRANSFER_NGN = 25_000_00n;
 export const TOP_UP = 200_000_00n;
 
@@ -44,7 +46,7 @@ export function memoryWorld(): ChaosWorld {
           currency: "USD",
           merchant: "openai.com",
           payeeId: null,
-          quote: { sellMinor: CARD_NGN, buyMinor: CARD_USD },
+          quote: { sellMinor: CARD_NGN, buyMinor: CARD_USD, rateMicro: CARD_RATE_MICRO },
         },
         now,
       );

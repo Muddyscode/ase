@@ -314,15 +314,13 @@ function transaction(sql: Sql, workspaceId: string): ExecTransaction {
          from public.settlement_events where intent_id = $1 order by created_at, id`,
         [intentId],
       );
-      return rows.map(
-        (r): StoredSettlement => ({
-          intentId,
-          kind: r.kind,
-          issuerId: r.issuer_id as ProviderId | null,
-          providerEventKey: r.provider_event_key,
-          amount: Money.of(BigInt(r.amount_minor), r.currency),
-        }),
-      );
+      return rows.map((r): StoredSettlement => ({
+        intentId,
+        kind: r.kind,
+        issuerId: r.issuer_id as ProviderId | null,
+        providerEventKey: r.provider_event_key,
+        amount: Money.of(BigInt(r.amount_minor), r.currency),
+      }));
     },
 
     async webhook(id) {
