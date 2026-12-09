@@ -3,6 +3,7 @@
 import { memoryExecution, type MemoryExecutionOptions } from "@ase/application/test-support";
 import { Money, instant, type Instant, type IntentId, type WorkspaceId } from "@ase/domain";
 import type { ChaosWorld, Observed, Run } from "./chaos";
+import { sha256Hex } from "./wiring";
 
 const WS = "11111111-1111-4111-8111-111111111111";
 const CARD = "22222222-2222-4222-8222-222222222222";
@@ -18,12 +19,13 @@ export const TRANSFER_NGN = 25_000_00n;
 export const TOP_UP = 200_000_00n;
 
 export function memoryWorld(options: MemoryExecutionOptions = {}): ChaosWorld {
-  const mem = memoryExecution(options);
+  const mem = memoryExecution({ receipts: { sha256Hex }, ...options });
   const sum = (currency: "NGN" | "USD") =>
     mem.state.entries.filter((e) => e.currency === currency).reduce((s, e) => s + e.minor, 0n);
   return {
     store: mem.store,
     health: mem.health,
+    receipts: mem.receipts,
     async newRun(now: Instant): Promise<Run> {
       mem.topUp(WS, TOP_UP);
       mem.state.payees.push({

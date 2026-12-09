@@ -21,14 +21,19 @@ import {
   confirmPayout,
   receiveWebhook,
   runWorker,
+  verifyReceiptChain,
   type ExecTransaction,
   type ExecutionDeps,
   type ExecutionStore,
   type RailHealthStore,
+  type ReceiptStore,
   type Timer,
 } from "@ase/application";
 import { instant, type Instant, type IntentId, type WorkspaceId } from "@ase/domain";
-import { mockRails, sha256Hex, type MockRails } from "./wiring";
+import { mockRails, receiptKeyring, sha256Hex, type MockRails } from "./wiring";
+
+/** One receipt key for every chaos run in this process. */
+export const CHAOS_KEYS = receiptKeyring({});
 
 /** What one run's world looks like at the end, read straight from the store. */
 export interface Observed {
@@ -70,6 +75,8 @@ export interface Run {
 export interface ChaosWorld {
   readonly store: ExecutionStore;
   readonly health: RailHealthStore;
+  /** The receipt chain over the same database (ADR 0011). */
+  readonly receipts: ReceiptStore;
   /** Approve a fresh card payment and transfer in a fresh workspace, at `now`. */
   newRun(now: Instant): Promise<Run>;
   /** When the next pending job in this run's workspace is due; null if none. */
@@ -122,6 +129,9 @@ export interface RunResult {
   /** Replay only: webhook copies delivered, and the distinct events among them. */
   readonly deliveries: number;
   readonly events: number;
+  /** Entries sealed in this run's chain, and whether it verified. */
+  readonly receiptEntries: number;
+  readonly chainVerified: boolean;
   readonly problems: readonly string[];
 }
 
@@ -176,7 +186,14 @@ export async function chaosRun(world: ChaosWorld, options: ChaosOptions): Promis
     refPrefix: `run${options.seed}`,
     ...(options.authoriseTimer === undefined ? {} : { authoriseTimer: options.authoriseTimer }),
   });
-  const deps: ExecutionDeps = { store, health: world.health, rails, clock, timer: fastTimer };
+  const deps: ExecutionDeps = {
+    store,
+    health: world.health,
+    rails,
+    clock,
+    timer: fastTimer,
+    seal: { receipts: world.receipts, signer: CHAOS_KEYS.signer, clock, sha256Hex },
+  };
 
   const run = await world.newRun(clock.now());
   const problems: string[] = [];
@@ -443,6 +460,25 @@ export async function chaosRun(world: ChaosWorld, options: ChaosOptions): Promis
     problems.push(`wallet is ${observed.wallet}, expected ${run.topUp - spent - held}`);
   }
 
+  // Every outcome ends in exactly one receipt, and the chain verifies
+  // (ADR 0011, 2.9 step 3), whatever crashed or ran twice on the way.
+  const chain = await verifyReceiptChain(
+    { receipts: world.receipts, keys: CHAOS_KEYS.keys, sha256Hex },
+    run.workspaceId,
+  );
+  if (!chain.ok) problems.push(`receipt chain: ${chain.code} at ${String(chain.seq)}`);
+  const sealed = (await world.receipts.snapshot(run.workspaceId)).entries;
+  for (const [intentId, status] of [
+    [run.cardIntentId, observed.cardStatus],
+    [run.transferIntentId, observed.transferStatus],
+  ] as const) {
+    const receipts = sealed.filter((e) => e.intentId === intentId && e.kind === "receipt").length;
+    // needs_attention is a question, not an outcome: it has a receipt only
+    // if the payment reached one before (ADR 0011, 2.5).
+    const ok = status === "needs_attention" ? receipts <= 1 : receipts === 1;
+    if (!ok) problems.push(`${receipts} receipts for ${intentId}, which is ${status}`);
+  }
+
   return {
     seed: options.seed,
     endedAt: t,
@@ -453,6 +489,8 @@ export async function chaosRun(world: ChaosWorld, options: ChaosOptions): Promis
     strayCardChargesApproved,
     deliveries,
     events: delivered.size,
+    receiptEntries: sealed.length,
+    chainVerified: chain.ok,
     problems,
   };
 }
@@ -469,6 +507,9 @@ export interface ChaosSummary {
   readonly events: number;
   /** Runs where some effect on money was recorded more than once. */
   readonly doubleEffects: number;
+  /** Receipt entries sealed across all runs, and runs whose chain failed to verify. */
+  readonly receiptEntries: number;
+  readonly brokenChains: number;
   readonly outcomes: Readonly<Record<string, number>>;
   readonly failures: readonly RunResult[];
 }
@@ -487,6 +528,8 @@ export async function chaos(
   let deliveries = 0;
   let events = 0;
   let doubleEffects = 0;
+  let receiptEntries = 0;
+  let brokenChains = 0;
   let startAt = options.startAt ?? 0;
   for (let i = 0; i < runs; i++) {
     const r = await chaosRun(await world(), {
@@ -504,6 +547,8 @@ export async function chaos(
     deliveries += r.deliveries;
     events += r.events;
     if (Object.values(r.observed.settlements).some((n) => n > 1)) doubleEffects += 1;
+    receiptEntries += r.receiptEntries;
+    if (!r.chainVerified) brokenChains += 1;
     if (r.problems.length > 0) failures.push(r);
   }
   return {
@@ -515,6 +560,8 @@ export async function chaos(
     deliveries,
     events,
     doubleEffects,
+    receiptEntries,
+    brokenChains,
     outcomes,
     failures,
   };

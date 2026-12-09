@@ -5,7 +5,13 @@
  * owner, which is a test's privilege only.
  */
 import { randomUUID } from "node:crypto";
-import { postgresExecutionStore, postgresRailHealth, type Database, type Sql } from "@ase/adapters";
+import {
+  postgresExecutionStore,
+  postgresRailHealth,
+  postgresReceiptStore,
+  type Database,
+  type Sql,
+} from "@ase/adapters";
 import { Money, instant, type IntentId, type WorkspaceId } from "@ase/domain";
 import type { ChaosWorld, Observed, Run } from "./chaos";
 
@@ -41,6 +47,7 @@ export function postgresWorld(owner: Database, app: Database): ChaosWorld {
   return {
     store: postgresExecutionStore(app),
     health: postgresRailHealth(app),
+    receipts: postgresReceiptStore(app),
 
     async newRun(): Promise<Run> {
       const ws = randomUUID();

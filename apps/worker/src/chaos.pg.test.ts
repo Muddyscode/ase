@@ -55,6 +55,9 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("chaos on real
     expect(summary.duplicateLiveCards).toBe(0);
     expect(summary.duplicateTransfers).toBe(0);
     expect(summary.strayCardChargesApproved).toBe(0);
+    // ADR 0011: every run's receipt chain verifies, with real signatures.
+    expect(summary.brokenChains).toBe(0);
+    expect(summary.receiptEntries).toBeGreaterThan(0);
     expect(summary.failures.map((f) => ({ seed: f.seed, problems: f.problems }))).toEqual([]);
     expect(summary.outcomes["card voided, transfer settled"] ?? 0).toBeGreaterThan(60);
   }, 600_000);
@@ -76,6 +79,7 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("chaos on real
     console.log(JSON.stringify({ ...summary, failures: summary.failures.length }, null, 2));
     expect(summary.failures.map((f) => ({ seed: f.seed, problems: f.problems }))).toEqual([]);
     expect(summary.doubleEffects).toBe(0);
+    expect(summary.brokenChains).toBe(0);
     expect(summary.deliveries).toBeGreaterThan(summary.events);
   }, 600_000);
 });

@@ -7,9 +7,10 @@ import { freshDatabase } from "@ase/db/test-support";
 import { CLOSED, instant, type MandateId, type PayeeId, type ProviderId } from "@ase/domain";
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { chaos } from "./chaos";
+import { verifyReceiptChain } from "@ase/application";
+import { CHAOS_KEYS, chaos, chaosRun } from "./chaos";
 import { postgresWorld } from "./postgres-world";
-import { monnifyFromEnv, workerDeps } from "./wiring";
+import { monnifyFromEnv, receiptKeyring, sha256Hex, workerDeps } from "./wiring";
 import { appDatabase, ownerDatabase } from "./test-support/pglite";
 import type { ChaosWorld, Run } from "./chaos";
 
@@ -281,5 +282,112 @@ describe("the mock webhook secret in the wiring", () => {
     });
     const receiver = deps.rails.issuers[0]?.webhooks;
     expect(receiver?.verify(forged.rawBody, forged.headers)).toBe(false);
+  });
+});
+
+describe("receipts on PGlite (ADR 0011, 2.9)", () => {
+  const verify = (run: Run) =>
+    verifyReceiptChain(
+      { receipts: world.receipts, keys: CHAOS_KEYS.keys, sha256Hex },
+      run.workspaceId,
+    );
+
+  /** As the database owner: switch the triggers off, change a row, switch them back on. */
+  async function asOwnerWithTriggersOff(sql: string, params: unknown[]) {
+    await owner.transaction(async (tx) => {
+      await tx.query("alter table receipts disable trigger user");
+      await tx.query(sql, params);
+      await tx.query("alter table receipts enable trigger user");
+    });
+  }
+
+  async function sealedRun(seed: number): Promise<Run> {
+    const r = await chaosRun(world, { seed, replay: true });
+    expect(r.problems).toEqual([]);
+    expect(r.chainVerified).toBe(true);
+    // chaosRun made its own workspace; find it from the newest receipts.
+    const [row] = await owner.query<{ workspace_id: string }>(
+      "select workspace_id from receipts order by created_at desc, seq desc limit 1",
+    );
+    const workspaceId = row?.workspace_id ?? "";
+    const intents = await owner.query<{ id: string; rail: string }>(
+      "select id, rail from spend_intents where workspace_id = $1",
+      [workspaceId],
+    );
+    return {
+      workspaceId,
+      cardIntentId: intents.find((i) => i.rail === "card")?.id ?? "",
+      transferIntentId: intents.find((i) => i.rail === "transfer")?.id ?? "",
+    } as unknown as Run;
+  }
+
+  it("seals real rows with real signatures, and the chain verifies", async () => {
+    const run = await sealedRun(7001);
+    const rows = await owner.query<{ kind: string; body: { facts: { intent: { id: string } } } }>(
+      "select kind, body from receipts where workspace_id = $1 order by seq",
+      [run.workspaceId],
+    );
+    expect(rows.filter((r) => r.kind === "receipt")).toHaveLength(2);
+    expect(rows.map((r) => r.body.facts.intent.id)).toContain(run.cardIntentId);
+    expect(await verify(run)).toMatchObject({ ok: true });
+  }, 60_000);
+
+  it("finds an amount edited with the triggers off", async () => {
+    const run = await sealedRun(7002);
+    await asOwnerWithTriggersOff(
+      `update receipts set canonical = replace(canonical, '"amount_minor":"', '"amount_minor":"9')
+       where workspace_id = $1 and seq = 1`,
+      [run.workspaceId],
+    );
+    expect(await verify(run)).toMatchObject({ ok: false, code: "hash_mismatch", seq: 1n });
+  }, 60_000);
+
+  it("finds a rewrite whose hashes were all recomputed: only the signature gives it away", async () => {
+    const run = await sealedRun(7003);
+    await asOwnerWithTriggersOff(
+      `update receipts set
+         canonical = replace(canonical, '"task":"', '"task":"not '),
+         hash = encode(sha256(convert_to('ase-receipt-v1' || chr(10) || workspace_id::text
+           || chr(10) || seq::text || chr(10) || coalesce(prev_hash, '') || chr(10)
+           || replace(canonical, '"task":"', '"task":"not '), 'UTF8')), 'hex')
+       where workspace_id = $1 and seq = (select max(seq) from receipts where workspace_id = $1)`,
+      [run.workspaceId],
+    );
+    const result = await verify(run);
+    expect(result).toMatchObject({ ok: false, code: "bad_signature" });
+  }, 60_000);
+
+  it("finds the last entry deleted", async () => {
+    const run = await sealedRun(7004);
+    await asOwnerWithTriggersOff(
+      `delete from receipts
+       where workspace_id = $1 and seq = (select max(seq) from receipts where workspace_id = $1)`,
+      [run.workspaceId],
+    );
+    const result = await verify(run);
+    expect(result.ok).toBe(false);
+    expect(["missing_receipt", "stale_receipt"]).toContain(result.ok ? "" : result.code);
+  }, 60_000);
+});
+
+describe("receiptKeyring", () => {
+  it("refuses to run hosted without a signing key", () => {
+    expect(() => receiptKeyring({ NODE_ENV: "production" })).toThrow(/RECEIPT_SIGNING_KEY/);
+    expect(() => receiptKeyring({ VERCEL: "1" })).toThrow(/RECEIPT_SIGNING_KEY/);
+  });
+
+  it("uses the key it is given, and still knows the older public keys", () => {
+    const seed = Buffer.alloc(32, 7).toString("base64");
+    const older = receiptKeyring({}).signer;
+    const ring = receiptKeyring({
+      NODE_ENV: "production",
+      RECEIPT_SIGNING_KEY: seed,
+      RECEIPT_PUBLIC_KEYS: ` ${older.publicKey.publicKey} `,
+    });
+    expect(ring.ephemeral).toBe(false);
+    expect(ring.signer.keyId).toBe(receiptKeyring({ RECEIPT_SIGNING_KEY: seed }).signer.keyId);
+    expect(ring.keys.publicKeys().map((k) => k.keyId)).toEqual([ring.signer.keyId, older.keyId]);
+    const hash = "a".repeat(64);
+    expect(ring.keys.verify(older.keyId, hash, older.sign(hash))).toBe("ok");
   });
 });

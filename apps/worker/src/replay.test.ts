@@ -22,6 +22,9 @@ describe("the replay proof on the memory store", () => {
     expect(summary.doubleEffects).toBe(0);
     expect(summary.duplicateTransfers).toBe(0);
     expect(summary.duplicateLiveCards).toBe(0);
+    // Every run's receipt chain verified (ADR 0011, 2.9), refunds and reversals as addenda.
+    expect(summary.brokenChains).toBe(0);
+    expect(summary.receiptEntries).toBeGreaterThan(2 * summary.runs);
     // Not vacuous: copies really were replayed, and every path was taken.
     expect(summary.deliveries).toBeGreaterThan(2 * summary.events);
     for (const outcome of [
