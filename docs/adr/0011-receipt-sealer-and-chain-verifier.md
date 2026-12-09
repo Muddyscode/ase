@@ -1,6 +1,7 @@
 # ADR 0011: Receipt sealer and chain verifier
 
-- Status: Proposed (2026-12-09). Waiting for the owner's answers in section 6.
+- Status: Accepted (2026-12-09). Q1 to Q5 as recommended: (b), (a), (a),
+  (a), (a).
 - Unit: 10
 - Builds on: ADR 0002 (ledger), ADR 0005 (schema, RLS, the `receipts`
   table of migration 0006), ADR 0009 (outbox, worker), ADR 0010
