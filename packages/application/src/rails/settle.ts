@@ -49,6 +49,8 @@ import type {
 export const MAX_WEBHOOK_BYTES = 64 * 1024;
 /** An approved card with no capture after this long goes to a person (ADR 0010, A6). */
 export const NO_CAPTURE_LIMIT_MS = 7 * 24 * 60 * 60_000;
+/** A refund that arrived before its capture looks again after this long. */
+export const REFUND_WAIT_MS = 60_000;
 
 // --- Intake ------------------------------------------------------------------
 
@@ -236,7 +238,17 @@ async function applyRefund(
   const sum = (kind: string) =>
     all.filter((s) => s.kind === kind).reduce((n, s) => n + s.amount.minor, 0n);
   const captured = sum("card_capture");
-  if (captured === 0n) return; // no capture yet; the hold is still whole
+  if (captured === 0n) {
+    // The card stopped waiting for a capture (voided, or with a person):
+    // money came back that we never paid out. A person looks.
+    await toPerson(
+      tx,
+      intent,
+      "refund_without_capture",
+      "A refund arrived for a card with no capture. Nothing was posted.",
+    );
+    return;
+  }
   if (sum("card_refund") + amount.minor > captured) {
     await toPerson(
       tx,
@@ -310,7 +322,7 @@ async function sweepCardIn(
   await toPerson(
     tx,
     intent,
-    "no_capture_after_7_days",
+    "no_capture_after_seven_days",
     "A charge was approved but never captured after 7 days. The hold stays; a person decides.",
   );
   return null;
@@ -341,33 +353,52 @@ export async function applyWebhook(
   const id = payload["webhook_id"];
   if (typeof id !== "string") throw new BadJobError("apply_webhook needs webhook_id");
 
-  // Payouts: mark it applied, then ask the provider. If we crash between,
-  // the re-query timetable still asks: a lost hint only costs speed.
+  // Payouts: the event is only a hint to ask the provider. In flight, the
+  // hint is marked applied first: the re-query timetable asks anyway, so a
+  // crash between only costs speed. Once settled nothing else would ask, so
+  // the hint stays queued until the provider gives a definite answer.
   const payout = await deps.store.inWorkspace(ws, async (tx) => {
     const hook = await tx.webhook(id);
     if (hook === null || hook.state !== "queued" || hook.event === null) return null;
     const event = hook.event;
     if (event.kind !== "payout_update") return { card: true as const };
+    const intentId = intentOfReference(event.reference);
+    const intent = intentId === null ? null : await tx.lockIntent(intentId);
+    if (intent !== null && intent.rail !== "card" && intent.status === "settled") {
+      return { card: false as const, settled: true, intentId: intent.id };
+    }
     if (!(await tx.finishWebhook(id))) return null;
-    return { card: false as const, intentId: intentOfReference(event.reference) };
+    return { card: false as const, settled: false, intentId };
   });
   if (payout === null) return DONE;
   if (!payout.card) {
-    if (payout.intentId !== null) await askAboutPayout(deps, ws, payout.intentId);
+    if (payout.intentId === null) return DONE;
+    if (payout.settled) await checkReversal(deps, ws, id, payout.intentId);
+    else await confirmPayout(deps, ws, payout.intentId);
     return DONE;
   }
 
   // Cards: the event is the record, applied with the webhook's own state change.
-  await deps.store.inWorkspace(ws, async (tx) => {
+  const wait = await deps.store.inWorkspace(ws, async (tx) => {
     const hook = await tx.webhook(id);
-    if (hook === null || hook.state !== "queued" || hook.event === null) return;
+    if (hook === null || hook.state !== "queued" || hook.event === null) return false;
     const event = hook.event;
-    if (!(await tx.finishWebhook(id))) return;
     const card =
       event.cardRef === null ? null : await tx.findCardByRef(hook.providerId, event.cardRef);
-    if (card === null) return; // matched by reference, so this does not happen
-    const intent = await tx.lockIntent(card.intentId);
-    if (intent === null || intent.rail !== "card") return;
+    const intent = card === null ? null : await tx.lockIntent(card.intentId);
+    // Webhooks arrive in any order. A refund that beats its capture waits
+    // (unapplied) until the capture lands, or the card stops waiting for one.
+    if (
+      event.kind === "card_refund" &&
+      card !== null &&
+      intent?.status === "card_issued" &&
+      (await isPaymentCard(tx, card, intent))
+    ) {
+      return true;
+    }
+    if (!(await tx.finishWebhook(id))) return false;
+    if (card === null || intent === null) return false; // matched by reference, so this does not happen
+    if (intent.rail !== "card") return false;
     if (!(await isPaymentCard(tx, card, intent))) {
       // A surplus card closing is expected. Money moving on one is not:
       // every charge on it was declined, so a person looks.
@@ -379,52 +410,58 @@ export async function applyWebhook(
           "Money moved on a card that was never the payment's card. Nothing was posted.",
         );
       }
-      return;
+      return false;
     }
     switch (event.kind) {
       case "card_capture":
         await applyCapture(tx, deps, intent, card, event);
-        return;
+        return false;
       case "card_refund":
         await applyRefund(tx, intent, card, event);
-        return;
+        return false;
       case "card_closed": {
         const next = await sweepCardIn(tx, intent, deps.clock.now(), true);
         if (next !== null) await tx.enqueue("sweep_card", { intent_id: intent.id }, next);
-        return;
+        return false;
       }
       case "payout_update":
-        return;
+        return false;
     }
   });
-  return DONE;
+  return wait ? { kind: "retry", at: instant(deps.clock.now() + REFUND_WAIT_MS) } : DONE;
 }
 
 /**
- * A payout webhook arrived: ask the provider now. While the payment is in
- * flight that is the Unit 8 re-query; once settled, it is a check for a
- * reversal, which only the provider's own answer can confirm.
+ * A hint about a settled payout: ask the provider whether it came back. A
+ * reversal is posted in the same transaction that marks the hint applied.
+ * No answer throws, so the job asks again with backoff (and after the
+ * worker's last try, the dead job is there for a person to see).
  */
-async function askAboutPayout(deps: ExecutionDeps, ws: WorkspaceId, intentId: IntentId) {
+async function checkReversal(
+  deps: ExecutionDeps,
+  ws: WorkspaceId,
+  webhookId: string,
+  intentId: IntentId,
+): Promise<void> {
   const snap = await deps.store.inWorkspace(ws, async (tx) => {
     const intent = await tx.lockIntent(intentId);
-    if (intent === null) return null;
     const winner = (await tx.attempts(intentId)).find((a) => a.status === "succeeded");
-    return { intent, winner };
+    return intent === null ? null : { intent, winner };
   });
-  if (snap === null || snap.intent.rail === "card") return;
-  if (snap.intent.status !== "settled") {
-    await confirmPayout(deps, ws, intentId);
+  const winner = snap?.winner;
+  const rail = snap?.intent.rail;
+  const provider =
+    winner === undefined
+      ? undefined
+      : rail === "transfer"
+        ? deps.rails.transfers.find((t) => t.id === winner.providerId)
+        : rail === "bill"
+          ? deps.rails.billers.find((b) => b.id === winner.providerId)
+          : undefined;
+  if (winner === undefined || provider === undefined) {
+    await deps.store.inWorkspace(ws, (tx) => tx.finishWebhook(webhookId));
     return;
   }
-  const winner = snap.winner;
-  if (winner === undefined) return;
-  const rail = snap.intent.rail;
-  const provider =
-    rail === "transfer"
-      ? deps.rails.transfers.find((t) => t.id === winner.providerId)
-      : deps.rails.billers.find((b) => b.id === winner.providerId);
-  if (provider === undefined) return;
   const answer = await Promise.race([
     ("getTransfer" in provider
       ? provider.getTransfer(winner.idempotencyKey, 10_000)
@@ -432,8 +469,13 @@ async function askAboutPayout(deps: ExecutionDeps, ws: WorkspaceId, intentId: In
     ).catch(() => null),
     deps.timer.after(10_250).elapsed.then(() => null),
   ]);
-  if (answer?.status !== "reversed") return;
+  const status = answer?.status;
+  if (status !== "succeeded" && status !== "reversed" && status !== "failed") {
+    throw new Error("no answer about a settled payout; asking again");
+  }
   await deps.store.inWorkspace(ws, async (tx) => {
+    if (!(await tx.finishWebhook(webhookId))) return;
+    if (status !== "reversed") return;
     const intent = await tx.lockIntent(intentId);
     if (intent !== null) await reversePayoutIn(tx, intent);
   });

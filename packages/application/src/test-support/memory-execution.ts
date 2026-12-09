@@ -216,6 +216,13 @@ export interface MemoryExecutionOptions {
 }
 
 const ALL_WALLS: Walls = { webhooks: true, settlements: true, status: true };
+/** Statuses a stale read keeps returning while the status wall is down. */
+const STALE_STATUSES: ReadonlySet<string> = new Set([
+  "sending",
+  "confirming",
+  "card_issued",
+  "settled",
+]);
 
 export interface MemoryExecution {
   readonly state: ExecState;
@@ -323,8 +330,14 @@ export function memoryExecution(options: MemoryExecutionOptions = {}): MemoryExe
           frozen.delete(id);
           return exec(i);
         }
-        if (!frozen.has(id)) frozen.set(id, i.status);
-        return exec({ ...i, status: frozen.get(id) ?? i.status });
+        // The guard is down: a racing worker read the status before another
+        // committed. Simulated where it matters for money: once a payment is
+        // read as paying, issued or settled, later readers see that same
+        // status, so every settlement path can run again.
+        const seen = frozen.get(id);
+        if (seen !== undefined) return exec({ ...i, status: seen });
+        if (STALE_STATUSES.has(i.status)) frozen.set(id, i.status);
+        return exec(i);
       },
       async lockWallet() {},
       async balance(kind, currency) {
@@ -510,6 +523,7 @@ export function memoryExecution(options: MemoryExecutionOptions = {}): MemoryExe
         c.status = status;
       },
       async recordFailure(id, code, message) {
+        if (!/^[a-z_]{1,64}$/.test(code)) refuse("intent_failures_code_check");
         if (s.failures.some((f) => f.intentId === id)) refuse("intent_failures_intent_id_key");
         s.failures.push({ workspaceId: ws, intentId: id, code, message });
       },

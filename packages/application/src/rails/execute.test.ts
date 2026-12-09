@@ -442,7 +442,7 @@ describe("executeIntent, transfers", () => {
     t += CONFIRM_GIVE_UP_MS;
     await confirmPayout(d, WS, PAYOUT);
     expect(status(PAYOUT)).toBe("needs_attention");
-    expect(failure(PAYOUT)).toBe("unconfirmed_after_30_min");
+    expect(failure(PAYOUT)).toBe("unconfirmed_after_thirty_minutes");
     expect(p.sends + q.sends).toBe(1);
     expect(hold()).toBe(TRANSFER_NGN + PAYOUT_FEE_RESERVE_MINOR); // never released on a guess
   });
