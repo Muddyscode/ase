@@ -2,13 +2,14 @@
  * The Postgres stores on PGlite, as ase_app: the rules the memory store
  * copies must hold in the real SQL too. Then a chaos batch through them.
  */
+import { MOCK_WEBHOOK_SECRET, signEvent, systemTimer } from "@ase/adapters";
 import { freshDatabase } from "@ase/db/test-support";
 import { CLOSED, instant, type MandateId, type PayeeId, type ProviderId } from "@ase/domain";
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chaos } from "./chaos";
 import { postgresWorld } from "./postgres-world";
-import { monnifyFromEnv } from "./wiring";
+import { monnifyFromEnv, workerDeps } from "./wiring";
 import { appDatabase, ownerDatabase } from "./test-support/pglite";
 import type { ChaosWorld, Run } from "./chaos";
 
@@ -266,4 +267,19 @@ describe("the replay proof on PGlite", () => {
     expect(summary.doubleEffects).toBe(0);
     expect(summary.deliveries).toBeGreaterThan(summary.events);
   }, 300_000);
+});
+
+describe("the mock webhook secret in the wiring", () => {
+  it("is never the repo's test secret unless the environment sets one", () => {
+    const deps = workerDeps(appDatabase(pg), systemTimer);
+    const forged = signEvent(MOCK_WEBHOOK_SECRET, {
+      eventKey: "forged-1",
+      kind: "card_capture",
+      reference: null,
+      cardRef: "x",
+      amount: null,
+    });
+    const receiver = deps.rails.issuers[0]?.webhooks;
+    expect(receiver?.verify(forged.rawBody, forged.headers)).toBe(false);
+  });
 });

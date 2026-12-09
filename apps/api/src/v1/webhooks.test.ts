@@ -117,6 +117,21 @@ describe("POST /v1/webhooks/:rail/:provider", () => {
     expect(unknown.status).toBe(404);
     const big = await post("/v1/webhooks/card/mock-issuer-a", "x".repeat(70_000), capture.headers);
     expect(big.status).toBe(413);
+    // No declared length: the stream is cut off at the limit, not read whole.
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let i = 0; i < 100; i++) controller.enqueue(new Uint8Array(1_024));
+        controller.close();
+      },
+    });
+    const chunked = await app.request("/v1/webhooks/card/mock-issuer-a", {
+      method: "POST",
+      body: stream,
+      headers: capture.headers,
+      // Node's fetch needs this for a streamed body.
+      duplex: "half",
+    });
+    expect(chunked.status).toBe(413);
     expect(mem.state.webhooks).toHaveLength(0);
   });
 });

@@ -5,6 +5,7 @@
  */
 import {
   Money,
+  PAYOUT_FEE_RESERVE_MINOR,
   instant,
   type Currency,
   type Instant,
@@ -109,6 +110,7 @@ function issuer(): IssuerAdapter & { refs: string[] } {
 function transfers(): TransferAdapter & {
   reversed: boolean;
   answering: boolean;
+  feeMinor: bigint;
   sent: Set<string>;
 } {
   const sent = new Set<string>();
@@ -116,6 +118,7 @@ function transfers(): TransferAdapter & {
     id: "apay" as ProviderId,
     webhooks: receiver,
     reversed: false,
+    feeMinor: FEE,
     /** Off: status queries go unanswered, as while the send is still unclear. */
     answering: false,
     sent,
@@ -129,7 +132,7 @@ function transfers(): TransferAdapter & {
     async getTransfer(reference: string): Promise<PayoutResult> {
       if (!a.answering) return { status: "unknown" };
       if (!sent.has(reference)) return { status: "failed", retryable: false, reason: "none" };
-      const fee = Money.of(FEE, "NGN");
+      const fee = Money.of(a.feeMinor, "NGN");
       return a.reversed
         ? { status: "reversed", providerRef: "apay-1", fee }
         : { status: "succeeded", providerRef: "apay-1", fee };
@@ -465,6 +468,17 @@ describe("transfers", () => {
     expect(bal("fees")).toBe(FEE);
     expect(bal("hold")).toBe(0n);
     expect(bal("wallet")).toBe(TOP_UP - TRANSFER_NGN - FEE);
+  });
+
+  it("a fee above the reserve posts only the reserve and goes to a person", async () => {
+    payouts.feeMinor = 50_000_00n; // a misread: N50,000.00
+    const reference = await sentTransfer();
+    await intake("transfer", "apay", { key: "w1", kind: "payout_update", reference });
+    await drain();
+    expect(status(PAYOUT)).toBe("needs_attention");
+    expect(mem.state.failures.find((f) => f.intentId === PAYOUT)?.code).toBe("fee_above_reserve");
+    expect(bal("fees")).toBe(PAYOUT_FEE_RESERVE_MINOR);
+    expect(bal("wallet")).toBe(TOP_UP - TRANSFER_NGN - PAYOUT_FEE_RESERVE_MINOR);
   });
 
   it("a lying webhook changes nothing: the provider has no such transfer", async () => {
