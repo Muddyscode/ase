@@ -183,13 +183,15 @@ describe("everything else", () => {
     ],
     [
       "a second receipt with no previous hash",
-      `insert into receipts (workspace_id, intent_id, seq, body, hash)
-       values ('{workspaceId}', '{transferIntentId}', 2, '{}', '${"a".repeat(64)}')`,
+      `insert into receipts (workspace_id, intent_id, seq, kind, canonical, hash, signature, key_id)
+       values ('{workspaceId}', '{transferIntentId}', 2, 'receipt', '{}', '${"a".repeat(64)}',
+         '${"A".repeat(86)}==', '0123456789abcdef')`,
     ],
     [
       "a receipt seq used twice",
-      `insert into receipts (workspace_id, intent_id, seq, body, hash)
-       values ('{workspaceId}', '{transferIntentId}', 1, '{}', '${"a".repeat(64)}')`,
+      `insert into receipts (workspace_id, intent_id, seq, kind, canonical, hash, signature, key_id)
+       values ('{workspaceId}', '{transferIntentId}', 1, 'receipt', '{}', '${"a".repeat(64)}',
+         '${"A".repeat(86)}==', '0123456789abcdef')`,
     ],
     [
       "a zero ledger line",

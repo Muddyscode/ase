@@ -2,10 +2,26 @@
  * One complete workspace: a row in every table, inserted as the database
  * owner (which bypasses RLS), so RLS tests can count what each actor sees.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 
 const hex64 = (c: string) => c.repeat(64).slice(0, 64);
+
+/** A receipt hash as the link trigger recomputes it (migration 0017). */
+export function receiptHash(
+  workspaceId: string,
+  seq: number,
+  prevHash: string | null,
+  canonical: string,
+): string {
+  return createHash("sha256")
+    .update(`ase-receipt-v1\n${workspaceId}\n${seq}\n${prevHash ?? ""}\n${canonical}`, "utf8")
+    .digest("hex");
+}
+
+/** A well-formed signature and key id: the database checks their shape, the verifier their truth. */
+export const FAKE_SIGNATURE = `${"A".repeat(86)}==`;
+export const FAKE_KEY_ID = "0123456789abcdef";
 
 export interface SeededWorkspace {
   readonly workspaceId: string;
@@ -168,9 +184,15 @@ export async function seedWorkspace(db: PGlite, name: string): Promise<SeededWor
       [s.workspaceId, s.cardId, s.cardIntentId],
     );
     await q(
-      `insert into receipts (workspace_id, intent_id, seq, body, hash)
-       values ($1, $2, 1, '{}', $3)`,
-      [s.workspaceId, s.cardIntentId, hex64("d")],
+      `insert into receipts (workspace_id, intent_id, seq, kind, canonical, hash, signature, key_id)
+       values ($1, $2, 1, 'receipt', '{}', $3, $4, $5)`,
+      [
+        s.workspaceId,
+        s.cardIntentId,
+        receiptHash(s.workspaceId, 1, null, "{}"),
+        FAKE_SIGNATURE,
+        FAKE_KEY_ID,
+      ],
     );
     await q(`insert into outbox (workspace_id, kind, payload) values ($1, 'issue_card', '{}')`, [
       s.workspaceId,
