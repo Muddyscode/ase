@@ -80,22 +80,53 @@ function checkName(c: CheckJson): string {
   return parts.join(":");
 }
 
+/** Rows grouped by intent, keeping the order the query gave them. */
+function byIntent<R extends { intent_id: string }>(rows: readonly R[]): Map<string, R[]> {
+  const out = new Map<string, R[]>();
+  for (const r of rows) {
+    const list = out.get(r.intent_id);
+    if (list === undefined) out.set(r.intent_id, [r]);
+    else list.push(r);
+  }
+  return out;
+}
+
+/** Intents per batch when reading facts for a whole chain: one round trip per table per batch. */
+const FACTS_BATCH = 1000;
+
 /** The receipt's facts for one intent, read as of this transaction. */
 async function readFacts(sql: Sql, intentId: string): Promise<ReceiptFacts | null> {
-  const [i] = await sql.query<IntentRow>(
+  return (await readFactsMany(sql, [intentId])).get(intentId) ?? null;
+}
+
+/**
+ * The facts for many intents at once: seven queries, whatever the number of
+ * intents, instead of seven per intent (Optimizer, Unit 10). The ids go as
+ * one comma-separated text parameter, as in the intent store.
+ */
+async function readFactsMany(
+  sql: Sql,
+  intentIds: readonly string[],
+): Promise<Map<string, ReceiptFacts>> {
+  const out = new Map<string, ReceiptFacts>();
+  if (intentIds.length === 0) return out;
+  const ids = intentIds.join(",");
+  const IN_IDS = "any(string_to_array($1, ',')::uuid[])";
+
+  const intents = await sql.query<IntentRow>(
     `select i.id, i.agent_id, i.mandate_id, m.version as mandate_version, i.rail, i.origin,
             i.amount_minor::text as amount_minor, i.currency, i.merchant, i.task, i.reason,
             ${ms("i.created_at")} as submitted_at, i.status, i.payee_id
      from public.spend_intents i
      join public.mandates m on m.id = i.mandate_id
-     where i.id = $1`,
-    [intentId],
+     where i.id = ${IN_IDS}`,
+    [ids],
   );
-  if (i === undefined) return null;
-  if (!isIntentStatus(i.status)) throw new Error(`spend intent ${i.id} has an unknown status`);
+  if (intents.length === 0) return out;
 
-  const payees =
-    i.payee_id === null
+  const payeeIds = [...new Set(intents.flatMap((i) => (i.payee_id === null ? [] : [i.payee_id])))];
+  const payees = new Map(
+    (payeeIds.length === 0
       ? []
       : await sql.query<{
           id: string;
@@ -106,137 +137,166 @@ async function readFacts(sql: Sql, intentId: string): Promise<ReceiptFacts | nul
           customer_ref: string | null;
         }>(
           `select id, kind, label, account_last4, biller_id, customer_ref
-           from public.payees where id = $1`,
-          [i.payee_id],
-        );
-  const decisions = await sql.query<{
-    outcome: string;
-    checks: CheckJson[];
-    decided_by: string;
-    decided_at: string;
-    reason: string | null;
-  }>(
-    `select outcome, checks, decided_by, ${ms("decided_at")} as decided_at, reason
-     from public.decisions where intent_id = $1 order by decided_at, id`,
-    [intentId],
+           from public.payees where id = ${IN_IDS}`,
+          [payeeIds.join(",")],
+        )
+    ).map((p) => [p.id, p]),
   );
-  // The locked quote if there is one, else the latest offered.
-  const [fx] = await sql.query<{
-    id: string;
-    rate_micro: string;
-    sell_minor: string;
-    buy_minor: string;
-    locked_at: string | null;
-  }>(
-    `select id, rate_micro::text as rate_micro, sell_minor::text as sell_minor,
-            buy_minor::text as buy_minor,
-            case when locked_at is null then null else ${ms("locked_at")} end as locked_at
-     from public.fx_quotes where intent_id = $1
-     order by locked_at is null, created_at desc, id limit 1`,
-    [intentId],
+  const decisions = byIntent(
+    await sql.query<{
+      intent_id: string;
+      outcome: string;
+      checks: CheckJson[];
+      decided_by: string;
+      decided_at: string;
+      reason: string | null;
+    }>(
+      `select intent_id, outcome, checks, decided_by, ${ms("decided_at")} as decided_at, reason
+       from public.decisions where intent_id = ${IN_IDS}
+       order by decisions.intent_id, decisions.decided_at, decisions.id`,
+      [ids],
+    ),
   );
-  const attempts = await sql.query<{
-    attempt_no: number;
-    provider_id: string;
-    provider_ref: string | null;
-    status: string;
-  }>(
-    `select attempt_no, provider_id, provider_ref, status
-     from public.rail_attempts where intent_id = $1 order by attempt_no`,
-    [intentId],
+  // Per intent: the locked quote if there is one, else the latest offered.
+  const fxs = byIntent(
+    await sql.query<{
+      intent_id: string;
+      id: string;
+      rate_micro: string;
+      sell_minor: string;
+      buy_minor: string;
+      locked_at: string | null;
+    }>(
+      `select distinct on (q.intent_id) q.intent_id, q.id, q.rate_micro::text as rate_micro,
+              q.sell_minor::text as sell_minor, q.buy_minor::text as buy_minor,
+              case when q.locked_at is null then null else ${ms("q.locked_at")} end as locked_at
+       from public.fx_quotes q where q.intent_id = ${IN_IDS}
+       order by q.intent_id, q.locked_at is null, q.created_at desc, q.id`,
+      [ids],
+    ),
   );
-  const cards = await sql.query<{
-    issuer_id: string;
-    last4: string;
-    limit_minor: string;
-    status: string;
-  }>(
-    `select issuer_id, last4, limit_minor::text as limit_minor, status
-     from public.cards where intent_id = $1 order by created_at, id`,
-    [intentId],
+  const attempts = byIntent(
+    await sql.query<{
+      intent_id: string;
+      attempt_no: number;
+      provider_id: string;
+      provider_ref: string | null;
+      status: string;
+    }>(
+      `select intent_id, attempt_no, provider_id, provider_ref, status
+       from public.rail_attempts where intent_id = ${IN_IDS}
+       order by rail_attempts.intent_id, rail_attempts.attempt_no`,
+      [ids],
+    ),
   );
-  const settlements = await sql.query<{
-    kind: string;
-    amount_minor: string;
-    currency: string;
-    at: string;
-    txn_id: string;
-  }>(
-    `select kind, amount_minor::text as amount_minor, currency, ${ms("created_at")} as at, txn_id
-     from public.settlement_events where intent_id = $1 order by created_at, id`,
-    [intentId],
+  const cards = byIntent(
+    await sql.query<{
+      intent_id: string;
+      issuer_id: string;
+      last4: string;
+      limit_minor: string;
+      status: string;
+    }>(
+      `select intent_id, issuer_id, last4, limit_minor::text as limit_minor, status
+       from public.cards where intent_id = ${IN_IDS}
+       order by cards.intent_id, cards.created_at, cards.id`,
+      [ids],
+    ),
   );
-  const payee = payees[0];
-  return {
-    intent: {
-      id: i.id,
-      agentId: i.agent_id,
-      mandateId: i.mandate_id,
-      mandateVersion: i.mandate_version,
-      rail: i.rail,
-      origin: i.origin,
-      amountMinor: BigInt(i.amount_minor),
-      currency: i.currency,
-      merchant: i.merchant,
-      task: i.task,
-      reason: i.reason,
-      submittedAt: iso(i.submitted_at) as string,
-    },
-    payee:
-      payee === undefined
-        ? null
-        : {
-            id: payee.id,
-            kind: payee.kind,
-            label: payee.label,
-            accountLast4: payee.account_last4,
-            billerId: payee.biller_id,
-            customerRef: payee.customer_ref,
-          },
-    decisions: decisions.map((d) => ({
-      outcome: d.outcome,
-      checks: d.checks.map(checkName),
-      decidedBy: d.decided_by,
-      decidedAt: iso(d.decided_at) as string,
-      reason: d.reason,
-    })),
-    fx:
-      fx === undefined
-        ? null
-        : {
-            quoteId: fx.id,
-            rateMicro: BigInt(fx.rate_micro),
-            sellMinor: BigInt(fx.sell_minor),
-            buyMinor: BigInt(fx.buy_minor),
-            lockedAt: iso(fx.locked_at),
-          },
-    attempts: attempts.map((a) => ({
-      attemptNo: a.attempt_no,
-      provider: a.provider_id,
-      providerRef: a.provider_ref,
-      status: a.status,
-    })),
-    cards: cards.map((c) => ({
-      issuer: c.issuer_id,
-      last4: c.last4,
-      limitMinor: BigInt(c.limit_minor),
-      status: c.status,
-    })),
-    settlements: settlements.map((x) => ({
-      kind: x.kind,
-      amountMinor: BigInt(x.amount_minor),
-      currency: x.currency,
-      at: iso(x.at) as string,
-    })),
-    ledgerTransactions: settlements.map((x) => x.txn_id),
-    status: i.status,
-  };
+  const settlements = byIntent(
+    await sql.query<{
+      intent_id: string;
+      kind: string;
+      amount_minor: string;
+      currency: string;
+      at: string;
+      txn_id: string;
+    }>(
+      `select intent_id, kind, amount_minor::text as amount_minor, currency,
+              ${ms("created_at")} as at, txn_id
+       from public.settlement_events where intent_id = ${IN_IDS}
+       order by settlement_events.intent_id, settlement_events.created_at, settlement_events.id`,
+      [ids],
+    ),
+  );
+
+  for (const i of intents) {
+    if (!isIntentStatus(i.status)) throw new Error(`spend intent ${i.id} has an unknown status`);
+    const payee = i.payee_id === null ? undefined : payees.get(i.payee_id);
+    const fx = fxs.get(i.id)?.[0];
+    const sets = settlements.get(i.id) ?? [];
+    out.set(i.id, {
+      intent: {
+        id: i.id,
+        agentId: i.agent_id,
+        mandateId: i.mandate_id,
+        mandateVersion: i.mandate_version,
+        rail: i.rail,
+        origin: i.origin,
+        amountMinor: BigInt(i.amount_minor),
+        currency: i.currency,
+        merchant: i.merchant,
+        task: i.task,
+        reason: i.reason,
+        submittedAt: iso(i.submitted_at) as string,
+      },
+      payee:
+        payee === undefined
+          ? null
+          : {
+              id: payee.id,
+              kind: payee.kind,
+              label: payee.label,
+              accountLast4: payee.account_last4,
+              billerId: payee.biller_id,
+              customerRef: payee.customer_ref,
+            },
+      decisions: (decisions.get(i.id) ?? []).map((d) => ({
+        outcome: d.outcome,
+        checks: d.checks.map(checkName),
+        decidedBy: d.decided_by,
+        decidedAt: iso(d.decided_at) as string,
+        reason: d.reason,
+      })),
+      fx:
+        fx === undefined
+          ? null
+          : {
+              quoteId: fx.id,
+              rateMicro: BigInt(fx.rate_micro),
+              sellMinor: BigInt(fx.sell_minor),
+              buyMinor: BigInt(fx.buy_minor),
+              lockedAt: iso(fx.locked_at),
+            },
+      attempts: (attempts.get(i.id) ?? []).map((a) => ({
+        attemptNo: a.attempt_no,
+        provider: a.provider_id,
+        providerRef: a.provider_ref,
+        status: a.status,
+      })),
+      cards: (cards.get(i.id) ?? []).map((c) => ({
+        issuer: c.issuer_id,
+        last4: c.last4,
+        limitMinor: BigInt(c.limit_minor),
+        status: c.status,
+      })),
+      settlements: sets.map((x) => ({
+        kind: x.kind,
+        amountMinor: BigInt(x.amount_minor),
+        currency: x.currency,
+        at: iso(x.at) as string,
+      })),
+      ledgerTransactions: sets.map((x) => x.txn_id),
+      status: i.status,
+    });
+  }
+  return out;
 }
 
 const entriesFor = (sql: Sql, intentId: string) =>
   sql
     .query<EntryRow>(
-      `select ${ENTRY_COLUMNS} from public.receipts where intent_id = $1 order by seq`,
+      `select ${ENTRY_COLUMNS} from public.receipts where intent_id = $1 order by receipts.seq`,
       [intentId],
     )
     .then((rows) => rows.map(toEntry));
@@ -251,7 +311,7 @@ function transaction(sql: Sql, workspaceId: WorkspaceId): ReceiptTransaction {
     async head() {
       const [r] = await sql.query<{ seq: string; hash: string }>(
         `select seq::text as seq, hash from public.receipts
-         where workspace_id = $1 order by seq desc limit 1`,
+         where workspace_id = $1 order by receipts.seq desc limit 1`,
         [workspaceId],
       );
       return r === undefined ? null : { seq: BigInt(r.seq), hash: r.hash };
@@ -310,7 +370,7 @@ export function postgresReceiptStore(db: Database): ReceiptStore {
         async (sql): Promise<ChainSnapshot> => {
           const entries = (
             await sql.query<EntryRow>(
-              `select ${ENTRY_COLUMNS} from public.receipts where workspace_id = $1 order by seq`,
+              `select ${ENTRY_COLUMNS} from public.receipts where workspace_id = $1 order by receipts.seq`,
               [workspaceId],
             )
           ).map(toEntry);
@@ -325,9 +385,9 @@ export function postgresReceiptStore(db: Database): ReceiptStore {
              order by i.id`,
           );
           const current = new Map<string, ReceiptFacts>();
-          for (const { id } of ids) {
-            const f = await readFacts(sql, id);
-            if (f !== null) current.set(id, f);
+          for (let k = 0; k < ids.length; k += FACTS_BATCH) {
+            const batch = ids.slice(k, k + FACTS_BATCH).map((r) => r.id);
+            for (const [id, f] of await readFactsMany(sql, batch)) current.set(id, f);
           }
           return { entries, current };
         },

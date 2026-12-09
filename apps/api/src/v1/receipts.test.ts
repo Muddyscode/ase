@@ -153,6 +153,22 @@ describe("GET /v1/receipts/:intentId", () => {
     }
   });
 
+  it("keeps sealing past nine entries: seq is ordered as a number, not as text", async () => {
+    // Regression: "order by seq" on a "seq::text as seq" column sorted "9"
+    // after "10", so the 11th seal read the wrong head and was refused.
+    const key = await makeAgent(a);
+    const ids: string[] = [];
+    for (let i = 0; i < 12; i++) ids.push(await blockedIntent(key));
+    for (const id of ids) {
+      await sealReceipt(wired.seal, a.workspaceId as WorkspaceId, id as IntentId);
+    }
+    const { entries } = await wired.verify.receipts.snapshot(a.workspaceId as WorkspaceId);
+    expect(entries.length).toBeGreaterThan(10);
+    entries.forEach((e, i) => expect(e.seq).toBe(BigInt(i + 1)));
+    const last = await getReceipt(key, ids[11]!);
+    expect(last.status).toBe(200);
+  });
+
   it("needs an agent key", async () => {
     expect((await getReceipt(null, randomUUID())).status).toBe(401);
     expect((await getReceipt("ase_sk_wrong", randomUUID())).status).toBe(401);
