@@ -14,6 +14,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "verify-receipts": "tsx --env-file-if-exists=../../.env src/verify-receipts.ts",
+    "bench:receipts": "tsx bench/receipts.ts",
     "receipt-key": "tsx src/receipt-key.ts"
   },
   "dependencies": {
