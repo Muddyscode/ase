@@ -438,4 +438,3 @@ stand; these are the details that moved.
 6. **The hosted API and worker refuse to start without
    `RECEIPT_SIGNING_KEY`** (when `NODE_ENV=production` or `VERCEL=1`).
    Locally and in tests a key is made per process and the worker says so.
-
