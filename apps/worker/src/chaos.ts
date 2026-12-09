@@ -9,7 +9,8 @@
  * mock providers really did. The one thing that must never happen: two live
  * cards, or two transfers, for one payment.
  */
-import { randomFaults, seededRandom } from "@ase/adapters";
+import { MOCK_PAYOUT_FEE_MINOR, randomFaults, seededRandom } from "@ase/adapters";
+import { PAYOUT_FEE_RESERVE_MINOR } from "@ase/domain";
 import {
   executeIntent,
   confirmPayout,
@@ -123,7 +124,7 @@ export const fastTimer: Timer = {
 /** Crash the worker at random: inside a transaction (rolled back) or right after its commit. */
 function crashingStore(store: ExecutionStore, random: () => number, rate: number): ExecutionStore {
   return {
-    claimJobs: (limit, lease, now) => store.claimJobs(limit, lease, now),
+    ...store,
     async inWorkspace<T>(ws: WorkspaceId, fn: (tx: ExecTransaction) => Promise<T>) {
       const result = await store.inWorkspace(ws, async (tx) => {
         const r = await fn(tx);
@@ -254,9 +255,14 @@ export async function chaosRun(world: ChaosWorld, options: ChaosOptions): Promis
   let spent = 0n;
   let held = 0n;
   switch (observed.cardStatus) {
-    case "card_issued":
+    case "voided":
+      // Never charged: past its expiry the card is voided and the whole naira comes back.
+      if (issuerLiveCards !== 0) problems.push("voided, but a card is still open at the issuer");
+      break;
+    case "needs_attention":
+      // A charge was approved and never captured: after 7 days a person
+      // decides, and the naira stays with the issuer until then.
       spent += run.cardNaira;
-      if (observed.storedLiveCards !== 1) problems.push("card_issued without one active card");
       break;
     case "failed":
       if (observed.storedLiveCards !== 0) problems.push("failed card payment with a live card");
@@ -266,15 +272,16 @@ export async function chaosRun(world: ChaosWorld, options: ChaosOptions): Promis
   }
   switch (observed.transferStatus) {
     case "settled":
-      spent += run.transferNaira;
+      // The provider's fee came out of the reserve; the rest of it came back.
+      spent += run.transferNaira + MOCK_PAYOUT_FEE_MINOR;
       if (transfersMoved !== 1) problems.push(`settled, but ${transfersMoved} transfers moved`);
       break;
     case "failed":
       if (transfersMoved !== 0) problems.push("failed, but the money moved");
       break;
     case "needs_attention":
-      // A person decides; the money stays held, whether or not it moved.
-      held += run.transferNaira;
+      // A person decides; the money and its fee reserve stay held, whether or not it moved.
+      held += run.transferNaira + PAYOUT_FEE_RESERVE_MINOR;
       break;
     default:
       problems.push(`transfer ended ${observed.transferStatus}`);

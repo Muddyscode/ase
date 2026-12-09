@@ -65,6 +65,17 @@ export type CardResult =
 export interface WebhookReceiver {
   verify(rawBody: string, headers: Readonly<Record<string, string>>): boolean;
   parse(rawBody: string): RailEvent | null;
+  /**
+   * Issuers only: read a signed "may this charge go through?" request in the
+   * issuer's own format; null if it cannot be read (the answer is a decline).
+   */
+  parseAuthorisation?(
+    rawBody: string,
+  ): {
+    readonly requestId: string;
+    readonly cardRef: string;
+    readonly charge: ChargeRequest;
+  } | null;
 }
 
 export interface IssuerAdapter {

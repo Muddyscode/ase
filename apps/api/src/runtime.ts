@@ -22,5 +22,9 @@ export function appFromEnv(env: NodeJS.ProcessEnv = process.env): Hono {
   const fx = mockFxProvider(
     rateText === undefined || rateText === "" ? {} : { rateMicro: parseNairaPerDollar(rateText) },
   );
-  return createApp(buildDeps(postgresDatabase(url), { checker, fx }));
+  const tickSecret = env["WORKER_TICK_SECRET"] ?? "";
+  return createApp(
+    buildDeps(postgresDatabase(url), { checker, fx, env }),
+    tickSecret === "" ? null : tickSecret,
+  );
 }

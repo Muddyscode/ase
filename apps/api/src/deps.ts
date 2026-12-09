@@ -13,15 +13,20 @@ import {
   getSpendIntent,
   submitSpendIntent,
   type Clock,
+  type ExecutionDeps,
   type FxProvider,
   type IntentChecker,
 } from "@ase/application";
 import { instant, type FxUnavailableReason } from "@ase/domain";
+import { sha256Hex, workerDeps } from "@ase/worker/wiring";
 
 export interface ApiDeps {
   readonly authenticate: ReturnType<typeof authenticateAgent>;
   readonly submit: ReturnType<typeof submitSpendIntent>;
   readonly getIntent: ReturnType<typeof getSpendIntent>;
+  /** Webhooks, card authorisation and the worker tick run on these. */
+  readonly execution: ExecutionDeps;
+  readonly sha256Hex: (text: string) => string;
 }
 
 export const systemClock: Clock = { now: () => instant(Date.now()) };
@@ -32,6 +37,10 @@ export interface BuildOptions {
   readonly checker?: IntentChecker;
   /** Defaults to the mock at N1,600.00 per dollar (ADR 0008, A2). */
   readonly fx?: FxProvider;
+  /** Defaults to the worker's wiring: the same rails, so a webhook finds its provider. */
+  readonly execution?: ExecutionDeps;
+  /** For the worker wiring: the Monnify sandbox keys, if any. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
 /** One JSON line per card with no usable rate; no request content (ADR 0008, 2.4). */
@@ -56,5 +65,7 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
       onFxUnavailable: logFxUnavailable,
     }),
     getIntent: getSpendIntent(store, clock),
+    execution: options.execution ?? workerDeps(db, systemTimer, clock, options.env ?? {}),
+    sha256Hex,
   };
 }

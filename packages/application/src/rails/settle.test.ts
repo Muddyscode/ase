@@ -365,6 +365,40 @@ describe("cards", () => {
     expect(status(CARD)).toBe("voided");
   });
 
+  /** A closed surplus card from a failed attempt, stored after the payment's card (newest first). */
+  function surplusCard(ref: string) {
+    const live = mem.state.cards[0];
+    if (live === undefined) throw new Error("no card");
+    mem.state.cards.push({ ...live, id: "card-surplus", cardRef: ref, status: "closed" });
+  }
+
+  it("a closed surplus card never voids the payment while its own card still works", async () => {
+    await issuedCard();
+    surplusCard("alpha-surplus");
+    // Not expired yet: the sweep must look at the open card, not the newest one.
+    await drain();
+    expect(status(CARD)).toBe("card_issued");
+    expect(bal("wallet")).toBe(TOP_UP - CARD_NGN);
+  });
+
+  it("a surplus card's closed event changes nothing; money moving on one goes to a person", async () => {
+    await issuedCard();
+    surplusCard("alpha-surplus");
+    await intake("card", "alpha", { key: "s1", kind: "card_closed", cardRef: "alpha-surplus" });
+    await drain();
+    expect(status(CARD)).toBe("card_issued");
+    await intake("card", "alpha", {
+      key: "s2",
+      kind: "card_capture",
+      cardRef: "alpha-surplus",
+      minor: "100",
+      currency: "USD",
+    });
+    await drain();
+    expect(status(CARD)).toBe("needs_attention");
+    expect(settled("card_capture")).toBe(0);
+  });
+
   it("an approved charge with no capture waits, then goes to a person after 7 days", async () => {
     const ref = await issuedCard();
     await approveCharge(ref);

@@ -230,7 +230,7 @@ describe("chaos on PGlite", () => {
     expect(summary.strayCardChargesApproved).toBe(0);
     expect(summary.failures.map((f) => ({ seed: f.seed, problems: f.problems }))).toEqual([]);
     // Not vacuous: most payments really went through.
-    expect(summary.outcomes["card card_issued, transfer settled"] ?? 0).toBeGreaterThan(15);
+    expect(summary.outcomes["card voided, transfer settled"] ?? 0).toBeGreaterThan(15);
   }, 180_000);
 });
 

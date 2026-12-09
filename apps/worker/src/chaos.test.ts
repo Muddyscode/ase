@@ -60,7 +60,7 @@ function hideUnknown(store: ExecutionStore, alsoSilenceTheDatabase: boolean): Ex
     };
   };
   return {
-    claimJobs: (l, lease, now) => store.claimJobs(l, lease, now),
+    ...store,
     inWorkspace: <T>(ws: WorkspaceId, fn: (tx: ExecTransaction) => Promise<T>) =>
       store.inWorkspace(ws, (tx) => fn(wrap(tx))),
   };

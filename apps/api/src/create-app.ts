@@ -3,7 +3,9 @@ import type { HealthResponse } from "@ase/contracts";
 import { Hono } from "hono";
 import type { ApiDeps } from "./deps.js";
 import { fail } from "./http.js";
+import { workerRoutes } from "./internal/worker.js";
 import { intentRoutes } from "./v1/intents.js";
+import { webhookRoutes } from "./v1/webhooks.js";
 
 /** lock_not_available, query_canceled, too_many_connections. */
 const RETRYABLE_PG_CODES = new Set(["55P03", "57014", "53300"]);
@@ -18,18 +20,23 @@ function pgCode(error: unknown): string {
  * Builds the HTTP app without starting a server, so tests can call it
  * directly with app.request() and no network port is opened.
  *
- * Without deps (no database configured), /v1 answers 503 rather than
- * pretending; /health still answers.
+ * Without deps (no database configured), /v1 and /internal answer 503
+ * rather than pretending; /health still answers. Without a tick secret the
+ * worker route refuses every call.
  */
-export function createApp(deps?: ApiDeps): Hono {
+export function createApp(deps?: ApiDeps, tickSecret: string | null = null): Hono {
   const app = new Hono();
 
   app.get("/health", (c) => c.json<HealthResponse>({ ok: true }));
 
   if (deps === undefined) {
-    app.all("/v1/*", (c) => fail(c, 503, "unavailable", "The API has no database configured."));
+    const none = "The API has no database configured.";
+    app.all("/v1/*", (c) => fail(c, 503, "unavailable", none));
+    app.all("/internal/*", (c) => fail(c, 503, "unavailable", none));
   } else {
     app.route("/v1/intents", intentRoutes(deps));
+    app.route("/v1/webhooks", webhookRoutes(deps));
+    app.route("/internal/worker", workerRoutes(deps, tickSecret));
   }
 
   app.notFound((c) => fail(c, 404, "not_found", "No such route."));

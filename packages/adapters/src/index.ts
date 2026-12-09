@@ -45,6 +45,7 @@ export {
   MOCK_SIGNATURE_HEADER,
   MOCK_WEBHOOK_SECRET,
   mockReceiver,
+  signAuthorisation,
   signEvent,
   type SignedDelivery,
 } from "./rails/mock-webhooks";

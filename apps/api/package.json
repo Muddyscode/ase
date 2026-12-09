@@ -17,6 +17,7 @@
     "@ase/application": "workspace:*",
     "@ase/contracts": "workspace:*",
     "@ase/domain": "workspace:*",
+    "@ase/worker": "workspace:*",
     "@hono/node-server": "^2.1.11",
     "hono": "^4.13.23"
   },
