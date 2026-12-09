@@ -403,3 +403,39 @@ On `public.receipts` (empty everywhere):
   time to verify 10,000 entries.
 - Unit 11's `get_receipt` and Unit 12's receipt screen read what this unit
   writes.
+
+## 8. Amendments (Engineer phase)
+
+Changes made while building, each found by a test. The decisions above
+stand; these are the details that moved.
+
+1. **No `app.append_receipt`; a lock function and a trigger instead.**
+   The sealer calls `app.lock_receipt_chain(workspace_id)` (a transaction
+   advisory lock on the workspace's chain), reads the head itself, and
+   inserts as `ase_app` under row-level security. A `BEFORE INSERT`
+   trigger, `app.receipts_link()`, then refuses the row unless `seq` is
+   head + 1, `prev_hash` is the head's hash, `hash` recomputes with the
+   built-in `sha256()`, and an addendum names its intent's receipt. Why:
+   the same checks, with no security definer function that writes, so
+   row-level security still decides which workspace a row can go into.
+   Section 2.8's grant line is replaced by this.
+2. **Cards and rail attempts queue seal jobs too, on insert and on a real
+   status change.** The chaos test found receipts that went stale: a card
+   or attempt added after a receipt changed the intent's facts, and
+   nothing queued a job to write the addendum.
+3. **Completeness is stricter than "every outcome has a receipt".** The
+   verifier now checks that each intent's latest entry matches its facts
+   today (`stale_receipt`). The first version missed a deleted last
+   addendum: the receipt was still there, so nothing looked missing.
+4. **Intents with a seal job still pending are left out of the
+   completeness check.** The snapshot is read in one repeatable-read
+   transaction, so a job queued but not yet run is not a broken chain;
+   it is work not done yet. The next verify after the worker runs
+   covers it.
+5. **`needs_attention` queues a seal job but is not an outcome.** If facts
+   changed while it waited, an addendum may be written; otherwise there
+   is nothing to seal.
+6. **The hosted API and worker refuse to start without
+   `RECEIPT_SIGNING_KEY`** (when `NODE_ENV=production` or `VERCEL=1`).
+   Locally and in tests a key is made per process and the worker says so.
+
