@@ -3,9 +3,10 @@
  * on 2026-12-08. The live test at the end runs only with real sandbox keys
  * in the environment (never in CI).
  */
+import { createHmac } from "node:crypto";
 import { Money, type ProviderId } from "@ase/domain";
 import { describe, expect, it } from "vitest";
-import { monnifyTransfers, plainDecimal } from "./monnify";
+import { monnifyTransfers, monnifyWebhooks, plainDecimal } from "./monnify";
 import type { PayoutRequest } from "@ase/application";
 
 interface Seen {
@@ -129,7 +130,7 @@ describe("sendTransfer", () => {
     expect(seen.filter((s) => s.url.endsWith("/auth/login"))).toHaveLength(2);
   });
 
-  it("reads only SUCCESS as success and only FAILED or REVERSED as failure", async () => {
+  it("reads SUCCESS as success, REVERSED as reversed and only FAILED as failure", async () => {
     const answer = async (status: string) =>
       (
         await adapter(() =>
@@ -138,10 +139,24 @@ describe("sendTransfer", () => {
       ).status;
     expect(await answer("SUCCESS")).toBe("succeeded");
     expect(await answer("FAILED")).toBe("failed");
-    expect(await answer("REVERSED")).toBe("failed");
+    expect(await answer("REVERSED")).toBe("reversed");
     for (const s of ["PENDING", "PENDING_AUTHORIZATION", "IN_PROGRESS", "SOMETHING_NEW"]) {
       expect(await answer(s)).toBe("unknown");
     }
+  });
+
+  it("reads the fee as exact naira, and leaves out one it cannot read", async () => {
+    const fee = async (raw: string) => {
+      const r = await adapter(() => ({
+        status: 200,
+        body: `{"requestSuccessful":true,"responseCode":"0","responseBody":{"status":"SUCCESS","transactionReference":"MFDS1","fee":${raw}}}`,
+      })).a.getTransfer("ref", 5_000);
+      return r.status === "succeeded" ? r.fee : "not succeeded";
+    };
+    expect(await fee("35.0")).toEqual(Money.of(3_500n, "NGN"));
+    expect(await fee("10.75")).toEqual(Money.of(1_075n, "NGN"));
+    expect(await fee("-1")).toBeUndefined();
+    expect(await fee('"x"')).toBeUndefined();
   });
 
   it("treats 'reference already exists' as unknown, never as failed", async () => {
@@ -272,4 +287,41 @@ describe.skipIf(!live)("live Monnify sandbox (local only, needs .env keys)", () 
     expect((await a.getTransfer(`${reference}-never-sent`, 15_000)).status).toBe("failed");
     expect((await a.getHealth()).headroomMinor).not.toBeNull();
   }, 60_000);
+});
+
+describe("Monnify webhooks (shape not yet verified live)", () => {
+  const secret = "sk_test";
+  const sign = (body: string) => createHmac("sha512", secret).update(body).digest("hex");
+  const body = JSON.stringify({
+    eventType: "SUCCESSFUL_DISBURSEMENT",
+    eventData: { reference: "intent:1", transactionReference: "MFDS1", status: "SUCCESS" },
+  });
+
+  it("accepts a body signed with the secret key, and nothing else", () => {
+    const rejected: unknown[] = [];
+    const r = monnifyWebhooks(secret, (info) => rejected.push(info));
+    expect(r.verify(body, { "monnify-signature": sign(body) })).toBe(true);
+    expect(r.verify(body, { "monnify-signature": sign(body).toUpperCase() })).toBe(true);
+    expect(r.verify(`${body} `, { "monnify-signature": sign(body) })).toBe(false);
+    expect(r.verify(body, { "monnify-signature": "00" })).toBe(false);
+    expect(r.verify(body, {})).toBe(false);
+    // Rejections report header names and size only, never values.
+    expect(rejected[1]).toEqual({ headerNames: ["monnify-signature"], bodyBytes: body.length });
+    expect(JSON.stringify(rejected)).not.toContain(sign(body));
+  });
+
+  it("reads a disbursement event as a hint with a stable key", () => {
+    const r = monnifyWebhooks(secret);
+    expect(r.parse(body)).toEqual({
+      eventKey: "SUCCESSFUL_DISBURSEMENT:MFDS1",
+      kind: "payout_update",
+      reference: "intent:1",
+      cardRef: null,
+      amount: null,
+    });
+    expect(r.parse("not json")).toBeNull();
+    expect(
+      r.parse(JSON.stringify({ eventType: "SUCCESSFUL_TRANSACTION", eventData: {} })),
+    ).toBeNull();
+  });
 });

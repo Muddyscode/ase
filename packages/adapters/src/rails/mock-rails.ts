@@ -19,7 +19,14 @@
  * really moved money for it. It never deduplicates by our reference, so a
  * second send would show up as a second transfer.
  */
-import type { AuthorisationAnswer, ChargeRequest, Instant, ProviderId } from "@ase/domain";
+import {
+  Money,
+  type AuthorisationAnswer,
+  type ChargeRequest,
+  type Instant,
+  type ProviderId,
+  type RailEvent,
+} from "@ase/domain";
 import type {
   BillAdapter,
   CardMetadata,
@@ -30,7 +37,9 @@ import type {
   PayoutResult,
   Timer,
   TransferAdapter,
+  WebhookReceiver,
 } from "@ase/application";
+import { MOCK_WEBHOOK_SECRET, mockReceiver, signEvent, type SignedDelivery } from "./mock-webhooks";
 
 export const FAULTS = [
   "fail",
@@ -95,6 +104,9 @@ export interface MockCard {
   readonly limitMinor: bigint;
   readonly expiresAt: Instant;
   status: "active" | "frozen" | "closed";
+  /** Cents the merchant took, and cents it gave back. */
+  captured: bigint;
+  refunded: bigint;
 }
 
 /** What the issuer tells the merchant. It also declines on its own when Àṣẹ does not answer in time. */
@@ -128,6 +140,8 @@ export interface MockIssuerOptions {
   readonly now?: () => number;
   /** The clock for that wait, if not `timer` (tests run provider deadlines fast but this one in real time). */
   readonly authoriseTimer?: Timer;
+  /** Shared secret for signed webhooks. */
+  readonly webhookSecret?: string;
 }
 
 export interface MockIssuer extends IssuerAdapter {
@@ -137,6 +151,12 @@ export interface MockIssuer extends IssuerAdapter {
   liveCardsFor(intentId: string): number;
   /** A merchant tries to charge a card; the issuer asks Àṣẹ first. */
   charge(cardRef: string, charge: ChargeRequest): Promise<ChargeAnswer>;
+  /** The merchant takes `cents` from an approved charge; the issuer sends a signed event. */
+  capture(cardRef: string, cents: bigint): SignedDelivery;
+  /** The merchant gives `cents` back after a capture. */
+  refund(cardRef: string, cents: bigint): SignedDelivery;
+  /** Every webhook the issuer has sent, in order. */
+  readonly deliveries: readonly SignedDelivery[];
 }
 
 export function mockIssuer(options: MockIssuerOptions): MockIssuer {
@@ -146,6 +166,20 @@ export function mockIssuer(options: MockIssuerOptions): MockIssuer {
   const byKey = new Map<string, MockCard>();
   const byRef = new Map<string, MockCard>();
   let issued = 0;
+  const secret = options.webhookSecret ?? MOCK_WEBHOOK_SECRET;
+  const deliveries: SignedDelivery[] = [];
+  const emit = (kind: RailEvent["kind"], cardRef: string, cents: bigint | null) => {
+    const event: RailEvent = {
+      eventKey: `${id}_evt_${deliveries.length + 1}`,
+      kind,
+      reference: null,
+      cardRef,
+      amount: cents === null ? null : Money.of(cents, "USD"),
+    };
+    const d = signEvent(secret, event);
+    deliveries.push(d);
+    return d;
+  };
 
   const issue = (req: CreateCardRequest, key: string): MockCard => {
     const existing = byKey.get(key);
@@ -159,6 +193,8 @@ export function mockIssuer(options: MockIssuerOptions): MockIssuer {
       limitMinor: req.limit.minor,
       expiresAt: req.expiresAt,
       status: "active",
+      captured: 0n,
+      refunded: 0n,
     };
     byKey.set(key, card);
     byRef.set(card.cardRef, card);
@@ -173,6 +209,8 @@ export function mockIssuer(options: MockIssuerOptions): MockIssuer {
 
   return {
     id,
+    webhooks: mockReceiver(secret),
+    deliveries,
     cards: byKey,
     liveCardsFor: (intentId) =>
       [...byKey.values()].filter((c) => c.metadata.intentId === intentId && c.status !== "closed")
@@ -230,12 +268,29 @@ export function mockIssuer(options: MockIssuerOptions): MockIssuer {
       if (f === "throw_before" || f === "fail" || f === "timeout") {
         throw new MockRailError("close failed");
       }
-      if (card !== undefined) card.status = "closed";
+      if (card !== undefined && card.status !== "closed") {
+        card.status = "closed";
+        emit("card_closed", cardRef, null);
+      }
       if (f !== "ok") throw new MockRailError("close answer lost");
     },
 
     async getHealth() {
       return { headroomMinor: options.headroomMinor ?? null };
+    },
+
+    capture(cardRef, cents) {
+      const card = byRef.get(cardRef);
+      if (card === undefined) throw new MockRailError("no such card");
+      card.captured += cents;
+      return emit("card_capture", cardRef, cents);
+    },
+
+    refund(cardRef, cents) {
+      const card = byRef.get(cardRef);
+      if (card === undefined) throw new MockRailError("no such card");
+      card.refunded += cents;
+      return emit("card_refund", cardRef, cents);
     },
 
     async charge(cardRef, charge) {
@@ -274,13 +329,22 @@ export interface MovedMoney {
   readonly reference: string;
   readonly providerRef: string;
   readonly amountMinor: bigint;
+  /** It came back after it settled. */
+  reversed: boolean;
 }
+
+/** ₦35: the provider's fee per payout, in kobo, unless a test sets another. */
+export const MOCK_PAYOUT_FEE_MINOR = 3_500n;
 
 export interface MockPayoutOptions {
   readonly id: string;
   readonly timer: Timer;
   readonly faults?: FaultPlan;
   readonly headroomMinor?: bigint | null;
+  /** The fee each payout reports, in kobo; null to report none. */
+  readonly feeMinor?: bigint | null;
+  /** Shared secret for signed webhooks. */
+  readonly webhookSecret?: string;
 }
 
 interface PayoutCore {
@@ -292,6 +356,11 @@ interface PayoutCore {
   send(req: PayoutRequest, deadlineMs: number): Promise<PayoutResult>;
   get(reference: string, deadlineMs: number): Promise<PayoutResult>;
   getHealth(): Promise<{ headroomMinor: bigint | null }>;
+  readonly webhooks: WebhookReceiver;
+  /** Every webhook the provider has sent, in order. */
+  readonly deliveries: readonly SignedDelivery[];
+  /** A settled payment comes back (a bank returned it); the provider sends an event. */
+  reverse(reference: string): SignedDelivery;
 }
 
 function payoutCore(options: MockPayoutOptions): PayoutCore {
@@ -299,14 +368,33 @@ function payoutCore(options: MockPayoutOptions): PayoutCore {
   const faults = options.faults ?? noFaults;
   const id = options.id as ProviderId;
   const moved: MovedMoney[] = [];
+  const secret = options.webhookSecret ?? MOCK_WEBHOOK_SECRET;
+  const deliveries: SignedDelivery[] = [];
+  const feeMinor = options.feeMinor === undefined ? MOCK_PAYOUT_FEE_MINOR : options.feeMinor;
+  const fee = feeMinor === null ? {} : { fee: Money.of(feeMinor, "NGN") };
+
+  const emit = (reference: string): SignedDelivery => {
+    // A payout event is only a hint: the worker asks the provider (ADR 0010, 2.5).
+    const d = signEvent(secret, {
+      eventKey: `${id}_evt_${deliveries.length + 1}`,
+      kind: "payout_update",
+      reference,
+      cardRef: null,
+      amount: null,
+    });
+    deliveries.push(d);
+    return d;
+  };
 
   const move = (req: PayoutRequest): MovedMoney => {
     const m = {
       reference: req.reference,
       providerRef: `${id}_${moved.length + 1}`,
       amountMinor: req.amount.minor,
+      reversed: false,
     };
     moved.push(m);
+    emit(req.reference);
     return m;
   };
 
@@ -317,7 +405,7 @@ function payoutCore(options: MockPayoutOptions): PayoutCore {
     async send(req, deadlineMs) {
       switch (faults("send")) {
         case "ok":
-          return { status: "succeeded", providerRef: move(req).providerRef };
+          return { status: "succeeded", providerRef: move(req).providerRef, ...fee };
         case "fail":
           return { status: "failed", retryable: true, reason: "provider declined" };
         case "timeout":
@@ -344,12 +432,23 @@ function payoutCore(options: MockPayoutOptions): PayoutCore {
       if (f === "throw_before" || f === "throw_after") throw new MockRailError("status failed");
       if (f !== "ok") return UNKNOWN;
       const m = moved.find((x) => x.reference === reference);
-      return m === undefined
-        ? { status: "failed", retryable: false, reason: "no payment with this reference" }
-        : { status: "succeeded", providerRef: m.providerRef };
+      if (m === undefined) {
+        return { status: "failed", retryable: false, reason: "no payment with this reference" };
+      }
+      return m.reversed
+        ? { status: "reversed", providerRef: m.providerRef, ...fee }
+        : { status: "succeeded", providerRef: m.providerRef, ...fee };
     },
     async getHealth() {
       return { headroomMinor: options.headroomMinor ?? null };
+    },
+    webhooks: mockReceiver(secret),
+    deliveries,
+    reverse(reference) {
+      const m = moved.find((x) => x.reference === reference);
+      if (m === undefined) throw new MockRailError("no payment with this reference");
+      m.reversed = true;
+      return emit(reference);
     },
   };
 }
@@ -357,6 +456,9 @@ function payoutCore(options: MockPayoutOptions): PayoutCore {
 export interface MockTransfers extends TransferAdapter {
   readonly moved: readonly MovedMoney[];
   movedFor(intentId: string): number;
+  readonly webhooks: WebhookReceiver;
+  readonly deliveries: readonly SignedDelivery[];
+  reverse(reference: string): SignedDelivery;
 }
 
 /** A transfer provider. Account numbers are 10 digits (NUBAN); any such number resolves. */
@@ -366,6 +468,9 @@ export function mockTransfers(options: MockPayoutOptions): MockTransfers {
     id: core.id,
     moved: core.moved,
     movedFor: (intentId) => core.movedFor(intentId),
+    webhooks: core.webhooks,
+    deliveries: core.deliveries,
+    reverse: (reference) => core.reverse(reference),
     async resolveAccount(_bankCode, accountNumber) {
       return /^[0-9]{10}$/.test(accountNumber) ? { accountName: "SANDBOX ACCOUNT" } : null;
     },
@@ -378,6 +483,9 @@ export function mockTransfers(options: MockPayoutOptions): MockTransfers {
 export interface MockBiller extends BillAdapter {
   readonly moved: readonly MovedMoney[];
   movedFor(intentId: string): number;
+  readonly webhooks: WebhookReceiver;
+  readonly deliveries: readonly SignedDelivery[];
+  reverse(reference: string): SignedDelivery;
 }
 
 export function mockBiller(options: MockPayoutOptions): MockBiller {
@@ -386,6 +494,9 @@ export function mockBiller(options: MockPayoutOptions): MockBiller {
     id: core.id,
     moved: core.moved,
     movedFor: (intentId) => core.movedFor(intentId),
+    webhooks: core.webhooks,
+    deliveries: core.deliveries,
+    reverse: (reference) => core.reverse(reference),
     async validateCustomer(_billerId, customerRef) {
       return customerRef.length > 0 ? { customerName: "SANDBOX CUSTOMER" } : null;
     },
