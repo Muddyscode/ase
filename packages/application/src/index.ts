@@ -38,6 +38,7 @@ export {
   SWEEP_DELAYS_MS,
   VOID_AFTER_EXPIRY_MS,
   attemptKey,
+  feeAboveReserve,
   holdAmount,
   confirmPayout,
   executeIntent,

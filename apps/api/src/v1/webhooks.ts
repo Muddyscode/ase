@@ -34,6 +34,29 @@ function tooBig(c: Context): boolean {
   return Number.isFinite(declared) && declared > MAX_WEBHOOK_BYTES;
 }
 
+/**
+ * The body as text, reading no more than the limit even when no length was
+ * declared; null if it is longer. Signatures cover these exact bytes.
+ */
+async function bodyWithin(c: Context): Promise<string | null> {
+  const stream = c.req.raw.body;
+  if (stream === null) return "";
+  const reader: ReadableStreamDefaultReader<Uint8Array> = stream.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_WEBHOOK_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    parts.push(value);
+  }
+  return Buffer.concat(parts).toString("utf8");
+}
+
 export function webhookRoutes(deps: ApiDeps): Hono {
   const app = new Hono();
   const execution = deps.execution;
@@ -46,7 +69,8 @@ export function webhookRoutes(deps: ApiDeps): Hono {
     if (receiver?.parseAuthorisation === undefined) {
       return fail(c, 404, "not_found", "No such issuer.");
     }
-    const rawBody = await c.req.text();
+    const rawBody = await bodyWithin(c);
+    if (rawBody === null) return fail(c, 413, "payload_too_large", "The body is too large.");
     let verified: boolean;
     try {
       verified = receiver.verify(rawBody, headersOf(c));
@@ -68,6 +92,8 @@ export function webhookRoutes(deps: ApiDeps): Hono {
 
   app.post("/:rail/:provider", async (c) => {
     if (tooBig(c)) return fail(c, 413, "payload_too_large", "The body is too large.");
+    const rawBody = await bodyWithin(c);
+    if (rawBody === null) return fail(c, 413, "payload_too_large", "The body is too large.");
     const result = await receiveWebhook(
       {
         rails: execution.rails,
@@ -77,7 +103,7 @@ export function webhookRoutes(deps: ApiDeps): Hono {
       },
       c.req.param("rail"),
       c.req.param("provider"),
-      await c.req.text(),
+      rawBody,
       headersOf(c),
     );
     switch (result.status) {

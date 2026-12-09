@@ -595,12 +595,30 @@ export async function settlePayoutIn(
     { ...base, kind: "payout_settled", amount: intent.amount },
     payoutPosting(intent.amount),
   );
-  const charged = fee ?? Money.zero("NGN");
+  // Never more than the reserve automatically: a misread fee must not
+  // drain the wallet. Above it, a person posts the rest (feeAboveReserve).
+  const reported = fee ?? Money.zero("NGN");
+  const charged = reported.minor > PAYOUT_FEE_RESERVE.minor ? PAYOUT_FEE_RESERVE : reported;
   await tx.settle(
     { ...base, kind: "payout_fee", amount: charged },
     feePosting(PAYOUT_FEE_RESERVE, charged),
   );
   return true;
+}
+
+/** A fee above the reserve: the payout stands, and a person checks the fee. Call last. */
+export async function feeAboveReserve(
+  tx: ExecTransaction,
+  intent: ExecIntent,
+  fee: Money | undefined,
+): Promise<void> {
+  if (fee === undefined || fee.minor <= PAYOUT_FEE_RESERVE.minor) return;
+  if (!(await tx.setStatus(intent.id, "settled", "needs_attention"))) return;
+  await tx.recordFailure(
+    intent.id,
+    "fee_above_reserve",
+    `The provider reported a fee of ${fee.minor.toString()} kobo, above the reserve. Only the reserve was posted; a person checks the rest.`,
+  );
 }
 
 /**
@@ -653,6 +671,7 @@ async function settlePayout(
     }
     if (!(await settlePayoutIn(tx, intent, answer.fee))) return;
     if (answer.status === "reversed") await reversePayoutIn(tx, { ...intent, status: "settled" });
+    else await feeAboveReserve(tx, intent, answer.fee);
   });
 }
 
