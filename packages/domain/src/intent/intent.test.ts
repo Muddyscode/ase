@@ -20,8 +20,10 @@ describe("the spend-intent lifecycle", () => {
   });
 
   it("has exactly these final statuses", () => {
+    // settled is not final since ADR 0010: a refund above the captures, or a
+    // second capture, sends it to a person.
     expect([...FINAL_STATUSES].sort()).toEqual(
-      ["blocked", "expired", "failed", "rejected", "settled", "voided"].sort(),
+      ["blocked", "expired", "failed", "rejected", "voided"].sort(),
     );
   });
 

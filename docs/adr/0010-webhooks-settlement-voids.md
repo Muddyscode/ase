@@ -1,9 +1,11 @@
 # ADR 0010: Webhooks, settlement and voids
 
 - Status: Accepted (2026-12-08). Q1, Q3, Q4, Q5, Q6 and Q7 as recommended:
-  recurring cards move to a Unit 9b, and the deploy fix comes first. Q2 is
-  open: there is no domain yet, so how webhooks reach the API is decided
-  before the webhook work starts.
+  recurring cards move to a Unit 9b, and the deploy fix comes first. Q2:
+  (b), there is no domain yet, so Vercel's login protection now covers
+  preview deployments only, and production (`ase-api.vercel.app`) is
+  public. Every webhook is still checked by its signature, and the worker
+  tick by its secret.
 - Unit: 9
 - Builds on: ADR 0002 (ledger, reversals), ADR 0004 (rails, money stays
   with licensed providers), ADR 0008 (locked quote), ADR 0009 (execution,
