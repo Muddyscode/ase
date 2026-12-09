@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/require-await -- scripted fakes: async so a throw inside becomes a rejection, as from a real adapter. */
 import {
+  PAYOUT_FEE_RESERVE_MINOR,
   instant,
   type Instant,
   type IntentId,
@@ -39,6 +40,8 @@ const PAYEE = "55555555-5555-4555-8555-555555555555";
 const NAIRA_TOPUP = 500_000_00n; // 500,000 NGN in kobo
 const CARD_USD = 50_00n; // 50 USD in cents
 const CARD_NGN = 80_000_00n; // the locked quote's naira for it
+/** N1,600.00 per dollar: 5,000 cents cost N80,000.00. */
+const RATE = 160_000_000_000n;
 const TRANSFER_NGN = 25_000_00n;
 
 /** What the fake did when asked. "lost" means it acted but the answer never came back. */
@@ -196,7 +199,7 @@ const cardIntent = (over: Partial<MemIntent> = {}): Omit<MemIntent, "status"> =>
   merchant: "openai.com",
   payeeId: null,
   task: "API credits",
-  quote: { sellMinor: CARD_NGN, buyMinor: CARD_USD },
+  quote: { sellMinor: CARD_NGN, buyMinor: CARD_USD, rateMicro: RATE },
   ...over,
 });
 
@@ -273,7 +276,7 @@ describe("executeIntent, cards", () => {
   it("fails without touching the wallet when it holds too little", async () => {
     const issuer = fakeIssuer("alpha");
     mem.approve(
-      cardIntent({ quote: { sellMinor: NAIRA_TOPUP + 1n, buyMinor: CARD_USD } }),
+      cardIntent({ quote: { sellMinor: NAIRA_TOPUP + 1n, buyMinor: CARD_USD, rateMicro: RATE } }),
       0 as Instant,
     );
     await executeIntent(deps([issuer]), WS, CARD);
@@ -441,7 +444,7 @@ describe("executeIntent, transfers", () => {
     expect(status(PAYOUT)).toBe("needs_attention");
     expect(failure(PAYOUT)).toBe("unconfirmed_after_30_min");
     expect(p.sends + q.sends).toBe(1);
-    expect(hold()).toBe(TRANSFER_NGN); // never released on a guess
+    expect(hold()).toBe(TRANSFER_NGN + PAYOUT_FEE_RESERVE_MINOR); // never released on a guess
   });
 
   it("does not believe an early 'not found'; once it does, the payment fails and is never re-sent", async () => {
@@ -588,7 +591,7 @@ describe("worker", () => {
     const flaky: ExecutionDeps = {
       ...d,
       store: {
-        claimJobs: (...a) => d.store.claimJobs(...a),
+        ...d.store,
         inWorkspace: (ws, fn) =>
           ++calls === 1 ? Promise.reject(new Error("db down")) : d.store.inWorkspace(ws, fn),
       },
@@ -603,7 +606,7 @@ describe("worker", () => {
     expect((await runJob(flaky, job)).kind).toBe("dead");
     expect(status(PAYOUT)).toBe("needs_attention");
     expect(failure(PAYOUT)).toBe("job_dead");
-    expect(hold()).toBe(TRANSFER_NGN);
+    expect(hold()).toBe(TRANSFER_NGN + PAYOUT_FEE_RESERVE_MINOR);
   });
 
   it("is not marked dead when it cannot even give up", async () => {
@@ -612,7 +615,7 @@ describe("worker", () => {
     const down: ExecutionDeps = {
       ...d,
       store: {
-        claimJobs: (...a) => d.store.claimJobs(...a),
+        ...d.store,
         inWorkspace: () => Promise.reject(new Error("db down")),
       },
     };

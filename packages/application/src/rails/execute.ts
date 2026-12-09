@@ -11,19 +11,22 @@
  * each transaction locks the intent row first and re-reads before writing.
  */
 import {
+  Money,
+  PAYOUT_FEE_RESERVE,
   STATS_WINDOW,
   cardIssuedPosting,
+  feePosting,
   holdPosting,
   instant,
   isBreakerOpen,
   payoutPosting,
   rankProviders,
   recordCall,
+  payoutReversedPosting,
   releasePosting,
   requestCall,
   type Instant,
   type IntentId,
-  type Money,
   type ProviderId,
   type WorkspaceId,
 } from "@ase/domain";
@@ -70,6 +73,9 @@ export const CONFIRM_GIVE_UP_MS = 30 * 60_000;
  * along, since we never stored it). Chaos runs showed two looks were not
  * enough: a lookup that fails twice left a surplus card open.
  */
+/** A card that was never charged is voided this long after it expires (ADR 0010, 2.5). */
+export const VOID_AFTER_EXPIRY_MS = 60_000;
+
 export const SWEEP_DELAYS_MS: readonly number[] = [
   60_000,
   600_000,
@@ -140,12 +146,19 @@ const validCard = (r: CardResult): boolean => {
   }
 };
 
+/** A fee, if given, is zero or more naira. */
+const validFee = (fee: unknown): boolean =>
+  fee === undefined || (fee instanceof Money && fee.currency === "NGN" && fee.minor >= 0n);
+
 const validPayout = (r: PayoutResult): boolean => {
   if (r === null || typeof r !== "object") return false;
   switch (r.status) {
     case "succeeded":
+    case "reversed":
       return (
-        r.providerRef === null || (typeof r.providerRef === "string" && r.providerRef.length <= 255)
+        (r.providerRef === null ||
+          (typeof r.providerRef === "string" && r.providerRef.length <= 255)) &&
+        validFee(r.fee)
       );
     case "failed":
       return typeof r.retryable === "boolean" && typeof r.reason === "string";
@@ -161,10 +174,29 @@ const clip = (text: string, max = 1000): string => (text.length > max ? text.sli
 export const attemptKey = (intentId: IntentId, attemptNo: number): string =>
   `${intentId}:${attemptNo}`;
 
-/** What funding holds: the locked quote's naira for cards, the amount otherwise. */
-function holdAmount(intent: ExecIntent): Money | null {
+/**
+ * What funding holds: the locked quote's naira for cards; for transfers and
+ * bills, the amount plus the fee reserve (ADR 0010, 2.6).
+ */
+export function holdAmount(intent: ExecIntent): Money | null {
   if (intent.rail === "card") return intent.lockedQuote?.sell ?? null;
-  return intent.amount;
+  return intent.amount.plus(PAYOUT_FEE_RESERVE);
+}
+
+/** A payout that moved no money: the whole hold back, recorded once. */
+async function releasePayout(tx: ExecTransaction, intent: ExecIntent): Promise<void> {
+  const held = holdAmount(intent);
+  if (held === null) return;
+  await tx.settle(
+    {
+      intentId: intent.id,
+      kind: "payout_failed",
+      issuerId: null,
+      providerEventKey: null,
+      amount: held,
+    },
+    releasePosting(held),
+  );
 }
 
 // --- Choosing a provider ------------------------------------------------------
@@ -343,6 +375,12 @@ async function cardIssued(
       });
       await tx.setStatus(intentId, "funding", "card_issued");
       await tx.post(cardIssuedPosting(quote.sell, quote.buy));
+      // Void it if it is never charged; watch for a capture if it is (ADR 0010, 2.5).
+      await tx.enqueue(
+        "sweep_card",
+        { intent_id: intentId },
+        instant(card.expiresAt + VOID_AFTER_EXPIRY_MS),
+      );
       return;
     }
     // Surplus: another attempt won, or the intent has moved on. Close it.
@@ -540,12 +578,52 @@ function payoutProviders(
 
 const PAYING: readonly string[] = ["sending", "confirming"];
 
+/**
+ * The money left: the amount goes out, the provider's fee comes out of the
+ * reserve and the rest of the reserve goes back (ADR 0010, 2.6). Each
+ * effect is recorded once; the status guard stops a second run first.
+ */
+export async function settlePayoutIn(
+  tx: ExecTransaction,
+  intent: ExecIntent,
+  fee: Money | undefined,
+): Promise<boolean> {
+  if (!PAYING.includes(intent.status)) return false;
+  if (!(await tx.setStatus(intent.id, intent.status, "settled"))) return false;
+  const base = { intentId: intent.id, issuerId: null, providerEventKey: null } as const;
+  await tx.settle(
+    { ...base, kind: "payout_settled", amount: intent.amount },
+    payoutPosting(intent.amount),
+  );
+  const charged = fee ?? Money.zero("NGN");
+  await tx.settle(
+    { ...base, kind: "payout_fee", amount: charged },
+    feePosting(PAYOUT_FEE_RESERVE, charged),
+  );
+  return true;
+}
+
+/** A settled payout came back: the amount returns to the wallet, once. */
+export async function reversePayoutIn(tx: ExecTransaction, intent: ExecIntent): Promise<void> {
+  if (intent.status !== "settled" || intent.rail === "card") return;
+  await tx.settle(
+    {
+      intentId: intent.id,
+      kind: "payout_reversed",
+      issuerId: null,
+      providerEventKey: null,
+      amount: intent.amount,
+    },
+    payoutReversedPosting(intent.amount),
+  );
+}
+
 async function settlePayout(
   deps: ExecutionDeps,
   ws: WorkspaceId,
   intentId: IntentId,
   attemptNo: number,
-  providerRef: string | null,
+  answer: Extract<PayoutResult, { status: "succeeded" | "reversed" }>,
   latencyMs: number | null,
 ): Promise<void> {
   await deps.store.inWorkspace(ws, async (tx) => {
@@ -553,10 +631,17 @@ async function settlePayout(
     if (intent === null || !PAYING.includes(intent.status)) return;
     const mine = (await tx.attempts(intentId)).find((a) => a.attemptNo === attemptNo);
     if (mine?.status === "unknown") {
-      await tx.resolveAttempt(intentId, attemptNo, "succeeded", providerRef, null, latencyMs);
+      await tx.resolveAttempt(
+        intentId,
+        attemptNo,
+        "succeeded",
+        answer.providerRef,
+        null,
+        latencyMs,
+      );
     }
-    await tx.setStatus(intentId, intent.status, "settled");
-    await tx.post(payoutPosting(intent.amount));
+    if (!(await settlePayoutIn(tx, intent, answer.fee))) return;
+    if (answer.status === "reversed") await reversePayoutIn(tx, { ...intent, status: "settled" });
   });
 }
 
@@ -572,8 +657,8 @@ async function failPayout(
     if (intent === null || !PAYING.includes(intent.status)) return;
     // Only when nothing can still be in flight: every attempt is final.
     if ((await tx.attempts(intentId)).some((a) => a.status !== "failed")) return;
-    await tx.setStatus(intentId, intent.status, "failed");
-    await tx.post(releasePosting(intent.amount));
+    if (!(await tx.setStatus(intentId, intent.status, "failed"))) return;
+    await releasePayout(tx, intent);
     await tx.recordFailure(intentId, code, message);
   });
 }
@@ -643,8 +728,8 @@ async function runPayout(
       const answer = p
         ? await ask(deps.timer, PAYOUT_DEADLINE_MS, () => p.get(last.idempotencyKey), validPayout)
         : UNKNOWN;
-      if (answer.status === "succeeded") {
-        await settlePayout(deps, ws, intentId, last.attemptNo, answer.providerRef, null);
+      if (answer.status === "succeeded" || answer.status === "reversed") {
+        await settlePayout(deps, ws, intentId, last.attemptNo, answer, null);
         return DONE;
       }
       // "Not found" soon after sending may only mean the provider has not
@@ -728,8 +813,8 @@ async function runPayout(
     );
     const latency = Math.max(0, deps.clock.now() - started);
     await noteOutcome(deps, next, result);
-    if (result.status === "succeeded") {
-      await settlePayout(deps, ws, intentId, attemptNo, result.providerRef, latency);
+    if (result.status === "succeeded" || result.status === "reversed") {
+      await settlePayout(deps, ws, intentId, attemptNo, result, latency);
       return DONE;
     }
     if (result.status === "failed") {
@@ -940,9 +1025,8 @@ export async function giveUp(
         if (attempts.some((a) => a.status !== "failed")) {
           if (intent.status === "sending") await tx.setStatus(intentId, "sending", "confirming");
           await tx.setStatus(intentId, "confirming", "needs_attention");
-        } else {
-          await tx.setStatus(intentId, intent.status, "failed");
-          await tx.post(releasePosting(intent.amount));
+        } else if (await tx.setStatus(intentId, intent.status, "failed")) {
+          await releasePayout(tx, intent);
         }
         await tx.recordFailure(intentId, "job_dead", msg);
         return;

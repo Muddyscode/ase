@@ -1,0 +1,457 @@
+/**
+ * Webhooks and settlement (ADR 0010).
+ *
+ * The rule: a webhook is a hint, the provider is the truth. A transfer or
+ * bill webhook only makes the worker ask the provider now, through the same
+ * code as the Unit 8 re-query. A card's capture, refund or closure cannot
+ * be asked about one by one, so its signed event is the record; it is
+ * applied only to a card we hold, within what that card allows.
+ *
+ * Three walls keep each effect on money to one, each enough on its own:
+ *   1. webhook_events: one row per provider event; its work is queued only
+ *      the first time, and `finishWebhook` lets a job apply it only once;
+ *   2. settlement_events: one row per effect on money (`tx.settle`);
+ *   3. the status guard: `setStatus(from, to)` moves only from `from`.
+ */
+import {
+  capturePosting,
+  instant,
+  refundPosting,
+  voidPosting,
+  type AuthorisationAnswer,
+  type ChargeRequest,
+  type Instant,
+  type IntentId,
+  type ProviderId,
+  type Rail,
+  type RailEvent,
+  type WorkspaceId,
+} from "@ase/domain";
+import {
+  BadJobError,
+  DONE,
+  VOID_AFTER_EXPIRY_MS,
+  confirmPayout,
+  intentIdOf,
+  reversePayoutIn,
+  type ExecutionDeps,
+  type JobOutcome,
+} from "./execute";
+import type {
+  ExecIntent,
+  ExecTransaction,
+  RecordedWebhook,
+  StoredCard,
+  WebhookReceiver,
+} from "./ports";
+
+/** A webhook body larger than this is refused unread (ADR 0010, 2.3). */
+export const MAX_WEBHOOK_BYTES = 64 * 1024;
+/** An approved card with no capture after this long goes to a person (ADR 0010, A6). */
+export const NO_CAPTURE_LIMIT_MS = 7 * 24 * 60 * 60_000;
+
+// --- Intake ------------------------------------------------------------------
+
+/** Bytes `text` takes as UTF-8, counted without any platform API. */
+export function utf8Length(text: string): number {
+  let n = 0;
+  for (const ch of text) {
+    const c = ch.codePointAt(0) ?? 0;
+    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+  }
+  return n;
+}
+
+export type IntakeResult =
+  | { readonly status: 413 | 401 | 404 }
+  | { readonly status: 200; readonly recorded: RecordedWebhook; readonly readable: boolean };
+
+/** The adapter that receives webhooks for `rail`/`providerId`, if any. */
+export function receiverFor(
+  deps: Pick<ExecutionDeps, "rails">,
+  rail: string,
+  providerId: string,
+): WebhookReceiver | null {
+  const list =
+    rail === "card"
+      ? deps.rails.issuers
+      : rail === "transfer"
+        ? deps.rails.transfers
+        : rail === "bill"
+          ? deps.rails.billers
+          : [];
+  return list.find((a) => a.id === providerId)?.webhooks ?? null;
+}
+
+/**
+ * POST /v1/webhooks/:rail/:provider: check the size, then the signature
+ * on the raw bytes, then read it, then store it and queue its work once.
+ * The work happens in the worker.
+ */
+export async function receiveWebhook(
+  deps: Pick<ExecutionDeps, "rails" | "store" | "clock"> & {
+    /** SHA-256 of the body, hex: the key of an event we could not read. */
+    readonly sha256Hex: (text: string) => string;
+  },
+  rail: string,
+  providerId: string,
+  rawBody: string,
+  headers: Readonly<Record<string, string>>,
+): Promise<IntakeResult> {
+  if (utf8Length(rawBody) > MAX_WEBHOOK_BYTES) return { status: 413 };
+  const receiver = receiverFor(deps, rail, providerId);
+  if (receiver === null) return { status: 404 };
+  let verified: boolean;
+  try {
+    verified = receiver.verify(rawBody, headers);
+  } catch {
+    verified = false;
+  }
+  if (!verified) return { status: 401 };
+  let event: RailEvent | null;
+  try {
+    event = receiver.parse(rawBody);
+  } catch {
+    event = null;
+  }
+  const recorded = await deps.store.recordWebhook({
+    providerId: providerId as ProviderId,
+    rail: rail as Rail,
+    event,
+    fallbackKey: `body:${deps.sha256Hex(rawBody)}`,
+    rawBody,
+    receivedAt: deps.clock.now(),
+  });
+  return { status: 200, recorded, readable: event !== null };
+}
+
+// --- Applying a webhook ----------------------------------------------------------
+
+/** The intent of `<intent id>:<attempt no>`, or null if the reference is not ours. */
+export function intentOfReference(reference: string | null): IntentId | null {
+  const m = reference === null ? null : /^([0-9a-f-]{36}):[0-9]{1,9}$/.exec(reference);
+  return m?.[1] === undefined ? null : (m[1] as IntentId);
+}
+
+const sameCard = (card: StoredCard, intent: ExecIntent) =>
+  card.intentId === intent.id && card.kind === "single_use";
+
+/** Send the intent to a person, recording why (one reason per intent). */
+async function toPerson(
+  tx: ExecTransaction,
+  intent: ExecIntent,
+  code: string,
+  message: string,
+): Promise<void> {
+  if (intent.status !== "card_issued" && intent.status !== "settled") return;
+  if (!(await tx.setStatus(intent.id, intent.status, "needs_attention"))) return;
+  await tx.recordFailure(intent.id, code, message);
+}
+
+/** A capture: the merchant took the money. Once per card (ADR 0010, A2). */
+async function applyCapture(
+  tx: ExecTransaction,
+  deps: ExecutionDeps,
+  intent: ExecIntent,
+  card: StoredCard,
+  event: RailEvent,
+): Promise<void> {
+  const quote = intent.lockedQuote;
+  const amount = event.amount;
+  if (quote === null || amount === null || amount.currency !== "USD" || amount.minor <= 0n) {
+    await toPerson(
+      tx,
+      intent,
+      "capture_unreadable",
+      "A capture arrived that could not be applied.",
+    );
+    return;
+  }
+  const captures = (await tx.settlements(intent.id)).filter((s) => s.kind === "card_capture");
+  if (captures.some((s) => s.providerEventKey === event.eventKey)) return; // already applied
+  if (intent.status === "settled" && captures.length > 0) {
+    await toPerson(
+      tx,
+      intent,
+      "second_capture",
+      "A single-use card was captured a second time. The issuer moved the money; a person decides.",
+    );
+    return;
+  }
+  if (intent.status !== "card_issued") return;
+  if (amount.minor > quote.buy.minor) {
+    await toPerson(
+      tx,
+      intent,
+      "capture_over_limit",
+      "A capture above the card's limit arrived. Nothing was posted; the hold stays.",
+    );
+    return;
+  }
+  if (!(await tx.setStatus(intent.id, "card_issued", "settled"))) return;
+  await tx.settle(
+    {
+      intentId: intent.id,
+      kind: "card_capture",
+      issuerId: card.issuerId,
+      providerEventKey: event.eventKey,
+      amount,
+    },
+    capturePosting(quote, amount),
+  );
+  if (card.status !== "closed") {
+    await tx.enqueue(
+      "close_card",
+      { intent_id: intent.id, issuer_id: card.issuerId, card_ref: card.cardRef },
+      deps.clock.now(),
+    );
+  }
+}
+
+/** A refund after a capture: new entries, never an edit. At most what was captured. */
+async function applyRefund(
+  tx: ExecTransaction,
+  intent: ExecIntent,
+  card: StoredCard,
+  event: RailEvent,
+): Promise<void> {
+  const quote = intent.lockedQuote;
+  const amount = event.amount;
+  if (quote === null || amount === null || amount.currency !== "USD" || amount.minor <= 0n) return;
+  const all = await tx.settlements(intent.id);
+  if (all.some((s) => s.providerEventKey === event.eventKey)) return; // already applied
+  const sum = (kind: string) =>
+    all.filter((s) => s.kind === kind).reduce((n, s) => n + s.amount.minor, 0n);
+  const captured = sum("card_capture");
+  if (captured === 0n) return; // no capture yet; the hold is still whole
+  if (sum("card_refund") + amount.minor > captured) {
+    await toPerson(
+      tx,
+      intent,
+      "refund_over_capture",
+      "Refunds would add up to more than was captured. Nothing was posted.",
+    );
+    return;
+  }
+  await tx.settle(
+    {
+      intentId: intent.id,
+      kind: "card_refund",
+      issuerId: card.issuerId,
+      providerEventKey: event.eventKey,
+      amount,
+    },
+    refundPosting(quote, amount),
+  );
+}
+
+/**
+ * A card that can never be charged gets its money back: no approved charge,
+ * and closed or past its expiry. One that was approved but never captured
+ * waits, and after 7 days goes to a person. Returns when to look again.
+ */
+async function sweepCardIn(
+  tx: ExecTransaction,
+  intent: ExecIntent,
+  now: Instant,
+  closedAtIssuer: boolean,
+): Promise<Instant | null> {
+  if (intent.status !== "card_issued") return null;
+  const card = (await tx.cardsFor(intent.id)).find((c) => sameCard(c, intent));
+  const quote = intent.lockedQuote;
+  if (card === undefined || quote === null) return null;
+  const approved = await tx.firstApproval(card.id);
+  if (approved === null) {
+    const dead =
+      closedAtIssuer || card.status === "closed" || now >= card.expiresAt + VOID_AFTER_EXPIRY_MS;
+    if (!dead) return instant(card.expiresAt + VOID_AFTER_EXPIRY_MS);
+    if (!(await tx.setStatus(intent.id, "card_issued", "voided"))) return null;
+    await tx.settle(
+      {
+        intentId: intent.id,
+        kind: "card_void",
+        issuerId: null,
+        providerEventKey: null,
+        amount: quote.buy,
+      },
+      voidPosting(quote),
+    );
+    if (card.status !== "closed") {
+      await tx.enqueue(
+        "close_card",
+        { intent_id: intent.id, issuer_id: card.issuerId, card_ref: card.cardRef },
+        now,
+      );
+    }
+    return null;
+  }
+  const deadline = approved + NO_CAPTURE_LIMIT_MS;
+  if (now < deadline) return instant(deadline);
+  await toPerson(
+    tx,
+    intent,
+    "no_capture_after_7_days",
+    "A charge was approved but never captured after 7 days. The hold stays; a person decides.",
+  );
+  return null;
+}
+
+/** The sweep_card job. */
+export async function sweepCard(
+  deps: ExecutionDeps,
+  ws: WorkspaceId,
+  payload: Readonly<Record<string, unknown>>,
+): Promise<JobOutcome> {
+  const intentId = intentIdOf(payload);
+  await deps.store.inWorkspace(ws, async (tx) => {
+    const intent = await tx.lockIntent(intentId);
+    if (intent === null) return;
+    const next = await sweepCardIn(tx, intent, deps.clock.now(), false);
+    if (next !== null) await tx.enqueue("sweep_card", { intent_id: intentId }, next);
+  });
+  return DONE;
+}
+
+/** The apply_webhook job. */
+export async function applyWebhook(
+  deps: ExecutionDeps,
+  ws: WorkspaceId,
+  payload: Readonly<Record<string, unknown>>,
+): Promise<JobOutcome> {
+  const id = payload["webhook_id"];
+  if (typeof id !== "string") throw new BadJobError("apply_webhook needs webhook_id");
+
+  // Payouts: mark it applied, then ask the provider. If we crash between,
+  // the re-query timetable still asks: a lost hint only costs speed.
+  const payout = await deps.store.inWorkspace(ws, async (tx) => {
+    const hook = await tx.webhook(id);
+    if (hook === null || hook.state !== "queued" || hook.event === null) return null;
+    const event = hook.event;
+    if (event.kind !== "payout_update") return { card: true as const };
+    if (!(await tx.finishWebhook(id))) return null;
+    return { card: false as const, intentId: intentOfReference(event.reference) };
+  });
+  if (payout === null) return DONE;
+  if (!payout.card) {
+    if (payout.intentId !== null) await askAboutPayout(deps, ws, payout.intentId);
+    return DONE;
+  }
+
+  // Cards: the event is the record, applied with the webhook's own state change.
+  await deps.store.inWorkspace(ws, async (tx) => {
+    const hook = await tx.webhook(id);
+    if (hook === null || hook.state !== "queued" || hook.event === null) return;
+    const event = hook.event;
+    if (!(await tx.finishWebhook(id))) return;
+    const card =
+      event.cardRef === null ? null : await tx.findCardByRef(hook.providerId, event.cardRef);
+    if (card === null) return; // matched by reference, so this does not happen
+    const intent = await tx.lockIntent(card.intentId);
+    if (intent === null || intent.rail !== "card" || !sameCard(card, intent)) return;
+    switch (event.kind) {
+      case "card_capture":
+        await applyCapture(tx, deps, intent, card, event);
+        return;
+      case "card_refund":
+        await applyRefund(tx, intent, card, event);
+        return;
+      case "card_closed": {
+        const next = await sweepCardIn(tx, intent, deps.clock.now(), true);
+        if (next !== null) await tx.enqueue("sweep_card", { intent_id: intent.id }, next);
+        return;
+      }
+      case "payout_update":
+        return;
+    }
+  });
+  return DONE;
+}
+
+/**
+ * A payout webhook arrived: ask the provider now. While the payment is in
+ * flight that is the Unit 8 re-query; once settled, it is a check for a
+ * reversal, which only the provider's own answer can confirm.
+ */
+async function askAboutPayout(deps: ExecutionDeps, ws: WorkspaceId, intentId: IntentId) {
+  const snap = await deps.store.inWorkspace(ws, async (tx) => {
+    const intent = await tx.lockIntent(intentId);
+    if (intent === null) return null;
+    const winner = (await tx.attempts(intentId)).find((a) => a.status === "succeeded");
+    return { intent, winner };
+  });
+  if (snap === null || snap.intent.rail === "card") return;
+  if (snap.intent.status !== "settled") {
+    await confirmPayout(deps, ws, intentId);
+    return;
+  }
+  const winner = snap.winner;
+  if (winner === undefined) return;
+  const rail = snap.intent.rail;
+  const provider =
+    rail === "transfer"
+      ? deps.rails.transfers.find((t) => t.id === winner.providerId)
+      : deps.rails.billers.find((b) => b.id === winner.providerId);
+  if (provider === undefined) return;
+  const answer = await Promise.race([
+    ("getTransfer" in provider
+      ? provider.getTransfer(winner.idempotencyKey, 10_000)
+      : provider.getBill(winner.idempotencyKey, 10_000)
+    ).catch(() => null),
+    deps.timer.after(10_250).elapsed.then(() => null),
+  ]);
+  if (answer?.status !== "reversed") return;
+  await deps.store.inWorkspace(ws, async (tx) => {
+    const intent = await tx.lockIntent(intentId);
+    if (intent !== null) await reversePayoutIn(tx, intent);
+  });
+}
+
+// --- Card authorisation over HTTP ----------------------------------------------
+
+export interface AuthorisationRequest {
+  readonly issuerId: ProviderId;
+  /** The issuer's id for this request; a replay carries the same one. */
+  readonly requestId: string;
+  readonly cardRef: string;
+  readonly charge: ChargeRequest;
+}
+
+/**
+ * POST /v1/webhooks/card/:issuer/authorise. A replayed request returns the
+ * answer already recorded, never a second decision. Anything we cannot
+ * check is a decline.
+ */
+export async function authoriseRequest(
+  deps: Pick<ExecutionDeps, "store" | "clock">,
+  decide: (
+    tx: ExecTransaction,
+    card: StoredCard,
+    charge: ChargeRequest,
+    now: Instant,
+  ) => Promise<AuthorisationAnswer>,
+  req: AuthorisationRequest,
+): Promise<AuthorisationAnswer> {
+  const decline: AuthorisationAnswer = { outcome: "decline", reason: "card_not_active" };
+  const ws = await deps.store.cardWorkspace(req.issuerId, req.cardRef);
+  if (ws === null) return decline;
+  const once = () =>
+    deps.store.inWorkspace(ws, async (tx) => {
+      const card = await tx.findCardByRef(req.issuerId, req.cardRef);
+      if (card === null) return decline;
+      const before = await tx.findAuthorisation(card.id, req.requestId);
+      if (before !== null) return before;
+      if (req.charge.currency !== "USD" || req.charge.amountMinor <= 0n) {
+        return { outcome: "decline", reason: "bad_amount" } as const;
+      }
+      const now = deps.clock.now();
+      const answer = await decide(tx, card, req.charge, now);
+      await tx.recordAuthorisation(card, req.charge, answer, now, req.requestId);
+      return answer;
+    });
+  try {
+    return await once();
+  } catch {
+    // Two copies at once: one recorded first; the second reads its answer.
+    return once().catch(() => decline);
+  }
+}

@@ -17,6 +17,7 @@ import {
   type JobOutcome,
 } from "./execute";
 import type { Job } from "./ports";
+import { applyWebhook, sweepCard } from "./settle";
 
 /** A claimed job belongs to one worker for this long. */
 export const JOB_LEASE_MS = 30_000;
@@ -43,8 +44,12 @@ async function handle(deps: ExecutionDeps, job: Job): Promise<JobOutcome> {
       return closeCard(deps, ws, job.payload);
     case "freeze_card":
       return freezeCard(deps, ws, job.payload);
+    case "apply_webhook":
+      return applyWebhook(deps, ws, job.payload);
+    case "sweep_card":
+      return sweepCard(deps, ws, job.payload);
     default:
-      // Not ours (for example a webhook job from a later unit): leave it alone.
+      // Not ours: give it up rather than guess.
       throw new BadJobError(`unknown job kind ${job.kind}`);
   }
 }
@@ -119,4 +124,35 @@ export async function runWorker(deps: ExecutionDeps, limit = 10): Promise<readon
   const reports: JobReport[] = [];
   for (const job of jobs) reports.push(await runJob(deps, job));
   return reports;
+}
+
+// --- The bounded worker tick (ADR 0010, 2.8) -------------------------------------
+
+/** A hosted tick stops claiming new work after this long. */
+export const TICK_BUDGET_MS = 25_000;
+
+export interface TickReport {
+  readonly matched: number;
+  readonly unmatched: number;
+  readonly jobs: readonly JobReport[];
+}
+
+/**
+ * One bounded run of the worker: match early webhooks, then claim and run
+ * jobs until none are due or the budget is spent. Every job is safe to run
+ * twice, so two ticks overlapping cost only a skipped lease.
+ */
+export async function tickWorker(
+  deps: ExecutionDeps,
+  budgetMs = TICK_BUDGET_MS,
+): Promise<TickReport> {
+  const started = Date.now();
+  const { matched, unmatched } = await deps.store.matchWebhooks(deps.clock.now());
+  const jobs: JobReport[] = [];
+  while (Date.now() - started < budgetMs) {
+    const batch = await runWorker(deps, 10);
+    jobs.push(...batch);
+    if (batch.length === 0) break;
+  }
+  return { matched, unmatched, jobs };
 }
