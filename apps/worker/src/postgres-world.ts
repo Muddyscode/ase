@@ -6,7 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { postgresExecutionStore, postgresRailHealth, type Database, type Sql } from "@ase/adapters";
-import { instant, type IntentId, type WorkspaceId } from "@ase/domain";
+import { Money, instant, type IntentId, type WorkspaceId } from "@ase/domain";
 import type { ChaosWorld, Observed, Run } from "./chaos";
 
 /** 50 USD at N1,538.40 per dollar, as the seed quotes it: sell = ceil(buy * rate / 10^8). */
@@ -129,6 +129,11 @@ export function postgresWorld(owner: Database, app: Database): ChaosWorld {
         transferIntentId: transfer as IntentId,
         topUp: TOP_UP,
         cardNaira: CARD_NGN,
+        cardQuote: {
+          sell: Money.of(CARD_NGN, "NGN"),
+          buy: Money.of(CARD_USD, "USD"),
+          rateMicro: RATE_MICRO,
+        },
         transferNaira: TRANSFER_NGN,
       };
     },
@@ -182,6 +187,15 @@ export function postgresWorld(owner: Database, app: Database): ChaosWorld {
         `select status, count(*)::integer as n from outbox where workspace_id = $1 group by status`,
         [ws],
       );
+      const settled = await owner.query<{ kind: string; n: number }>(
+        `select kind, count(*)::integer as n from settlement_events
+         where workspace_id = $1 group by kind`,
+        [ws],
+      );
+      const hooks = await owner.query<{ n: number }>(
+        `select count(*)::integer as n from webhook_events where workspace_id = $1`,
+        [ws],
+      );
       const total = (c: string) => BigInt(ledger.find((l) => l.currency === c)?.total ?? "0");
       const succeeded = (id: string) =>
         attempts.filter((a) => a.intent_id === id && a.status === "succeeded").length;
@@ -201,6 +215,8 @@ export function postgresWorld(owner: Database, app: Database): ChaosWorld {
         hold: await balance("hold"),
         pendingJobs: jobs.find((j) => j.status === "pending")?.n ?? 0,
         deadJobs: jobs.find((j) => j.status === "dead")?.n ?? 0,
+        settlements: Object.fromEntries(settled.map((r) => [r.kind, r.n])),
+        webhooksStored: hooks[0]?.n ?? 0,
       };
     },
   };

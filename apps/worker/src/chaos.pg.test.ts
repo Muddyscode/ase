@@ -1,5 +1,6 @@
 /**
- * Chaos on a real Postgres server (ADR 0009, 2.11): 100 runs, the workers
+ * Chaos on a real Postgres server (ADR 0009, 2.11): 100 runs, then 50 of
+ * the replay proof (ADR 0010, 2.9). The workers
  * spread over several connections so they truly race for row locks, which
  * PGlite (one connection) cannot do.
  *
@@ -18,6 +19,7 @@ const OWNER_URL = process.env["TEST_PG_OWNER_URL"];
 const APP_URL = process.env["TEST_PG_APP_URL"];
 const CONNECTIONS = 4;
 const RUNS = 100;
+const REPLAY_RUNS = 50;
 
 describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("chaos on real Postgres", () => {
   const owner = postgresDatabase(OWNER_URL ?? "");
@@ -54,6 +56,26 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("chaos on real
     expect(summary.duplicateTransfers).toBe(0);
     expect(summary.strayCardChargesApproved).toBe(0);
     expect(summary.failures.map((f) => ({ seed: f.seed, problems: f.problems }))).toEqual([]);
-    expect(summary.outcomes["card card_issued, transfer settled"] ?? 0).toBeGreaterThan(60);
+    expect(summary.outcomes["card voided, transfer settled"] ?? 0).toBeGreaterThan(60);
+  }, 600_000);
+
+  it(`the replay proof: ${REPLAY_RUNS} runs, every webhook replayed over ${CONNECTIONS} connections`, async () => {
+    const [latest] = await owner.query<{ ms: string | null; runs: number }>(
+      `select floor(extract(epoch from greatest(
+         (select max(created_at) from rail_attempts),
+         (select max(run_after) from outbox)
+       )) * 1000)::bigint::text as ms,
+       (select count(*)::integer from workspaces) as runs`,
+    );
+    const summary = await chaos(() => world, REPLAY_RUNS, {
+      startAt: Number(latest?.ms ?? 0) + 3_600_000,
+      authoriseTimer: systemTimer,
+      firstSeed: 20_000 + (latest?.runs ?? 0),
+      replay: true,
+    });
+    console.log(JSON.stringify({ ...summary, failures: summary.failures.length }, null, 2));
+    expect(summary.failures.map((f) => ({ seed: f.seed, problems: f.problems }))).toEqual([]);
+    expect(summary.doubleEffects).toBe(0);
+    expect(summary.deliveries).toBeGreaterThan(summary.events);
   }, 600_000);
 });

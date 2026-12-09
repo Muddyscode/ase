@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/require-await -- in-memory world: async to match the ChaosWorld interface that Postgres implements. */
 /** The chaos world on the in-memory store, which copies the database's rules (migration 0013). */
-import { memoryExecution } from "@ase/application/test-support";
-import { instant, type Instant, type IntentId, type WorkspaceId } from "@ase/domain";
+import { memoryExecution, type MemoryExecutionOptions } from "@ase/application/test-support";
+import { Money, instant, type Instant, type IntentId, type WorkspaceId } from "@ase/domain";
 import type { ChaosWorld, Observed, Run } from "./chaos";
 
 const WS = "11111111-1111-4111-8111-111111111111";
@@ -17,8 +17,8 @@ export const CARD_RATE_MICRO = 153_840_000_000n;
 export const TRANSFER_NGN = 25_000_00n;
 export const TOP_UP = 200_000_00n;
 
-export function memoryWorld(): ChaosWorld {
-  const mem = memoryExecution();
+export function memoryWorld(options: MemoryExecutionOptions = {}): ChaosWorld {
+  const mem = memoryExecution(options);
   const sum = (currency: "NGN" | "USD") =>
     mem.state.entries.filter((e) => e.currency === currency).reduce((s, e) => s + e.minor, 0n);
   return {
@@ -69,6 +69,11 @@ export function memoryWorld(): ChaosWorld {
         transferIntentId: TRANSFER as IntentId,
         topUp: TOP_UP,
         cardNaira: CARD_NGN,
+        cardQuote: {
+          sell: Money.of(CARD_NGN, "NGN"),
+          buy: Money.of(CARD_USD, "USD"),
+          rateMicro: CARD_RATE_MICRO,
+        },
         transferNaira: TRANSFER_NGN,
       };
     },
@@ -98,6 +103,10 @@ export function memoryWorld(): ChaosWorld {
         hold: mem.balance(WS, "hold", "NGN"),
         pendingJobs: s.jobs.filter((j) => j.status === "pending").length,
         deadJobs: s.jobs.filter((j) => j.status === "dead").length,
+        settlements: s.settlements
+          .filter((x) => x.workspaceId === run.workspaceId)
+          .reduce<Record<string, number>>((m, x) => ({ ...m, [x.kind]: (m[x.kind] ?? 0) + 1 }), {}),
+        webhooksStored: s.webhooks.filter((w) => w.workspaceId === run.workspaceId).length,
       };
     },
   };

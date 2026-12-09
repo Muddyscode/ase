@@ -54,6 +54,7 @@ export interface MockRailOptions {
 export function mockRails(options: MockRailOptions): MockRails {
   const faults = options.faults ?? noFaults;
   const authorise = authoriseCardCharge({ store: options.store, clock: options.clock });
+  const prefix = options.refPrefix === undefined ? {} : { refPrefix: options.refPrefix };
   const issuer = (id: string) =>
     mockIssuer({
       id,
@@ -67,10 +68,10 @@ export function mockRails(options: MockRailOptions): MockRails {
   return {
     issuers: [issuer("mock-issuer-a"), issuer("mock-issuer-b"), issuer("mock-issuer-c")],
     transfers: [
-      mockTransfers({ id: "mock-transfer-a", timer: options.timer, faults }),
-      mockTransfers({ id: "mock-transfer-b", timer: options.timer, faults }),
+      mockTransfers({ id: "mock-transfer-a", timer: options.timer, faults, ...prefix }),
+      mockTransfers({ id: "mock-transfer-b", timer: options.timer, faults, ...prefix }),
     ],
-    billers: [mockBiller({ id: "mock-biller-a", timer: options.timer, faults })],
+    billers: [mockBiller({ id: "mock-biller-a", timer: options.timer, faults, ...prefix })],
   };
 }
 
