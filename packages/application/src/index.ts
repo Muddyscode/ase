@@ -59,6 +59,7 @@ export {
 export {
   MAX_WEBHOOK_BYTES,
   NO_CAPTURE_LIMIT_MS,
+  REFUND_WAIT_MS,
   applyWebhook,
   authoriseRequest,
   intentOfReference,

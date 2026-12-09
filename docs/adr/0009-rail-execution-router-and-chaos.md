@@ -327,7 +327,7 @@ placeholders.
 - `intent_failures (intent_id unique, code, message, created_at)`,
   append-only: why an intent ended `failed` or `needs_attention`
   (`insufficient_funds`, `no_issuer_available`, `fx_not_locked`,
-  `provider_failed`, `unconfirmed_after_30_min`, `job_dead`).
+  `provider_failed`, `unconfirmed_after_thirty_minutes` (named `unconfirmed_after_30_min` until Unit 9, when the database check on codes, letters and underscores only, was found to refuse it), `job_dead`).
 - The `approved` outbox trigger (2.3) and `app.claim_jobs`.
 - `app.rail_breakers` and its functions; `app.provider_stats`.
 - Ledger accounts per workspace are created on first use by a

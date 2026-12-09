@@ -28,6 +28,7 @@ import type {
 import {
   MAX_WEBHOOK_BYTES,
   NO_CAPTURE_LIMIT_MS,
+  REFUND_WAIT_MS,
   authoriseRequest,
   receiveWebhook,
   utf8Length,
@@ -347,6 +348,29 @@ describe("cards", () => {
     expect(settled("card_refund")).toBe(1);
   });
 
+  it("a refund that arrives before its capture waits for it, then applies once", async () => {
+    const ref = await issuedCard();
+    await approveCharge(ref);
+    const refund = { key: "r1", kind: "card_refund", cardRef: ref, minor: "2000", currency: "USD" };
+    await intake("card", "alpha", refund);
+    await drain();
+    expect(settled("card_refund")).toBe(0);
+    expect(mem.state.webhooks[0]?.state).toBe("queued"); // not dropped
+    await intake("card", "alpha", {
+      key: "c1",
+      kind: "card_capture",
+      cardRef: ref,
+      minor: "5000",
+      currency: "USD",
+    });
+    await drain();
+    t += REFUND_WAIT_MS;
+    await drain();
+    expect(status(CARD)).toBe("settled");
+    expect(settled("card_refund")).toBe(1);
+    expect(bal("wallet")).toBe(TOP_UP - CARD_NGN + 32_000_00n);
+  });
+
   it("an unused card is voided a minute after expiry; the whole naira comes back", async () => {
     await issuedCard();
     const card = mem.state.cards[0];
@@ -455,7 +479,7 @@ describe("transfers", () => {
     expect(status(PAYOUT)).toBe("confirming"); // not found this early is not believed
   });
 
-  it("a reversal after success returns the amount once, however often it is reported", async () => {
+  it("a reversal after success returns the amount once and goes to a person, however often it is reported", async () => {
     const reference = await sentTransfer();
     await intake("transfer", "apay", { key: "w1", kind: "payout_update", reference });
     await drain();
@@ -463,9 +487,27 @@ describe("transfers", () => {
     await intake("transfer", "apay", { key: "w2", kind: "payout_update", reference });
     await intake("transfer", "apay", { key: "w3", kind: "payout_update", reference });
     await drain();
-    expect(status(PAYOUT)).toBe("settled");
+    expect(status(PAYOUT)).toBe("needs_attention");
+    expect(mem.state.failures.find((f) => f.intentId === PAYOUT)?.code).toBe("payout_reversed");
     expect(settled("payout_reversed")).toBe(1);
     expect(bal("wallet")).toBe(TOP_UP - FEE); // the fee stays posted (ADR 0010, A8)
+  });
+
+  it("a reversal check with no answer stays queued and asks again", async () => {
+    const reference = await sentTransfer();
+    await intake("transfer", "apay", { key: "w1", kind: "payout_update", reference });
+    await drain();
+    expect(status(PAYOUT)).toBe("settled");
+    payouts.reversed = true;
+    payouts.answering = false; // the provider goes quiet
+    await intake("transfer", "apay", { key: "w2", kind: "payout_update", reference });
+    await drain();
+    expect(mem.state.webhooks.find((w) => w.eventKey === "w2")?.state).toBe("queued");
+    payouts.answering = true;
+    t += 60_000;
+    await drain();
+    expect(settled("payout_reversed")).toBe(1);
+    expect(mem.state.webhooks.find((w) => w.eventKey === "w2")?.state).toBe("applied");
   });
 });
 

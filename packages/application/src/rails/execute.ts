@@ -603,9 +603,20 @@ export async function settlePayoutIn(
   return true;
 }
 
-/** A settled payout came back: the amount returns to the wallet, once. */
+/**
+ * A settled payout came back: the amount returns to the wallet, once, and
+ * the payment goes to a person (the payee's account may be closed). The
+ * status move guards it as well as the settlement row: two reports of one
+ * reversal find the payment no longer settled.
+ */
 export async function reversePayoutIn(tx: ExecTransaction, intent: ExecIntent): Promise<void> {
   if (intent.status !== "settled" || intent.rail === "card") return;
+  if (!(await tx.setStatus(intent.id, "settled", "needs_attention"))) return;
+  await tx.recordFailure(
+    intent.id,
+    "payout_reversed",
+    "The provider returned this payout after it settled. The amount is back in the wallet; a person decides.",
+  );
   await tx.settle(
     {
       intentId: intent.id,
@@ -695,7 +706,7 @@ async function keepConfirming(
       await tx.setStatus(intentId, "confirming", "needs_attention");
       await tx.recordFailure(
         intentId,
-        "unconfirmed_after_30_min",
+        "unconfirmed_after_thirty_minutes",
         "The provider has not confirmed this payment after 30 minutes. A person decides; it is never sent again.",
       );
       return;
