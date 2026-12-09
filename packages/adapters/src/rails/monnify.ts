@@ -15,18 +15,33 @@
  *   - With two-factor on, a new transfer waits in PENDING_AUTHORIZATION.
  *   - GET /api/v2/disbursements/account/validate (v1 is retired).
  *
- * The safety rule: only SUCCESS is success, only FAILED and REVERSED are
- * failure. Every other status, and every answer we cannot read, is unknown,
- * which the use case keeps asking about and never sends again.
+ * The safety rule: only SUCCESS is success and only FAILED is failure.
+ * REVERSED is a success that came back (ADR 0010, 2.6): the money returns to
+ * the wallet once. Every other status, and every answer we cannot read, is
+ * unknown, which the use case keeps asking about and never sends again.
+ *
+ * The fee comes from the `fee` field, as naira text; an unreadable fee is
+ * left out and the whole reserve goes back.
+ *
+ * Webhooks (ADR 0010, 2.3) - NOT YET VERIFIED against a live delivery:
+ * Monnify is understood to sign the raw body with HMAC-SHA512 under the
+ * client secret key, hex in the `monnify-signature` header, and to send
+ * { eventType, eventData: { reference, transactionReference, status, ... } }.
+ * A disbursement event is only a hint: the worker asks the status endpoint,
+ * so a misread body costs nothing but a re-query. A rejected delivery reports
+ * its header names and body length (never values) so the first real one can
+ * be checked against this.
  */
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type {
   PayoutRequest,
   PayoutResult,
   ProviderHealth,
   ResolvedAccount,
   TransferAdapter,
+  WebhookReceiver,
 } from "@ase/application";
-import { parseDecimal, toDecimalString, type ProviderId } from "@ase/domain";
+import { parseDecimal, toDecimalString, type Money, type ProviderId } from "@ase/domain";
 
 export interface MonnifyConfig {
   readonly id: ProviderId;
@@ -40,10 +55,14 @@ export interface MonnifyConfig {
   readonly fetch?: typeof fetch;
   /** Milliseconds since the epoch; Date.now otherwise. */
   readonly now?: () => number;
+  /** Told about a webhook whose signature did not check: header names and size only. */
+  readonly onUnverifiedWebhook?: (info: {
+    readonly headerNames: readonly string[];
+    readonly bodyBytes: number;
+  }) => void;
 }
 
-/** Statuses observed or named by Monnify that mean money did not stay out. */
-const FAILED_STATUSES = new Set(["FAILED", "REVERSED"]);
+export const MONNIFY_SIGNATURE_HEADER = "monnify-signature";
 /** Refresh the token this long before Monnify says it expires. */
 const TOKEN_MARGIN_MS = 60_000;
 const NARRATION_MAX = 100;
@@ -86,6 +105,65 @@ export function plainDecimal(text: string): string | null {
   const intPart = digits.slice(0, point).replace(/^0+(?=\d)/, "") || "0";
   const fracPart = digits.slice(point).replace(/0+$/, "");
   return `${sign}${intPart}${fracPart === "" ? "" : `.${fracPart}`}`;
+}
+
+/** A fee as naira text; null if it is missing, negative or unreadable. */
+function feeFrom(text: string): Money | null {
+  const raw = rawNumber(text, "fee");
+  const plain = raw === null ? null : plainDecimal(raw);
+  if (plain === null || plain.startsWith("-")) return null;
+  try {
+    return parseDecimal(plain, "NGN");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Monnify webhooks (unverified; see the header comment). The event key is
+ * the event type with Monnify's own transaction reference: the same event
+ * sent again has the same key, and a later reversal has a new one.
+ */
+export function monnifyWebhooks(
+  secretKey: string,
+  onUnverified?: MonnifyConfig["onUnverifiedWebhook"],
+): WebhookReceiver {
+  return {
+    verify(rawBody, headers) {
+      const given = headers[MONNIFY_SIGNATURE_HEADER]?.trim().toLowerCase();
+      const want = createHmac("sha512", secretKey).update(rawBody, "utf8").digest();
+      const ok =
+        given !== undefined &&
+        /^[0-9a-f]{128}$/.test(given) &&
+        timingSafeEqual(Buffer.from(given, "hex"), want);
+      if (!ok) {
+        onUnverified?.({
+          headerNames: Object.keys(headers).sort(),
+          bodyBytes: Buffer.byteLength(rawBody, "utf8"),
+        });
+      }
+      return ok;
+    },
+
+    parse(rawBody) {
+      let v: unknown;
+      try {
+        v = JSON.parse(rawBody);
+      } catch {
+        return null;
+      }
+      if (!isRecord(v) || !isRecord(v["eventData"])) return null;
+      const type = str(v["eventType"]);
+      const data = v["eventData"];
+      const reference = str(data["reference"]);
+      const providerRef = str(data["transactionReference"]) ?? reference;
+      if (type === null || !/_DISBURSEMENT$/.test(type) || reference === null) return null;
+      if (providerRef === null || reference.length > 255) return null;
+      const eventKey = `${type}:${providerRef}`;
+      if (eventKey.length > 255) return null;
+      return { eventKey, kind: "payout_update", reference, cardRef: null, amount: null };
+    },
+  };
 }
 
 /** Reads a numeric JSON field from the raw text, so no float is ever involved. */
@@ -169,14 +247,19 @@ export function monnifyTransfers(config: MonnifyConfig): TransferAdapter {
     return call(method, path, body, left, await bearer(left, true));
   }
 
-  /** What a transfer's status field says. */
-  function fromStatus(body: unknown): PayoutResult {
+  /** What a transfer's status field says; `text` is the raw reply, for the fee. */
+  function fromStatus(body: unknown, text: string): PayoutResult {
     if (!isRecord(body)) return UNKNOWN;
     const status = str(body["status"]);
+    const fee = feeFrom(text);
+    const withFee = fee === null ? {} : { fee };
     if (status === "SUCCESS") {
-      return { status: "succeeded", providerRef: str(body["transactionReference"]) };
+      return { status: "succeeded", providerRef: str(body["transactionReference"]), ...withFee };
     }
-    if (status !== null && FAILED_STATUSES.has(status)) {
+    if (status === "REVERSED") {
+      return { status: "reversed", providerRef: str(body["transactionReference"]), ...withFee };
+    }
+    if (status === "FAILED") {
       const why = str(body["transactionDescription"]) ?? str(body["comment"]) ?? status;
       return { status: "failed", retryable: false, reason: `Monnify ${status}: ${why}` };
     }
@@ -185,6 +268,7 @@ export function monnifyTransfers(config: MonnifyConfig): TransferAdapter {
 
   return {
     id: config.id,
+    webhooks: monnifyWebhooks(config.secretKey, config.onUnverifiedWebhook),
 
     async resolveAccount(bankCode, accountNumber): Promise<ResolvedAccount | null> {
       const q = new URLSearchParams({ accountNumber, bankCode });
@@ -230,7 +314,7 @@ export function monnifyTransfers(config: MonnifyConfig): TransferAdapter {
       }
       const code = str(reply.envelope?.responseCode);
       if (reply.http === 200 && reply.envelope?.requestSuccessful === true) {
-        return fromStatus(reply.envelope.responseBody);
+        return fromStatus(reply.envelope.responseBody, reply.text);
       }
       // An earlier send with this reference reached Monnify. Never "failed".
       if (code === "D05") return UNKNOWN;
@@ -259,7 +343,7 @@ export function monnifyTransfers(config: MonnifyConfig): TransferAdapter {
         return UNKNOWN;
       }
       if (reply.http === 200 && reply.envelope?.requestSuccessful === true) {
-        return fromStatus(reply.envelope.responseBody);
+        return fromStatus(reply.envelope.responseBody, reply.text);
       }
       // Not found. The use case believes this only once the attempt is old
       // enough (NOT_FOUND_TRUSTED_AFTER_MS); until then it asks again.

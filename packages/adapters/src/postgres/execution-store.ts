@@ -14,6 +14,10 @@ import type {
   ExecTransaction,
   ExecutionStore,
   Job,
+  RecordedAuthorisation,
+  SettlementKind,
+  StoredSettlement,
+  StoredWebhook,
   NewCard,
   PayoutTarget,
   ProviderCounts,
@@ -31,10 +35,13 @@ import {
   instant,
   isIntentStatus,
   isRail,
+  isRailEventKind,
+  type AuthorisationAnswer,
   type BreakerState,
   type CardKind,
   type CardStatus,
   type Currency,
+  type DeclineReason,
   type Instant,
   type Posting,
   type ProviderId,
@@ -59,6 +66,7 @@ interface IntentRow {
   task: string;
   sell_minor: string | null;
   buy_minor: string | null;
+  rate_micro: string | null;
 }
 
 function toIntent(r: IntentRow): ExecIntent {
@@ -76,11 +84,12 @@ function toIntent(r: IntentRow): ExecIntent {
     payeeId: r.payee_id === null ? null : PayeeId(r.payee_id),
     task: r.task,
     lockedQuote:
-      r.sell_minor === null || r.buy_minor === null
+      r.sell_minor === null || r.buy_minor === null || r.rate_micro === null
         ? null
         : {
             sell: Money.of(BigInt(r.sell_minor), "NGN"),
             buy: Money.of(BigInt(r.buy_minor), "USD"),
+            rateMicro: BigInt(r.rate_micro),
           },
   };
 }
@@ -134,9 +143,97 @@ const toCard = (r: CardRow): StoredCard => ({
   expiresAt: toInstant(r.expires_at),
 });
 
+const DECLINE_REASONS: readonly DeclineReason[] = [
+  "card_not_active",
+  "card_expired",
+  "wrong_merchant",
+  "over_limit",
+  "bad_amount",
+  "already_used",
+  "mandate_revoked",
+  "recurring_not_supported",
+];
+
+/** A stored answer read back; an unknown reason reads as the strictest plain decline. */
+function toAnswer(outcome: string, reason: string | null): AuthorisationAnswer {
+  if (outcome === "approve") return { outcome: "approve" };
+  const known = DECLINE_REASONS.find((r) => r === reason);
+  return { outcome: "decline", reason: known ?? "card_not_active" };
+}
+
+interface WebhookRow {
+  id: string;
+  provider_id: string;
+  rail: string;
+  state: StoredWebhook["state"];
+  event_key: string;
+  kind: string | null;
+  reference: string | null;
+  card_ref: string | null;
+  amount_minor: string | null;
+  currency: Currency | null;
+}
+
+function toWebhook(r: WebhookRow): StoredWebhook {
+  if (!isRail(r.rail)) throw new Error(`webhook ${r.id} has an unknown rail`);
+  const event =
+    r.kind !== null && isRailEventKind(r.kind)
+      ? {
+          eventKey: r.event_key,
+          kind: r.kind,
+          reference: r.reference,
+          cardRef: r.card_ref,
+          amount:
+            r.amount_minor === null || r.currency === null
+              ? null
+              : Money.of(BigInt(r.amount_minor), r.currency),
+        }
+      : null;
+  return {
+    id: r.id,
+    providerId: r.provider_id as ProviderId,
+    rail: r.rail,
+    state: r.state,
+    event,
+  };
+}
+
 function transaction(sql: Sql, workspaceId: string): ExecTransaction {
   const one = async <T extends object>(text: string, params: readonly unknown[] = []) =>
     (await sql.query<T>(text, params))[0];
+
+  async function postAs(posting: Posting, txnId: string): Promise<void> {
+    const legs = JSON.stringify(
+      posting.map((l) => ({
+        kind: l.kind,
+        currency: l.amount.currency,
+        amount: l.amount.minor.toString(),
+      })),
+    );
+    // Accounts are made on first use; the unique index keeps one of each.
+    await sql.query(
+      `insert into public.ledger_accounts (workspace_id, kind, currency)
+       select distinct $1::uuid, l.kind, l.currency
+       from jsonb_to_recordset($2::text::jsonb) as l (kind text, currency text, amount text)
+       on conflict (workspace_id, kind, currency) do nothing`,
+      [workspaceId, legs],
+    );
+    // One transaction id for every leg, made here: a volatile function in
+    // the statement could be evaluated once per row. The balance trigger
+    // then checks the legs sum to zero.
+    const inserted = await sql.query(
+      `insert into public.ledger_entries (workspace_id, txn_id, account_id, amount_minor, currency)
+       select $1::uuid, $3::uuid, a.id, l.amount::bigint, l.currency
+       from jsonb_to_recordset($2::text::jsonb) as l (kind text, currency text, amount text)
+       join public.ledger_accounts a
+         on a.workspace_id = $1::uuid and a.kind = l.kind and a.currency = l.currency
+       returning 1`,
+      [workspaceId, legs, txnId],
+    );
+    if (inserted.length !== posting.length) {
+      throw new Error("a ledger posting lost a leg");
+    }
+  }
 
   return {
     async lockIntent(id) {
@@ -144,7 +241,8 @@ function transaction(sql: Sql, workspaceId: string): ExecTransaction {
       const row = await one<IntentRow>(
         `select i.id, i.workspace_id, i.mandate_id, i.rail, i.status,
                 i.amount_minor::text as amount_minor, i.currency, i.merchant, i.payee_id, i.task,
-                q.sell_minor::text as sell_minor, q.buy_minor::text as buy_minor
+                q.sell_minor::text as sell_minor, q.buy_minor::text as buy_minor,
+                q.rate_micro::text as rate_micro
          from public.spend_intents i
          left join public.fx_quotes q on q.intent_id = i.id and q.locked_at is not null
          where i.id = $1
@@ -174,36 +272,84 @@ function transaction(sql: Sql, workspaceId: string): ExecTransaction {
     },
 
     async post(posting: Posting) {
-      const legs = JSON.stringify(
-        posting.map((l) => ({
-          kind: l.kind,
-          currency: l.amount.currency,
-          amount: l.amount.minor.toString(),
-        })),
-      );
-      // Accounts are made on first use; the unique index keeps one of each.
-      await sql.query(
-        `insert into public.ledger_accounts (workspace_id, kind, currency)
-         select distinct $1::uuid, l.kind, l.currency
-         from jsonb_to_recordset($2::text::jsonb) as l (kind text, currency text, amount text)
-         on conflict (workspace_id, kind, currency) do nothing`,
-        [workspaceId, legs],
-      );
-      // One transaction id for every leg, made here: a volatile function in
-      // the statement could be evaluated once per row. The balance trigger
-      // then checks the legs sum to zero.
-      const inserted = await sql.query(
-        `insert into public.ledger_entries (workspace_id, txn_id, account_id, amount_minor, currency)
-         select $1::uuid, $3::uuid, a.id, l.amount::bigint, l.currency
-         from jsonb_to_recordset($2::text::jsonb) as l (kind text, currency text, amount text)
-         join public.ledger_accounts a
-           on a.workspace_id = $1::uuid and a.kind = l.kind and a.currency = l.currency
+      await postAs(posting, randomUUID());
+    },
+
+    async settle(settlement, posting) {
+      // The row first: a conflict on any of its unique indexes (the second
+      // wall) makes this a no-op, and then nothing is posted. The deferred
+      // trigger checks at commit that the row has its ledger transaction.
+      const txnId = randomUUID();
+      const rows = await sql.query(
+        `insert into public.settlement_events
+           (workspace_id, intent_id, kind, issuer_id, provider_event_key, amount_minor, currency, txn_id)
+         values ($1, $2, $3, $4, $5, $6::bigint, $7, $8)
+         on conflict do nothing
          returning 1`,
-        [workspaceId, legs, randomUUID()],
+        [
+          workspaceId,
+          settlement.intentId,
+          settlement.kind,
+          settlement.issuerId,
+          settlement.providerEventKey,
+          settlement.amount.minor.toString(),
+          settlement.amount.currency,
+          txnId,
+        ],
       );
-      if (inserted.length !== posting.length) {
-        throw new Error("a ledger posting lost a leg");
-      }
+      if (rows.length !== 1) return false;
+      await postAs(posting, txnId);
+      return true;
+    },
+
+    async settlements(intentId) {
+      const rows = await sql.query<{
+        kind: SettlementKind;
+        issuer_id: string | null;
+        provider_event_key: string | null;
+        amount_minor: string;
+        currency: Currency;
+      }>(
+        `select kind, issuer_id, provider_event_key, amount_minor::text as amount_minor, currency
+         from public.settlement_events where intent_id = $1 order by created_at, id`,
+        [intentId],
+      );
+      return rows.map(
+        (r): StoredSettlement => ({
+          intentId,
+          kind: r.kind,
+          issuerId: r.issuer_id as ProviderId | null,
+          providerEventKey: r.provider_event_key,
+          amount: Money.of(BigInt(r.amount_minor), r.currency),
+        }),
+      );
+    },
+
+    async webhook(id) {
+      const row = await one<WebhookRow>(
+        `select id, provider_id, rail, state, event_key, kind, reference, card_ref,
+                amount_minor::text as amount_minor, currency
+         from public.webhook_events where id = $1`,
+        [id],
+      );
+      return row === undefined ? null : toWebhook(row);
+    },
+
+    async finishWebhook(id) {
+      const rows = await sql.query(
+        `update public.webhook_events set state = 'applied'
+         where id = $1 and state = 'queued' returning 1`,
+        [id],
+      );
+      return rows.length === 1;
+    },
+
+    async cardsFor(intentId) {
+      const rows = await sql.query<CardRow>(
+        `select ${CARD_COLUMNS} from public.cards where intent_id = $1 order by created_at desc, id`,
+        [intentId],
+      );
+      return rows.map(toCard);
     },
 
     async setStatus(id, from, to) {
@@ -362,6 +508,24 @@ function transaction(sql: Sql, workspaceId: string): ExecTransaction {
       return row?.n ?? 0;
     },
 
+    async firstApproval(cardId) {
+      const row = await one<{ at: string | null }>(
+        `select ${ms("min(decided_at)")} as at from public.card_authorisations
+         where card_id = $1 and outcome = 'approve'`,
+        [cardId],
+      );
+      return row?.at == null ? null : toInstant(row.at);
+    },
+
+    async findAuthorisation(cardId, requestId): Promise<RecordedAuthorisation | null> {
+      const row = await one<{ outcome: string; decline_reason: string | null }>(
+        `select outcome, decline_reason from public.card_authorisations
+         where card_id = $1 and issuer_request_id = $2`,
+        [cardId, requestId],
+      );
+      return row === undefined ? null : toAnswer(row.outcome, row.decline_reason);
+    },
+
     async mandateRevoked(mandateId) {
       // Revoked if this version, or any later version for the same agent, is
       // revoked: stricter than one row, so it can only decline more.
@@ -377,11 +541,14 @@ function transaction(sql: Sql, workspaceId: string): ExecTransaction {
       return row?.revoked ?? true;
     },
 
-    async recordAuthorisation(card, charge, answer, now) {
+    async recordAuthorisation(card, charge, answer, now, requestId) {
+      // A second answer to the same issuer request breaks the unique index:
+      // the caller reads the first answer back and retries (authoriseRequest).
       await sql.query(
         `insert into public.card_authorisations
-           (workspace_id, card_id, intent_id, amount_minor, currency, outcome, decided_at)
-         values ($1, $2, $3, $4::bigint, $5, $6, ${at("$7")})`,
+           (workspace_id, card_id, intent_id, amount_minor, currency, outcome, decided_at,
+            issuer_request_id, decline_reason)
+         values ($1, $2, $3, $4::bigint, $5, $6, ${at("$7")}, $8, $9)`,
         [
           workspaceId,
           card.id,
@@ -390,6 +557,8 @@ function transaction(sql: Sql, workspaceId: string): ExecTransaction {
           charge.currency,
           answer.outcome,
           String(now),
+          requestId ?? null,
+          answer.outcome === "decline" ? answer.reason : null,
         ],
       );
     },
@@ -433,6 +602,59 @@ export function postgresExecutionStore(db: Database): ExecutionStore {
         payload: r.payload,
         attempts: r.attempts,
       }));
+    },
+
+    async recordWebhook(incoming) {
+      const e = incoming.event;
+      const row = (
+        await db.transaction((sql) =>
+          sql.query<{ id: string; is_new: boolean; workspace_id: string | null }>(
+            `select id, is_new, workspace_id
+             from app.record_webhook($1, $2, $3, $4, $5, $6, $7::bigint, $8, $9)`,
+            [
+              incoming.providerId,
+              incoming.rail,
+              e === null ? incoming.fallbackKey : e.eventKey,
+              e === null ? null : e.kind,
+              e === null ? null : e.reference,
+              e === null ? null : e.cardRef,
+              e?.amount == null ? null : e.amount.minor.toString(),
+              e?.amount == null ? null : e.amount.currency,
+              incoming.rawBody,
+            ],
+          ),
+        )
+      )[0];
+      if (row === undefined) throw new Error("record_webhook returned no row");
+      return {
+        id: row.id,
+        isNew: row.is_new,
+        workspaceId: row.workspace_id === null ? null : WorkspaceId(row.workspace_id),
+      };
+    },
+
+    async matchWebhooks(now) {
+      const row = (
+        await db.transaction((sql) =>
+          sql.query<{ matched: number; unmatched: number }>(
+            `select matched, unmatched from app.match_webhooks(${at("$1")})`,
+            [String(now)],
+          ),
+        )
+      )[0];
+      return { matched: row?.matched ?? 0, unmatched: row?.unmatched ?? 0 };
+    },
+
+    async cardWorkspace(issuerId, cardRef) {
+      const row = (
+        await db.transaction((sql) =>
+          sql.query<{ ws: string | null }>(
+            `select app.rail_workspace($1, 'card', null, $2) as ws`,
+            [issuerId, cardRef],
+          ),
+        )
+      )[0];
+      return row?.ws == null ? null : WorkspaceId(row.ws);
     },
   };
 }
