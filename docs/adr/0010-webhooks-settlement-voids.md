@@ -430,3 +430,60 @@ the direction).
   already use, and one decision about a domain.
 - Payments get slightly slower in the worst case (30 seconds instead of 10
   between re-queries when hosted). Correctness is unchanged.
+
+## 8. Amendments (Engineer phase, 2026-12-09)
+
+What building it changed. Each was found by a test, and each makes the
+design stricter or more honest, never looser.
+
+1. **Three walls, not three each time.** Section 7 says each wall is proved
+   to matter. The replay proof shows that with all three walls down, 296 of
+   300 runs move money wrongly; with all three up, 0 of 500. It does not
+   show each wall is enough alone for every effect: **a refund has no status
+   move** (a card can be refunded more than once), so only walls 1 and 2
+   guard refunds.
+2. **A reversal sends the payment to a person** (`settled` ->
+   `needs_attention`, reason `payout_reversed`), so the status guard covers
+   reversals too. The amount is back in the wallet; the fee stays posted
+   (A8). The payee's account may be closed, which a person should see.
+3. **A reversal hint waits for an answer.** For a settled payout nothing
+   else asks the provider again, so its webhook stays `queued` until the
+   provider answers definitely. No answer: the job retries with backoff and,
+   after the worker's last try, stays dead where ops can see it.
+4. **A refund that arrives before its capture waits**, unapplied, and looks
+   again every minute until the capture lands or the card stops waiting
+   (voided, or with a person after 7 days). Before, it was dropped.
+5. **The payment's card is the open one, or one with an approved charge.**
+   Matching on the intent alone let a closed surplus card from a failed
+   attempt void a payment whose card still worked (found by the chaos test).
+   Money moving on a surplus card now goes to a person.
+6. **`settled` -> `needs_attention` is used for a second capture** as well
+   as for refunds above the capture and reversals.
+7. **The authorisation request id is unique per card**, not per issuer
+   (section 2.9 said per issuer). A card belongs to one issuer, so this is
+   the same guarantee, and it keeps the index on one table.
+8. **Card events do not check the merchant.** The issuer is the record for
+   what was captured; the merchant was checked at authorisation.
+9. **Refunds post net legs**, as a fresh ledger transaction each, never an
+   edit (as ADR 0002 requires).
+10. **A fee above the ₦100 reserve** is posted (the extra comes from the
+    wallet) and recorded on its settlement row; nothing more flags it yet.
+11. **Vercel `waitUntil` after intake is not built.** The 30-second
+    heartbeat alone runs the worker. A webhook's effect waits up to one tick.
+12. **Failure codes are letters and underscores only**, as the database
+    has always required: `no_capture_after_seven_days`, and Unit 8's
+    `unconfirmed_after_thirty_minutes` (it had a digit, and on Postgres a
+    payout unconfirmed after 30 minutes would have rolled back instead of
+    reaching a person). The memory store now enforces the same rule.
+13. **Mock event ids are unique across mock instances**, as real ids are;
+    otherwise runs sharing one database looked like replays of each other.
+14. **The worker wiring is shared**: the API imports `@ase/worker/wiring`,
+    so a webhook finds the same rails the worker uses. Mock rails in a
+    hosted function keep their state in that instance's memory only.
+15. **Monnify webhooks are not yet verified live.** The receiver assumes
+    HMAC-SHA512 of the raw body under the secret key, in
+    `monnify-signature`. A rejected delivery logs header names and size
+    only, so the first real one shows whether the assumption holds.
+16. **The `pg_cron` heartbeat is written, not applied**
+    (`db/ops/worker-tick.sql`): the hosted API has no database or tick
+    secret yet.
