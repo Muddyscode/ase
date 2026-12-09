@@ -8,11 +8,16 @@ import {
   mockBiller,
   mockIssuer,
   mockTransfers,
+  ed25519Keys,
+  ed25519Signer,
   monnifyTransfers,
+  newReceiptSeed,
   noFaults,
   postgresExecutionStore,
   postgresRailHealth,
+  postgresReceiptStore,
   type Database,
+  type Ed25519Signer,
   type FaultPlan,
   type MockBiller,
   type MockIssuer,
@@ -25,7 +30,10 @@ import {
   type ExecutionDeps,
   type ExecutionStore,
   type Rails,
+  type ReceiptKeys,
+  type SealDeps,
   type Timer,
+  type VerifyDeps,
 } from "@ase/application";
 import { createHash, randomBytes } from "node:crypto";
 import { instant, type ProviderId } from "@ase/domain";
@@ -112,13 +120,56 @@ export function monnifyFromEnv(
 export const sha256Hex = (text: string): string =>
   createHash("sha256").update(text, "utf8").digest("hex");
 
+/**
+ * The receipt key (ADR 0011, 2.2 and A6). RECEIPT_SIGNING_KEY is a 32-byte
+ * seed in base64; RECEIPT_PUBLIC_KEYS lists older public keys, comma
+ * separated, so receipts sealed before a rotation still verify. Hosted, a
+ * missing key stops the process: a random one would seal receipts nobody
+ * could verify after a restart. Locally and in tests, a key per process.
+ */
+export interface ReceiptKeyring {
+  readonly signer: Ed25519Signer;
+  readonly keys: ReceiptKeys;
+  /** True when the key was made up for this process. */
+  readonly ephemeral: boolean;
+}
+
+export function receiptKeyring(env: Readonly<Record<string, string | undefined>>): ReceiptKeyring {
+  const seed = env["RECEIPT_SIGNING_KEY"] ?? "";
+  const hosted = env["NODE_ENV"] === "production" || env["VERCEL"] === "1";
+  if (seed === "" && hosted) {
+    throw new Error(
+      "Set RECEIPT_SIGNING_KEY (pnpm --filter @ase/worker receipt-key makes one): " +
+        "receipts sealed with a throwaway key could never be verified.",
+    );
+  }
+  const signer = ed25519Signer(seed === "" ? newReceiptSeed() : seed);
+  const older = (env["RECEIPT_PUBLIC_KEYS"] ?? "")
+    .split(",")
+    .map((k) => k.trim())
+    .filter((k) => k !== "");
+  return {
+    signer,
+    keys: ed25519Keys([signer.publicKey.publicKey, ...older]),
+    ephemeral: seed === "",
+  };
+}
+
 export function workerDeps(
   db: Database,
   timer: Timer,
   clock: Clock = systemClock,
   env: Readonly<Record<string, string | undefined>> = {},
-): ExecutionDeps & { readonly rails: Rails; readonly transfersVia: string } {
+): ExecutionDeps & {
+  readonly rails: Rails;
+  readonly transfersVia: string;
+  readonly seal: SealDeps;
+  readonly verify: VerifyDeps;
+  readonly receiptKeyEphemeral: boolean;
+} {
   const store = postgresExecutionStore(db);
+  const receipts = postgresReceiptStore(db);
+  const keyring = receiptKeyring(env);
   // The mocks' test secret is in the repo, so a hosted API must not accept
   // it: without MOCK_WEBHOOK_SECRET, a random one per process shuts the
   // mock webhook routes to everyone outside.
@@ -137,5 +188,8 @@ export function workerDeps(
     transfersVia: monnify === null ? "mock transfers" : "the Monnify sandbox",
     clock,
     timer,
+    seal: { receipts, signer: keyring.signer, clock, sha256Hex },
+    verify: { receipts, keys: keyring.keys, sha256Hex },
+    receiptKeyEphemeral: keyring.ephemeral,
   };
 }

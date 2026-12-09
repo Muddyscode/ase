@@ -18,6 +18,7 @@ describe("chaos on the memory store", () => {
     expect(summary.duplicateLiveCards).toBe(0);
     expect(summary.duplicateTransfers).toBe(0);
     expect(summary.strayCardChargesApproved).toBe(0);
+    expect(summary.brokenChains).toBe(0);
     expect(summary.failures.map((f) => ({ seed: f.seed, problems: f.problems }))).toEqual([]);
     // The faults were real: some payments failed over, some went to a person.
     expect(Object.keys(summary.outcomes).length).toBeGreaterThan(2);

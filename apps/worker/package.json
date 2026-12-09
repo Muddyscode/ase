@@ -12,7 +12,9 @@
     "chaos": "tsx src/chaos-cli.ts",
     "typecheck": "tsc --noEmit -p .",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "verify-receipts": "tsx --env-file-if-exists=../../.env src/verify-receipts.ts",
+    "receipt-key": "tsx src/receipt-key.ts"
   },
   "dependencies": {
     "@ase/adapters": "workspace:*",
