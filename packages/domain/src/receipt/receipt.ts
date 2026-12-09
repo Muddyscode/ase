@@ -388,11 +388,17 @@ export function verifyChain(
     }
     prev = e;
   }
+  // Each intent's entries, grouped once: a filter per intent made this
+  // check grow with intents x entries (Optimizer, Unit 10).
+  const byIntent = new Map<string, PriorEntry[]>();
+  for (const e of entries) {
+    const prior = { seq: e.seq, kind: e.kind, canonical: e.canonical };
+    const list = byIntent.get(e.intentId);
+    if (list === undefined) byIntent.set(e.intentId, [prior]);
+    else list.push(prior);
+  }
   for (const [intentId, facts] of current) {
-    const prior = entries
-      .filter((e) => e.intentId === intentId)
-      .map((e) => ({ seq: e.seq, kind: e.kind, canonical: e.canonical }));
-    const plan = planEntry(facts, prior);
+    const plan = planEntry(facts, byIntent.get(intentId) ?? []);
     if (plan.kind === "receipt") {
       return fail("missing_receipt", null, intentId, "a finished intent has no receipt");
     }
