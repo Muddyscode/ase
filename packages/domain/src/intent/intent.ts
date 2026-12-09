@@ -49,12 +49,14 @@ export const INTENT_TRANSITIONS: readonly (readonly [IntentStatus, IntentStatus]
   ["funding", "failed"],
   ["card_issued", "settled"],
   ["card_issued", "voided"],
+  ["card_issued", "needs_attention"], // a capture over the card's dollars, or none 7 days after approval
   ["sending", "settled"],
   ["sending", "failed"],
   ["sending", "confirming"],
   ["confirming", "settled"],
   ["confirming", "failed"],
   ["confirming", "needs_attention"],
+  ["settled", "needs_attention"], // refunds above the captures, or a second capture
   ["needs_attention", "settled"],
   ["needs_attention", "failed"],
 ];
