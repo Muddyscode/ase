@@ -23,6 +23,7 @@ import {
   type Posting,
   type ProviderId,
   type Rail,
+  type RailEvent,
   type WorkspaceId,
 } from "@ase/domain";
 import type {
@@ -35,8 +36,11 @@ import type {
   PayoutTarget,
   ProviderCounts,
   RailHealthStore,
+  SettlementKind,
   StoredAttempt,
   StoredCard,
+  StoredSettlement,
+  StoredWebhook,
 } from "../rails/ports";
 
 export interface MemIntent {
@@ -51,7 +55,7 @@ export interface MemIntent {
   payeeId: string | null;
   task: string;
   /** Locked quote, card intents only. */
-  quote: { sellMinor: bigint; buyMinor: bigint } | null;
+  quote: { sellMinor: bigint; buyMinor: bigint; rateMicro: bigint } | null;
 }
 
 export interface MemAttempt {
@@ -99,6 +103,28 @@ export interface MemEntry {
   minor: bigint;
 }
 
+export interface MemSettlement {
+  workspaceId: string;
+  intentId: string;
+  kind: SettlementKind;
+  issuerId: string | null;
+  providerEventKey: string | null;
+  amountMinor: bigint;
+  currency: "NGN" | "USD";
+  txn: number;
+}
+
+export interface MemWebhook {
+  id: string;
+  providerId: string;
+  rail: Rail;
+  eventKey: string;
+  workspaceId: string | null;
+  event: RailEvent | null;
+  state: StoredWebhook["state"];
+  receivedAt: number;
+}
+
 export interface ExecState {
   intents: MemIntent[];
   attempts: MemAttempt[];
@@ -106,7 +132,16 @@ export interface ExecState {
   failures: { workspaceId: string; intentId: string; code: string; message: string }[];
   entries: MemEntry[];
   jobs: MemJob[];
-  authorisations: { cardId: string; amountMinor: bigint; outcome: string; at: number }[];
+  authorisations: {
+    cardId: string;
+    amountMinor: bigint;
+    outcome: string;
+    reason: string | null;
+    requestId: string | null;
+    at: number;
+  }[];
+  settlements: MemSettlement[];
+  webhooks: MemWebhook[];
   payees: { id: string; workspaceId: string; target: PayoutTarget }[];
   revokedMandates: string[];
   seq: number;
@@ -121,6 +156,8 @@ export function execState(): ExecState {
     entries: [],
     jobs: [],
     authorisations: [],
+    settlements: [],
+    webhooks: [],
     payees: [],
     revokedMandates: [],
     seq: 0,
@@ -158,10 +195,27 @@ class Mutex {
   }
 }
 
+/**
+ * The three walls against a double effect (ADR 0010, 2.4). Each is on
+ * unless a test turns it off to prove the replay test can fail.
+ */
+export interface Walls {
+  /** webhook_events: one row per event, its work queued and applied once. */
+  readonly webhooks: boolean;
+  /** settlement_events: one row per effect on money. */
+  readonly settlements: boolean;
+  /** The status guard: a move happens only from the status it expects. */
+  readonly status: boolean;
+}
+
 export interface MemoryExecutionOptions {
   /** Called after each committed transaction; throw from it to simulate a crash. */
   readonly afterCommit?: () => void;
+  /** Which walls stand; all by default. Read on every call, so a test can change it. */
+  readonly walls?: () => Walls;
 }
+
+const ALL_WALLS: Walls = { webhooks: true, settlements: true, status: true };
 
 export interface MemoryExecution {
   readonly state: ExecState;
@@ -187,7 +241,11 @@ const exec = (i: MemIntent): ExecIntent =>
     lockedQuote:
       i.quote === null
         ? null
-        : { sell: Money.of(i.quote.sellMinor, "NGN"), buy: Money.of(i.quote.buyMinor, "USD") },
+        : {
+            sell: Money.of(i.quote.sellMinor, "NGN"),
+            buy: Money.of(i.quote.buyMinor, "USD"),
+            rateMicro: i.quote.rateMicro,
+          },
   });
 
 const attemptOut = (a: MemAttempt): StoredAttempt =>
@@ -211,11 +269,20 @@ const cardOut = (c: MemCard): StoredCard =>
 
 export function memoryExecution(options: MemoryExecutionOptions = {}): MemoryExecution {
   let state = execState();
+  const walls = (): Walls => options.walls?.() ?? ALL_WALLS;
+  /**
+   * With the status wall down, the code no longer sees that a payment has
+   * moved on: it reads each intent's status as it was when the wall fell.
+   */
+  const frozen = new Map<string, IntentStatus>();
   const lock = new Mutex();
   const breakerLock = new Mutex();
   // Outside the transactional state: breakers change in their own short transactions.
   const breakers: Record<string, BreakerState> = {};
   let jobSeq = 0;
+  let hookSeq = 0;
+  /** The latest time the worker has told the store, for webhook ages. */
+  let lastNow = 0;
 
   const holder = {
     get state() {
@@ -229,10 +296,35 @@ export function memoryExecution(options: MemoryExecutionOptions = {}): MemoryExe
       s.attempts
         .filter((a) => a.intentId === id && a.workspaceId === ws)
         .sort((a, b) => a.attemptNo - b.attemptNo);
+    function postIn(posting: Posting): number {
+      const txn = ++s.seq;
+      const sums = new Map<string, bigint>();
+      for (const leg of posting) {
+        if (leg.amount.minor === 0n) refuse("zero ledger entry");
+        sums.set(leg.amount.currency, (sums.get(leg.amount.currency) ?? 0n) + leg.amount.minor);
+        s.entries.push({
+          workspaceId: ws,
+          txn,
+          kind: leg.kind,
+          currency: leg.amount.currency,
+          minor: leg.amount.minor,
+        });
+      }
+      for (const v of sums.values())
+        if (v !== 0n) refuse("ledger transaction does not sum to zero");
+      return txn;
+    }
+
     return {
       async lockIntent(id) {
         const i = intent(id);
-        return i === undefined ? null : exec(i);
+        if (i === undefined) return null;
+        if (walls().status) {
+          frozen.delete(id);
+          return exec(i);
+        }
+        if (!frozen.has(id)) frozen.set(id, i.status);
+        return exec({ ...i, status: frozen.get(id) ?? i.status });
       },
       async lockWallet() {},
       async balance(kind, currency) {
@@ -241,25 +333,93 @@ export function memoryExecution(options: MemoryExecutionOptions = {}): MemoryExe
           .reduce((sum, e) => sum + e.minor, 0n);
       },
       async post(posting: Posting) {
-        const txn = ++s.seq;
-        const sums = new Map<string, bigint>();
-        for (const leg of posting) {
-          if (leg.amount.minor === 0n) refuse("zero ledger entry");
-          sums.set(leg.amount.currency, (sums.get(leg.amount.currency) ?? 0n) + leg.amount.minor);
-          s.entries.push({
-            workspaceId: ws,
-            txn,
-            kind: leg.kind,
-            currency: leg.amount.currency,
-            minor: leg.amount.minor,
-          });
+        postIn(posting);
+      },
+      async settle(settlement, posting) {
+        const once = settlement.providerEventKey === null;
+        const dup = s.settlements.some((x) =>
+          once
+            ? x.intentId === settlement.intentId && x.kind === settlement.kind
+            : x.issuerId === settlement.issuerId &&
+              x.providerEventKey === settlement.providerEventKey,
+        );
+        if (dup && walls().settlements) return false;
+        if (
+          settlement.kind === "card_capture" &&
+          walls().settlements &&
+          s.settlements.some((x) => x.intentId === settlement.intentId && x.kind === "card_capture")
+        ) {
+          refuse("settlement_events_one_capture_idx");
         }
-        for (const v of sums.values())
-          if (v !== 0n) refuse("ledger transaction does not sum to zero");
+        const txn = postIn(posting);
+        s.settlements.push({
+          workspaceId: ws,
+          intentId: settlement.intentId,
+          kind: settlement.kind,
+          issuerId: settlement.issuerId,
+          providerEventKey: settlement.providerEventKey,
+          amountMinor: settlement.amount.minor,
+          currency: settlement.amount.currency,
+          txn,
+        });
+        return true;
+      },
+      async settlements(id) {
+        if (!walls().settlements) return [];
+        return s.settlements
+          .filter((x) => x.workspaceId === ws && x.intentId === id)
+          .map((x): StoredSettlement => ({
+            intentId: x.intentId as IntentId,
+            kind: x.kind,
+            issuerId: x.issuerId as ProviderId | null,
+            providerEventKey: x.providerEventKey,
+            amount: Money.of(x.amountMinor, x.currency),
+          }));
+      },
+      async webhook(id) {
+        const w = s.webhooks.find((x) => x.id === id && x.workspaceId === ws);
+        if (w === undefined) return null;
+        return {
+          id: w.id,
+          providerId: w.providerId as ProviderId,
+          rail: w.rail,
+          state: walls().webhooks ? w.state : "queued",
+          event: w.event,
+        };
+      },
+      async finishWebhook(id) {
+        const w = s.webhooks.find((x) => x.id === id && x.workspaceId === ws);
+        if (w === undefined) return false;
+        if (w.state !== "queued" && walls().webhooks) return false;
+        w.state = "applied";
+        return true;
+      },
+      async cardsFor(id) {
+        return s.cards
+          .filter((c) => c.workspaceId === ws && c.intentId === id)
+          .reverse()
+          .map(cardOut);
+      },
+      async firstApproval(cardId) {
+        const first = s.authorisations.find((a) => a.cardId === cardId && a.outcome === "approve");
+        return first === undefined ? null : (first.at as Instant);
+      },
+      async findAuthorisation(cardId, requestId) {
+        const a = s.authorisations.find((x) => x.cardId === cardId && x.requestId === requestId);
+        if (a === undefined) return null;
+        return a.outcome === "approve"
+          ? { outcome: "approve" }
+          : ({ outcome: "decline", reason: a.reason } as AuthorisationAnswer);
       },
       async setStatus(id, from, to) {
         const i = intent(id);
-        if (i === undefined || i.status !== from) return false;
+        if (i === undefined) return false;
+        if (!walls().status) {
+          // The guard is down: the move "succeeds" whatever the status was.
+          if (canTransition(i.status, to)) i.status = to;
+          return true;
+        }
+        if (i.status !== from) return false;
         if (!canTransition(from, to)) refuse(`spend intent cannot go from ${from} to ${to}`);
         i.status = to;
         if (to === "approved") enqueueIn(s, ws, "execute_intent", { intent_id: id }, 0);
@@ -379,11 +539,20 @@ export function memoryExecution(options: MemoryExecutionOptions = {}): MemoryExe
         charge: ChargeRequest,
         answer: AuthorisationAnswer,
         at,
+        requestId,
       ) {
+        if (
+          requestId !== undefined &&
+          s.authorisations.some((a) => a.cardId === card.id && a.requestId === requestId)
+        ) {
+          refuse("card_authorisations_request_idx");
+        }
         s.authorisations.push({
           cardId: card.id,
           amountMinor: charge.amountMinor,
           outcome: answer.outcome,
+          reason: answer.outcome === "decline" ? answer.reason : null,
+          requestId: requestId ?? null,
           at,
         });
       },
@@ -428,6 +597,7 @@ export function memoryExecution(options: MemoryExecutionOptions = {}): MemoryExe
     },
     claimJobs(limit, leaseMs, now) {
       return lock.run(async () => {
+        lastNow = Math.max(lastNow, now);
         const due = state.jobs
           .filter((j) => j.status === "pending" && j.runAfter <= now)
           .sort((a, b) => a.runAfter - b.runAfter || (a.id < b.id ? -1 : 1))
@@ -447,7 +617,88 @@ export function memoryExecution(options: MemoryExecutionOptions = {}): MemoryExe
         );
       });
     },
+    recordWebhook(incoming) {
+      return lock.run(async () => {
+        const key = incoming.event?.eventKey ?? incoming.fallbackKey;
+        const existing = state.webhooks.find(
+          (w) => w.providerId === incoming.providerId && w.eventKey === key,
+        );
+        if (existing !== undefined && walls().webhooks) {
+          return {
+            id: existing.id,
+            isNew: false,
+            workspaceId: existing.workspaceId as WorkspaceId | null,
+          };
+        }
+        const ws =
+          incoming.event === null
+            ? null
+            : workspaceOf(state, incoming.providerId, incoming.rail, incoming.event);
+        const id = `hook-${++hookSeq}`;
+        state.webhooks.push({
+          id,
+          providerId: incoming.providerId,
+          rail: incoming.rail,
+          eventKey: key,
+          workspaceId: ws,
+          event: incoming.event,
+          state: incoming.event === null ? "unreadable" : "queued",
+          receivedAt: incoming.receivedAt,
+        });
+        if (ws !== null) {
+          enqueueIn(state, ws, "apply_webhook", { webhook_id: id }, incoming.receivedAt);
+        }
+        return { id, isNew: true, workspaceId: ws as WorkspaceId | null };
+      });
+    },
+    matchWebhooks(now) {
+      return lock.run(async () => {
+        lastNow = Math.max(lastNow, now);
+        let matched = 0;
+        let unmatched = 0;
+        for (const w of state.webhooks) {
+          if (w.state !== "queued" || w.workspaceId !== null || w.event === null) continue;
+          const ws = workspaceOf(state, w.providerId, w.rail, w.event);
+          if (ws !== null) {
+            w.workspaceId = ws;
+            enqueueIn(state, ws, "apply_webhook", { webhook_id: w.id }, now);
+            matched += 1;
+          } else if (w.receivedAt < now - 3_600_000) {
+            w.state = "unmatched";
+            unmatched += 1;
+          }
+        }
+        return { matched, unmatched };
+      });
+    },
+    cardWorkspace(issuerId, cardRef) {
+      return lock.run(async () => {
+        const c = state.cards.find((x) => x.issuerId === issuerId && x.cardRef === cardRef);
+        return c === undefined ? null : (c.workspaceId as WorkspaceId);
+      });
+    },
   };
+
+  /** app.rail_workspace: the one workspace an event's reference leads to. */
+  function workspaceOf(
+    s: ExecState,
+    providerId: string,
+    rail: Rail,
+    event: RailEvent,
+  ): string | null {
+    if (rail === "card") {
+      return (
+        s.cards.find((c) => c.issuerId === providerId && c.cardRef === event.cardRef)
+          ?.workspaceId ?? null
+      );
+    }
+    const found = new Set(
+      s.attempts
+        .filter((a) => a.providerId === providerId && a.rail === rail && a.key === event.reference)
+        .map((a) => a.workspaceId),
+    );
+    return found.size === 1 ? ([...found][0] ?? null) : null;
+  }
 
   const health: RailHealthStore = {
     async stats(providerIds, window): Promise<readonly ProviderCounts[]> {

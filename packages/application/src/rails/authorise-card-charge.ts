@@ -7,10 +7,32 @@ import {
   authoriseCharge,
   type AuthorisationAnswer,
   type ChargeRequest,
+  type Instant,
   type ProviderId,
 } from "@ase/domain";
 import type { Clock } from "../ports";
-import type { CardMetadata, ExecutionStore } from "./ports";
+import type { CardMetadata, ExecTransaction, ExecutionStore, StoredCard } from "./ports";
+
+/**
+ * Decide one charge on `card` from our records, and freeze a single-use
+ * card once its charge is approved. The caller records the answer.
+ */
+export async function decideCharge(
+  tx: ExecTransaction,
+  card: StoredCard,
+  charge: ChargeRequest,
+  now: Instant,
+): Promise<AuthorisationAnswer> {
+  const answer = authoriseCharge(card, charge, {
+    now,
+    priorApprovals: await tx.approvedCharges(card.id),
+    mandateRevoked: await tx.mandateRevoked(card.mandateId),
+  });
+  if (answer.outcome === "approve" && card.kind === "single_use") {
+    await tx.enqueue("freeze_card", { issuer_id: card.issuerId, card_ref: card.cardRef }, now);
+  }
+  return answer;
+}
 
 /** The issuer must have an answer within this; the mock declines after it. */
 export const AUTHORISATION_DEADLINE_MS = 2_000;
@@ -38,15 +60,8 @@ export function authoriseCardCharge({ store, clock }: AuthoriseDeps) {
         return { outcome: "decline", reason: "bad_amount" } as const;
       }
       const now = clock.now();
-      const answer = authoriseCharge(card, charge, {
-        now,
-        priorApprovals: await tx.approvedCharges(card.id),
-        mandateRevoked: await tx.mandateRevoked(card.mandateId),
-      });
+      const answer = await decideCharge(tx, card, charge, now);
       await tx.recordAuthorisation(card, charge, answer, now);
-      if (answer.outcome === "approve" && card.kind === "single_use") {
-        await tx.enqueue("freeze_card", { issuer_id: issuerId, card_ref: cardRef }, now);
-      }
       return answer;
     });
 }

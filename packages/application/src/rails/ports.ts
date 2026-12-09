@@ -9,6 +9,7 @@ import type {
   AuthorisationAnswer,
   BreakerState,
   CardKind,
+  CardQuote,
   CardStatus,
   ChargeRequest,
   Instant,
@@ -20,6 +21,7 @@ import type {
   Posting,
   ProviderId,
   Rail,
+  RailEvent,
   WorkspaceId,
 } from "@ase/domain";
 
@@ -55,8 +57,19 @@ export type CardResult =
   | { readonly status: "failed"; readonly retryable: boolean; readonly reason: string }
   | { readonly status: "unknown" };
 
+/**
+ * A provider's webhooks (ADR 0010, 2.3). `verify` checks the signature on
+ * the raw bytes, before anything is parsed; `parse` reads a verified body,
+ * or returns null if it cannot, and never guesses.
+ */
+export interface WebhookReceiver {
+  verify(rawBody: string, headers: Readonly<Record<string, string>>): boolean;
+  parse(rawBody: string): RailEvent | null;
+}
+
 export interface IssuerAdapter {
   readonly id: ProviderId;
+  readonly webhooks?: WebhookReceiver;
   /** The same key must return the same card, never a second one. */
   createCard(
     req: CreateCardRequest,
@@ -90,7 +103,18 @@ export interface PayoutRequest {
 }
 
 export type PayoutResult =
-  | { readonly status: "succeeded"; readonly providerRef: string | null }
+  | {
+      readonly status: "succeeded";
+      readonly providerRef: string | null;
+      /** The provider's fee, if it says; posted from the reserve (ADR 0010, 2.6). */
+      readonly fee?: Money;
+    }
+  /** It succeeded, and later came back (ADR 0010, 2.6). From a status query only. */
+  | {
+      readonly status: "reversed";
+      readonly providerRef: string | null;
+      readonly fee?: Money;
+    }
   /** Certain that no money left. */
   | { readonly status: "failed"; readonly retryable: boolean; readonly reason: string }
   | { readonly status: "unknown" };
@@ -101,6 +125,7 @@ export interface ResolvedAccount {
 
 export interface TransferAdapter {
   readonly id: ProviderId;
+  readonly webhooks?: WebhookReceiver;
   resolveAccount(bankCode: string, accountNumber: string): Promise<ResolvedAccount | null>;
   sendTransfer(
     req: PayoutRequest,
@@ -118,6 +143,7 @@ export interface ResolvedCustomer {
 
 export interface BillAdapter {
   readonly id: ProviderId;
+  readonly webhooks?: WebhookReceiver;
   validateCustomer(billerId: string, customerRef: string): Promise<ResolvedCustomer | null>;
   payBill(req: PayoutRequest, idempotencyKey: string, deadlineMs: number): Promise<PayoutResult>;
   getBill(reference: string, deadlineMs: number): Promise<PayoutResult>;
@@ -144,8 +170,8 @@ export interface ExecIntent {
   readonly merchant: string | null;
   readonly payeeId: PayeeId | null;
   readonly task: string;
-  /** Card intents: the locked quote's naira and dollars; null if none is locked. */
-  readonly lockedQuote: { readonly sell: Money; readonly buy: Money } | null;
+  /** Card intents: the locked quote's naira, dollars and rate; null if none is locked. */
+  readonly lockedQuote: CardQuote | null;
 }
 
 export type AttemptStatus = "succeeded" | "failed" | "unknown";
@@ -176,7 +202,65 @@ export interface StoredCard {
 export type NewCard = Omit<StoredCard, "id">;
 
 export type JobKind =
-  "execute_intent" | "confirm_payout" | "sweep_card_attempt" | "close_card" | "freeze_card";
+  | "execute_intent"
+  | "confirm_payout"
+  | "sweep_card_attempt"
+  | "close_card"
+  | "freeze_card"
+  | "apply_webhook"
+  | "sweep_card";
+
+/** One effect on money, recorded once (ADR 0010, 2.4). */
+export type SettlementKind =
+  | "card_capture"
+  | "card_void"
+  | "card_refund"
+  | "payout_settled"
+  | "payout_failed"
+  | "payout_fee"
+  | "payout_reversed";
+
+export interface NewSettlement {
+  readonly intentId: IntentId;
+  readonly kind: SettlementKind;
+  /** Card captures and refunds: the issuer and its event key. */
+  readonly issuerId: ProviderId | null;
+  readonly providerEventKey: string | null;
+  readonly amount: Money;
+}
+
+export type StoredSettlement = NewSettlement;
+
+/** A stored webhook, as the worker reads it. */
+export interface StoredWebhook {
+  readonly id: string;
+  readonly providerId: ProviderId;
+  readonly rail: Rail;
+  readonly state: "queued" | "applied" | "unmatched" | "unreadable";
+  readonly event: RailEvent | null;
+}
+
+/** A verified webhook to store (ADR 0010, 2.3). */
+export interface IncomingWebhook {
+  readonly providerId: ProviderId;
+  readonly rail: Rail;
+  /** The event, or null for a signed body we could not read. */
+  readonly event: RailEvent | null;
+  /** Used when the event is unreadable: a hash of the body. */
+  readonly fallbackKey: string;
+  readonly rawBody: string;
+  readonly receivedAt: Instant;
+}
+
+export interface RecordedWebhook {
+  readonly id: string;
+  /** False for a replay: nothing was stored and nothing queued. */
+  readonly isNew: boolean;
+  readonly workspaceId: WorkspaceId | null;
+}
+
+/** A recorded authorisation, as a replayed request reads it back. */
+export type RecordedAuthorisation = AuthorisationAnswer;
 
 export interface Job {
   readonly id: string;
@@ -197,6 +281,18 @@ export interface ExecTransaction {
   balance(kind: "wallet" | "hold", currency: "NGN" | "USD"): Promise<bigint>;
   /** One balanced ledger transaction. Accounts are created on first use. */
   post(posting: Posting): Promise<void>;
+  /**
+   * Record one effect on money with its posting, in this transaction. False,
+   * and nothing posted, if this effect is already recorded (the second wall).
+   */
+  settle(settlement: NewSettlement, posting: Posting): Promise<boolean>;
+  settlements(intentId: IntentId): Promise<readonly StoredSettlement[]>;
+  /** A stored webhook in this workspace. */
+  webhook(id: string): Promise<StoredWebhook | null>;
+  /** queued -> applied; false if it was already final (the first wall, against a job run again). */
+  finishWebhook(id: string): Promise<boolean>;
+  /** Every card stored for an intent, newest first. */
+  cardsFor(intentId: IntentId): Promise<readonly StoredCard[]>;
   /** Move the intent; false if it was not in `from`. */
   setStatus(id: IntentId, from: IntentStatus, to: IntentStatus): Promise<boolean>;
   attempts(id: IntentId): Promise<readonly StoredAttempt[]>;
@@ -230,12 +326,17 @@ export interface ExecTransaction {
   retryJob(jobId: string, runAfter: Instant): Promise<void>;
   /** Card authorisation. */
   approvedCharges(cardId: string): Promise<number>;
+  /** When this card's first charge was approved; null if none was. */
+  firstApproval(cardId: string): Promise<Instant | null>;
+  /** The answer already given to this issuer request, if any. */
+  findAuthorisation(cardId: string, requestId: string): Promise<RecordedAuthorisation | null>;
   mandateRevoked(mandateId: MandateId): Promise<boolean>;
   recordAuthorisation(
     card: StoredCard,
     charge: ChargeRequest,
     answer: AuthorisationAnswer,
     at: Instant,
+    requestId?: string,
   ): Promise<void>;
 }
 
@@ -243,6 +344,12 @@ export interface ExecutionStore {
   inWorkspace<T>(workspaceId: WorkspaceId, fn: (tx: ExecTransaction) => Promise<T>): Promise<T>;
   /** Due jobs across every workspace, leased (app.claim_jobs). */
   claimJobs(limit: number, leaseMs: number, now: Instant): Promise<readonly Job[]>;
+  /** Store a verified webhook once; queue its work only the first time (app.record_webhook). */
+  recordWebhook(incoming: IncomingWebhook): Promise<RecordedWebhook>;
+  /** Match webhooks that arrived before their payment was stored; give up after an hour. */
+  matchWebhooks(now: Instant): Promise<{ readonly matched: number; readonly unmatched: number }>;
+  /** The workspace a card reference belongs to (app.rail_workspace); null if none. */
+  cardWorkspace(issuerId: ProviderId, cardRef: string): Promise<WorkspaceId | null>;
 }
 
 /** Global provider health: statistics and breakers (ADR 0009, 2.6). */

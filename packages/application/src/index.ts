@@ -36,7 +36,9 @@ export {
   NOT_FOUND_TRUSTED_AFTER_MS,
   PAYOUT_DEADLINE_MS,
   SWEEP_DELAYS_MS,
+  VOID_AFTER_EXPIRY_MS,
   attemptKey,
+  holdAmount,
   confirmPayout,
   executeIntent,
   nextConfirmAt,
@@ -49,10 +51,26 @@ export {
   retryDelayMs,
   runJob,
   runWorker,
+  tickWorker,
+  TICK_BUDGET_MS,
   type JobReport,
+  type TickReport,
 } from "./rails/worker";
+export {
+  MAX_WEBHOOK_BYTES,
+  NO_CAPTURE_LIMIT_MS,
+  applyWebhook,
+  authoriseRequest,
+  intentOfReference,
+  receiveWebhook,
+  receiverFor,
+  sweepCard,
+  type AuthorisationRequest,
+  type IntakeResult,
+} from "./rails/settle";
 export {
   AUTHORISATION_DEADLINE_MS,
   authoriseCardCharge,
+  decideCharge,
   type AuthoriseDeps,
 } from "./rails/authorise-card-charge";
