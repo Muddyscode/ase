@@ -494,6 +494,7 @@ export function memoryExecution(options: MemoryExecutionOptions = {}): MemoryExe
           createdAt: at,
           seq: ++s.seq,
         });
+        seal(s, ws, id);
       },
       async resolveAttempt(id, attemptNo, status, providerRef, error, latencyMs) {
         const a = sorted(id).find((x) => x.attemptNo === attemptNo);
@@ -538,6 +539,7 @@ export function memoryExecution(options: MemoryExecutionOptions = {}): MemoryExe
         }
         if (!/^[0-9]{4}$/.test(card.last4)) refuse("last4");
         s.cards.push({ ...card, id: `card-${++s.seq}`, workspaceId: ws });
+        seal(s, ws, card.intentId);
         return true;
       },
       async setCardStatus(cardId, status: CardStatus) {

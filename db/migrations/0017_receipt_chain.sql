@@ -102,21 +102,34 @@ begin
   return null;
 end
 $$;
+-- Cards and attempts: on insert, or when the status really changes.
+create function app.enqueue_seal_for_row() returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if tg_op = 'UPDATE' and old.status is not distinct from new.status then
+    return null;
+  end if;
+  insert into public.outbox (workspace_id, kind, payload)
+  values (new.workspace_id, 'seal_receipt', jsonb_build_object('intent_id', new.intent_id));
+  return null;
+end
+$$;
+
 create trigger spend_intents_enqueue_seal
   after insert or update of status on public.spend_intents
   for each row execute function app.enqueue_seal();
 create trigger settlement_events_enqueue_seal
   after insert on public.settlement_events
   for each row execute function app.enqueue_seal();
--- A card closed, or an attempt resolved, after the receipt changes its facts too.
+-- A card or attempt that appears, closes or resolves after the receipt
+-- changes its facts too (a sweep can find a card the issuer made late).
 create trigger cards_enqueue_seal
-  after update of status on public.cards
-  for each row when (old.status is distinct from new.status)
-  execute function app.enqueue_seal();
+  after insert or update of status on public.cards
+  for each row execute function app.enqueue_seal_for_row();
 create trigger rail_attempts_enqueue_seal
-  after update of status on public.rail_attempts
-  for each row when (old.status is distinct from new.status)
-  execute function app.enqueue_seal();
+  after insert or update of status on public.rail_attempts
+  for each row execute function app.enqueue_seal_for_row();
 
 -- The verifier ignores intents with a seal still to come.
 create index outbox_pending_seal_idx on public.outbox ((payload ->> 'intent_id'))
