@@ -9,11 +9,17 @@
  * mock providers really did. The one thing that must never happen: two live
  * cards, or two transfers, for one payment.
  */
-import { MOCK_PAYOUT_FEE_MINOR, randomFaults, seededRandom } from "@ase/adapters";
-import { PAYOUT_FEE_RESERVE_MINOR } from "@ase/domain";
+import {
+  MOCK_PAYOUT_FEE_MINOR,
+  randomFaults,
+  seededRandom,
+  type SignedDelivery,
+} from "@ase/adapters";
+import { PAYOUT_FEE_RESERVE_MINOR, nairaForCents, refundNaira, type CardQuote } from "@ase/domain";
 import {
   executeIntent,
   confirmPayout,
+  receiveWebhook,
   runWorker,
   type ExecTransaction,
   type ExecutionDeps,
@@ -22,7 +28,7 @@ import {
   type Timer,
 } from "@ase/application";
 import { instant, type Instant, type IntentId, type WorkspaceId } from "@ase/domain";
-import { mockRails, type MockRails } from "./wiring";
+import { mockRails, sha256Hex, type MockRails } from "./wiring";
 
 /** What one run's world looks like at the end, read straight from the store. */
 export interface Observed {
@@ -43,6 +49,10 @@ export interface Observed {
   readonly hold: bigint;
   readonly pendingJobs: number;
   readonly deadJobs: number;
+  /** Settlement rows per kind, across the workspace (ADR 0010, 2.4). */
+  readonly settlements: Readonly<Record<string, number>>;
+  /** Webhook rows stored for this workspace's payments. */
+  readonly webhooksStored: number;
 }
 
 export interface Run {
@@ -52,6 +62,7 @@ export interface Run {
   readonly topUp: bigint;
   /** Naira the card payment costs (its locked quote). */
   readonly cardNaira: bigint;
+  readonly cardQuote: CardQuote;
   readonly transferNaira: bigint;
 }
 
@@ -83,6 +94,13 @@ export interface ChaosOptions {
   readonly startAt?: number;
   /** Wraps the store, to break a rule on purpose (the deliberate-break check). */
   readonly breakStore?: (store: ExecutionStore) => ExecutionStore;
+  /**
+   * The replay proof (ADR 0010, 2.9): the merchant charges, captures and
+   * sometimes refunds; a bank sometimes returns a settled transfer; and
+   * every signed webhook is delivered 1 to 5 times, shuffled, sometimes
+   * several copies at once.
+   */
+  readonly replay?: boolean;
 }
 
 export interface RunResult {
@@ -101,6 +119,9 @@ export interface RunResult {
   readonly transfersMoved: number;
   /** Charges approved on a card the store does not hold as the payment's card. */
   readonly strayCardChargesApproved: number;
+  /** Replay only: webhook copies delivered, and the distinct events among them. */
+  readonly deliveries: number;
+  readonly events: number;
   readonly problems: readonly string[];
 }
 
@@ -189,6 +210,107 @@ export async function chaosRun(world: ChaosWorld, options: ChaosOptions): Promis
     return approved;
   }
 
+  // --- The replay proof: the outside world acts, and its webhooks arrive many times.
+  const replay = options.replay === true;
+  const merchantCharges = replay && random() < 0.7;
+  const merchantRefunds = replay && random() < 0.4;
+  const bankReverses = replay && random() < 0.3;
+  let captured = 0n;
+  let refunded = 0n;
+  let merchantDone = !merchantCharges;
+  let reversed = false;
+  const delivered = new Map<SignedDelivery, number>();
+  const pool: {
+    readonly d: SignedDelivery;
+    readonly provider: string;
+    readonly rail: string;
+    left: number;
+  }[] = [];
+  const intakeDeps = { rails, store, clock, sha256Hex };
+  let deliveries = 0;
+
+  /** Gather every webhook the providers sent since we last looked. */
+  function collect(): void {
+    if (!replay) return;
+    const sources = [
+      ...issuers.map((i) => ({ id: i.id, rail: "card", list: i.deliveries })),
+      ...transfers.map((p) => ({ id: p.id, rail: "transfer", list: p.deliveries })),
+    ];
+    for (const src of sources) {
+      for (const d of src.list) {
+        if (delivered.has(d)) continue;
+        delivered.set(d, 0);
+        pool.push({ d, provider: src.id, rail: src.rail, left: 1 + Math.floor(random() * 5) });
+      }
+    }
+  }
+
+  /** Deliver a random handful of copies, in random order, some at once. */
+  async function deliverSome(all: boolean): Promise<void> {
+    const order = pool.filter((p) => p.left > 0).sort(() => random() - 0.5);
+    const batch = all ? order : order.slice(0, Math.ceil(order.length * random()));
+    const sends: Promise<unknown>[] = [];
+    for (const p of batch) {
+      const copies = random() < 0.3 ? Math.min(p.left, 2) : 1;
+      for (let c = 0; c < copies; c++) {
+        p.left -= 1;
+        deliveries += 1;
+        delivered.set(p.d, (delivered.get(p.d) ?? 0) + 1);
+        sends.push(
+          receiveWebhook(intakeDeps, p.rail, p.provider, p.d.rawBody, p.d.headers).catch(
+            () => undefined,
+          ),
+        );
+      }
+    }
+    await Promise.all(sends);
+    await store.matchWebhooks(clock.now()).catch(() => undefined);
+  }
+
+  /** The merchant charges the payment's card once it is ours, captures, and may refund. */
+  async function merchantActs(): Promise<void> {
+    if (merchantDone) return;
+    const held = (await world.observe(run)).storedCardRefs;
+    for (const issuer of issuers) {
+      for (const card of issuer.cards.values()) {
+        if (card.metadata.intentId !== run.cardIntentId || !held.includes(card.cardRef)) continue;
+        if (card.status !== "active") continue;
+        merchantDone = true;
+        const cents =
+          random() < 0.5
+            ? card.limitMinor
+            : 1n + BigInt(Math.floor(random() * Number(card.limitMinor)));
+        const answer = await issuer.charge(card.cardRef, {
+          merchant: card.merchant,
+          amountMinor: cents,
+          currency: "USD",
+        });
+        if (answer.outcome !== "approve") return;
+        issuer.capture(card.cardRef, cents);
+        captured = cents;
+        if (merchantRefunds) {
+          const back = 1n + BigInt(Math.floor(random() * Number(cents)));
+          issuer.refund(card.cardRef, back);
+          refunded = back;
+        }
+        return;
+      }
+    }
+  }
+
+  /** Now and then a bank returns a transfer after it settled. */
+  async function bankActs(): Promise<void> {
+    if (!bankReverses || reversed) return;
+    if ((await world.observe(run)).transferStatus !== "settled") return;
+    for (const p of transfers) {
+      const m = p.moved.find((x) => x.reference.startsWith(`${run.transferIntentId}:`));
+      if (m === undefined) continue;
+      p.reverse(m.reference);
+      reversed = true;
+      return;
+    }
+  }
+
   // A second worker that picked up the same payment (an expired lease).
   const doubles: Promise<unknown>[] = [];
   if (random() < (options.doubleRunRate ?? 0.3)) {
@@ -206,7 +328,17 @@ export async function chaosRun(world: ChaosWorld, options: ChaosOptions): Promis
       runWorker(deps, 5).catch(() => []),
     ]);
     strayCardChargesApproved += await probeUnknownCards();
+    if (replay) {
+      await merchantActs();
+      await bankActs();
+      collect();
+      await deliverSome(false);
+    }
     if (a.length + b.length > 0) continue;
+    if (replay && pool.some((p) => p.left > 0)) {
+      await deliverSome(true);
+      continue;
+    }
     if (random() < (options.doubleRunRate ?? 0.3) / 3) {
       // Now and then, a stray confirm alongside nothing else.
       await confirmPayout(deps, run.workspaceId, run.transferIntentId).catch(() => undefined);
@@ -255,9 +387,15 @@ export async function chaosRun(world: ChaosWorld, options: ChaosOptions): Promis
   let spent = 0n;
   let held = 0n;
   switch (observed.cardStatus) {
+    case "settled":
+      // Captured once at the locked rate; any refund came back once, rounded down.
+      spent += nairaForCents(run.cardQuote, captured) - refundNaira(run.cardQuote, refunded);
+      if (captured === 0n) problems.push("settled, but the merchant captured nothing");
+      break;
     case "voided":
       // Never charged: past its expiry the card is voided and the whole naira comes back.
       if (issuerLiveCards !== 0) problems.push("voided, but a card is still open at the issuer");
+      if (captured > 0n) problems.push("voided, but the merchant captured");
       break;
     case "needs_attention":
       // A charge was approved and never captured: after 7 days a person
@@ -274,19 +412,33 @@ export async function chaosRun(world: ChaosWorld, options: ChaosOptions): Promis
     case "settled":
       // The provider's fee came out of the reserve; the rest of it came back.
       spent += run.transferNaira + MOCK_PAYOUT_FEE_MINOR;
+      if (reversed) problems.push("the bank returned it, but it is still settled");
       if (transfersMoved !== 1) problems.push(`settled, but ${transfersMoved} transfers moved`);
       break;
     case "failed":
       if (transfersMoved !== 0) problems.push("failed, but the money moved");
       break;
     case "needs_attention":
-      // A person decides; the money and its fee reserve stay held, whether or not it moved.
-      held += run.transferNaira + PAYOUT_FEE_RESERVE_MINOR;
+      if ((observed.settlements["payout_reversed"] ?? 0) > 0) {
+        // It settled, then the bank returned it: the amount is back, the fee stays spent.
+        spent += MOCK_PAYOUT_FEE_MINOR;
+        if (!reversed) problems.push("a reversal was posted that the bank never made");
+      } else {
+        // A person decides; the money and its fee reserve stay held, whether or not it moved.
+        held += run.transferNaira + PAYOUT_FEE_RESERVE_MINOR;
+      }
       break;
     default:
       problems.push(`transfer ended ${observed.transferStatus}`);
   }
   if (observed.hold !== held) problems.push(`hold is ${observed.hold}, expected ${held}`);
+  // Each effect on money happened at most once, whatever was replayed.
+  for (const [kind, n] of Object.entries(observed.settlements)) {
+    if (n > 1) problems.push(`${n} ${kind} settlements`);
+  }
+  if (replay && observed.webhooksStored > delivered.size) {
+    problems.push(`${observed.webhooksStored} webhooks stored for ${delivered.size} events`);
+  }
   if (observed.wallet !== run.topUp - spent - held) {
     problems.push(`wallet is ${observed.wallet}, expected ${run.topUp - spent - held}`);
   }
@@ -299,6 +451,8 @@ export async function chaosRun(world: ChaosWorld, options: ChaosOptions): Promis
     leftToExpire,
     transfersMoved,
     strayCardChargesApproved,
+    deliveries,
+    events: delivered.size,
     problems,
   };
 }
@@ -310,6 +464,11 @@ export interface ChaosSummary {
   /** Runs where a card we never heard of was left to expire (it could never spend). */
   readonly cardsLeftToExpire: number;
   readonly strayCardChargesApproved: number;
+  /** Replay only: webhook copies delivered, and distinct events among them. */
+  readonly deliveries: number;
+  readonly events: number;
+  /** Runs where some effect on money was recorded more than once. */
+  readonly doubleEffects: number;
   readonly outcomes: Readonly<Record<string, number>>;
   readonly failures: readonly RunResult[];
 }
@@ -325,6 +484,9 @@ export async function chaos(
   let duplicateTransfers = 0;
   let cardsLeftToExpire = 0;
   let strayCardChargesApproved = 0;
+  let deliveries = 0;
+  let events = 0;
+  let doubleEffects = 0;
   let startAt = options.startAt ?? 0;
   for (let i = 0; i < runs; i++) {
     const r = await chaosRun(await world(), {
@@ -339,6 +501,9 @@ export async function chaos(
     if (r.transfersMoved > 1) duplicateTransfers += 1;
     if (r.leftToExpire > 0) cardsLeftToExpire += 1;
     strayCardChargesApproved += r.strayCardChargesApproved;
+    deliveries += r.deliveries;
+    events += r.events;
+    if (Object.values(r.observed.settlements).some((n) => n > 1)) doubleEffects += 1;
     if (r.problems.length > 0) failures.push(r);
   }
   return {
@@ -347,6 +512,9 @@ export async function chaos(
     duplicateTransfers,
     cardsLeftToExpire,
     strayCardChargesApproved,
+    deliveries,
+    events,
+    doubleEffects,
     outcomes,
     failures,
   };

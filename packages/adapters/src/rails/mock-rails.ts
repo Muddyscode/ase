@@ -170,7 +170,8 @@ export function mockIssuer(options: MockIssuerOptions): MockIssuer {
   const deliveries: SignedDelivery[] = [];
   const emit = (kind: RailEvent["kind"], cardRef: string, cents: bigint | null) => {
     const event: RailEvent = {
-      eventKey: `${id}_evt_${deliveries.length + 1}`,
+      // Unique everywhere, as a real issuer's event ids are.
+      eventKey: `${id}_${options.refPrefix ?? "card"}_evt_${deliveries.length + 1}`,
       kind,
       reference: null,
       cardRef,
@@ -345,6 +346,8 @@ export interface MockPayoutOptions {
   readonly feeMinor?: bigint | null;
   /** Shared secret for signed webhooks. */
   readonly webhookSecret?: string;
+  /** Keeps event ids unique when several mock instances share a database. */
+  readonly refPrefix?: string;
 }
 
 interface PayoutCore {
@@ -376,7 +379,7 @@ function payoutCore(options: MockPayoutOptions): PayoutCore {
   const emit = (reference: string): SignedDelivery => {
     // A payout event is only a hint: the worker asks the provider (ADR 0010, 2.5).
     const d = signEvent(secret, {
-      eventKey: `${id}_evt_${deliveries.length + 1}`,
+      eventKey: `${id}_${options.refPrefix ?? "pay"}_evt_${deliveries.length + 1}`,
       kind: "payout_update",
       reference,
       cardRef: null,

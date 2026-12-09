@@ -254,3 +254,16 @@ describe("monnifyFromEnv", () => {
     );
   });
 });
+
+describe("the replay proof on PGlite", () => {
+  it("20 runs through the real SQL: every webhook replayed, each effect on money once", async () => {
+    const own = await freshDatabase();
+    const replayWorld = postgresWorld(ownerDatabase(own), appDatabase(own));
+    const summary = await chaos(() => replayWorld, 20, { replay: true, firstSeed: 500 });
+    await own.close();
+    console.log(JSON.stringify({ ...summary, failures: summary.failures.length }));
+    expect(summary.failures.map((f) => ({ seed: f.seed, problems: f.problems }))).toEqual([]);
+    expect(summary.doubleEffects).toBe(0);
+    expect(summary.deliveries).toBeGreaterThan(summary.events);
+  }, 300_000);
+});
