@@ -76,6 +76,18 @@ export interface WebhookReceiver {
   } | null;
 }
 
+/**
+ * Full card details, from the issuer, for one request on the way to a
+ * merchant's registered checkout. Never stored, logged or returned to an
+ * agent (ADR 0012, 2.2).
+ */
+export interface CardDetails {
+  readonly number: string;
+  readonly expMonth: number;
+  readonly expYear: number;
+  readonly cvc: string;
+}
+
 export interface IssuerAdapter {
   readonly id: ProviderId;
   readonly webhooks?: WebhookReceiver;
@@ -90,6 +102,12 @@ export interface IssuerAdapter {
   freezeCard(cardRef: string): Promise<void>;
   closeCard(cardRef: string): Promise<void>;
   getHealth(): Promise<ProviderHealth>;
+  /**
+   * The card's details for one request to a merchant's registered checkout
+   * (ADR 0012, Q1 b); null if the card is not active. Optional: an issuer
+   * that cannot hand them over has no agent checkout.
+   */
+  revealCard?(cardRef: string, deadlineMs: number): Promise<CardDetails | null>;
 }
 
 /** Where a payout goes. Only ever a payee an owner saved (CLAUDE.md). */

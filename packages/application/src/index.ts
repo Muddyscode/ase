@@ -89,3 +89,21 @@ export {
   type VerifyDeps,
   type WorkspaceVerdict,
 } from "./receipts/seal";
+
+export * from "./agent/ports";
+export {
+  CHECKOUT_DEADLINE_MS,
+  REVEAL_DEADLINE_MS,
+  approveIntent,
+  getBudget,
+  getIntentCard,
+  listAgentPayees,
+  payCheckout,
+  type AgentPayee,
+  type ApproveDeps,
+  type ApproveOutcome,
+  type BudgetView,
+  type CardView,
+  type CheckoutDeps,
+  type CheckoutOutcome,
+} from "./agent/agent-tools";
