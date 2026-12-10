@@ -1,5 +1,10 @@
-// Placeholder. The MCP server (request_spend, check_budget, get_intent_status,
-// get_receipt) arrives in Unit 11.
-export function start(): void {
-  console.log("ase mcp: nothing to do yet");
-}
+// The Àṣẹ MCP server (ADR 0012). The stdio entry point is src/main.ts.
+export {
+  createAseMcpServer,
+  describeIntent,
+  SERVER_NAME,
+  SERVER_VERSION,
+  type AseMcpOptions,
+} from "./server.js";
+export { checkEntry, type EntryCheck } from "./verify-receipt.js";
+export { formatMoney, toMinor } from "./money-text.js";
