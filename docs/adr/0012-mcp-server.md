@@ -1,6 +1,6 @@
 # ADR 0012: The MCP server
 
-- Status: Proposed (2026-12-10). Waiting for your answers in section 6.
+- Status: Accepted (2026-12-10). Q1 to Q7 took the recommended answers.
 - Unit: 11
 - Builds on: ADR 0004 (rails; agents never supply bank details), ADR 0006
   (`POST /v1/intents`, agent keys, idempotency), ADR 0007 (the intent
@@ -392,3 +392,38 @@ decides as it will for a real issuer.
   limits who can be paid until the real-merchant question is answered.
 - One more process to run for the demo, and a config file on your machine
   that holds an agent key.
+
+## 8. Amendments (Engineer phase, 2026-12-10)
+
+What changed while building, and why. None of these loosens a rule.
+
+- **Budget fields.** `check_budget` reports `committed` (approved and
+  later) and `awaitingApproval` (held for a person), not "spent" and
+  "held". Committed money is what the budget rule counts; spent-only
+  would let an agent think it has more room than it does.
+- **Checkout retries keep no stored key.** A second `pay_checkout` is
+  refused as `already_paid` when the card already has an approved charge
+  or the intent is settled. Two calls at the same moment in one process
+  are stopped by an in-process guard (`in_progress`, 409 with
+  Retry-After). The mock merchant also refuses a second checkout of the
+  same invoice. Assumption: one API process, which is true for the local
+  demo. A remote deployment needs a database lock here (Unit 13).
+- **Who can approve.** `ApproveIntent` needs a `members` row with role
+  owner or approver; anyone else gets `not_an_approver`. It re-checks the
+  mandate and the period budget inside the same transaction, and for a
+  card intent it relocks the FX quote first (a changed price means
+  `price_changed`, not approval).
+- **The dev seed adds an owner** (an `auth.users` row with only an id,
+  plus a `members` row), so `pnpm approve` has someone to act as.
+- **`GET /v1/intents/:id` gains `card`**: last 4 digits, merchant, limit,
+  status and expiry, or `null`. Never the number.
+- **Mock card numbers start with 0000** and pass the Luhn check, so they
+  can never be a real card. They live only in the mock issuer's memory.
+- **Authorisation goes through the real route.** In the demo, the mock
+  issuer's authorise request is signed and posted to
+  `POST /v1/webhooks/card/:issuer/authorise`, and the capture to the
+  card webhook, in process. The demo exercises the same signature checks
+  as production.
+- **Checked on real Postgres**, not only PGlite: the built stdio server
+  drove request, `pnpm approve`, card, pay, settle and a verified receipt
+  against a local Postgres 16.
