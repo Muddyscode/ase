@@ -17,6 +17,7 @@ import {
   postgresRailHealth,
   postgresReceiptStore,
   type Database,
+  type AuthoriseCallback,
   type Ed25519Signer,
   type FaultPlan,
   type MockBiller,
@@ -58,12 +59,18 @@ export interface MockRailOptions {
   readonly refPrefix?: string;
   /** Signs and checks the mocks' webhooks; the known test secret if not given. */
   readonly webhookSecret?: string;
+  /**
+   * How the mock issuers ask Àṣẹ about a charge. Defaults to the use case in
+   * this process; the demo sends a signed request to the real route.
+   */
+  readonly authorise?: AuthoriseCallback;
 }
 
 /** Three issuers, two transfer providers and one biller, all mocks. */
 export function mockRails(options: MockRailOptions): MockRails {
   const faults = options.faults ?? noFaults;
-  const authorise = authoriseCardCharge({ store: options.store, clock: options.clock });
+  const authorise =
+    options.authorise ?? authoriseCardCharge({ store: options.store, clock: options.clock });
   const prefix = {
     ...(options.refPrefix === undefined ? {} : { refPrefix: options.refPrefix }),
     ...(options.webhookSecret === undefined ? {} : { webhookSecret: options.webhookSecret }),
@@ -155,13 +162,21 @@ export function receiptKeyring(env: Readonly<Record<string, string | undefined>>
   };
 }
 
+export interface WorkerHooks {
+  /** Given the mocks' webhook secret, how a mock issuer asks Àṣẹ about a charge. */
+  readonly authorise?: (webhookSecret: string) => AuthoriseCallback;
+}
+
 export function workerDeps(
   db: Database,
   timer: Timer,
   clock: Clock = systemClock,
   env: Readonly<Record<string, string | undefined>> = {},
+  hooks: WorkerHooks = {},
 ): ExecutionDeps & {
   readonly rails: Rails;
+  /** The mock card issuers, which the demo's mock merchant charges. */
+  readonly mockIssuers: readonly MockIssuer[];
   readonly transfersVia: string;
   readonly seal: SealDeps;
   readonly verify: VerifyDeps;
@@ -173,18 +188,21 @@ export function workerDeps(
   // The mocks' test secret is in the repo, so a hosted API must not accept
   // it: without MOCK_WEBHOOK_SECRET, a random one per process shuts the
   // mock webhook routes to everyone outside.
-  const secret = env["MOCK_WEBHOOK_SECRET"] ?? "";
+  const given = env["MOCK_WEBHOOK_SECRET"] ?? "";
+  const secret = given.length >= 32 ? given : randomBytes(32).toString("hex");
   const mocks = mockRails({
     timer,
     clock,
     store,
-    webhookSecret: secret.length >= 32 ? secret : randomBytes(32).toString("hex"),
+    webhookSecret: secret,
+    ...(hooks.authorise === undefined ? {} : { authorise: hooks.authorise(secret) }),
   });
   const monnify = monnifyFromEnv(env);
   return {
     store,
     health: postgresRailHealth(db),
     rails: monnify === null ? mocks : { ...mocks, transfers: [monnifyTransfers(monnify)] },
+    mockIssuers: mocks.issuers,
     transfersVia: monnify === null ? "mock transfers" : "the Monnify sandbox",
     clock,
     timer,

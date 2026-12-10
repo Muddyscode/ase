@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit -p .",
     "lint": "eslint .",
     "test": "vitest run",
-    "bench": "tsx bench/intents.ts"
+    "bench": "tsx bench/intents.ts",
+    "demo": "tsx --env-file-if-exists=../../.env src/demo/main.ts",
+    "approve": "tsx --env-file-if-exists=../../.env src/demo/approve.ts"
   },
   "dependencies": {
     "@ase/adapters": "workspace:*",
@@ -19,12 +21,15 @@
     "@ase/domain": "workspace:*",
     "@ase/worker": "workspace:*",
     "@hono/node-server": "^2.1.11",
-    "hono": "^4.13.23"
+    "hono": "^4.13.23",
+    "postgres": "3.4.9"
   },
   "devDependencies": {
     "@ase/config": "workspace:*",
     "@ase/db": "workspace:*",
+    "@ase/mcp": "workspace:*",
     "@electric-sql/pglite": "0.5.16",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@types/node": "^24.0.0",
     "esbuild": "0.28.2",
     "tsx": "^4.23.15"
