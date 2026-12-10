@@ -219,6 +219,12 @@ export function payCheckout(deps: CheckoutDeps) {
     if (running.has(id)) return { kind: "in_progress" };
     running.add(id);
     try {
+      // Read again under the guard: a call that finished between the first read and
+      // here has already been paid, and must not be paid twice.
+      const again = await deps.execution.inWorkspace(agent.workspaceId, (tx) =>
+        tx.approvedCharges(live.id),
+      );
+      if (again > 0) return { kind: "already_paid" };
       const details = await issuer.revealCard(live.cardRef, REVEAL_DEADLINE_MS);
       if (details === null) return { kind: "not_payable", status: intent.status };
       const result = await deps.merchants.pay(
@@ -247,6 +253,8 @@ export type ApproveOutcome =
   | { readonly kind: "not_awaiting_approval"; readonly status: StoredIntent["status"] }
   | { readonly kind: "not_an_approver" }
   | { readonly kind: "no_mandate" }
+  /** The owner changed the mandate after the hold; the intent must be asked again. */
+  | { readonly kind: "mandate_changed" }
   /** Approving would take the period over budget: nothing changed. */
   | { readonly kind: "over_budget"; readonly remaining: Money }
   /** Card intents: the price moved or no rate; the person decides again (ADR 0008, 2.7). */
@@ -280,7 +288,13 @@ export function approveIntent(deps: ApproveDeps) {
     note: string | null,
   ): Promise<ApproveOutcome> => {
     const id = IntentId(intentId);
-    const first = await deps.store.inWorkspace(workspaceId, (tx) => tx.findIntentById(id));
+    const read = await deps.store.inWorkspace(workspaceId, async (tx) => ({
+      approver: await tx.isApprover(userId),
+      intent: await tx.findIntentById(id),
+    }));
+    // Checked before the relock, so someone who cannot approve changes nothing.
+    if (!read.approver) return { kind: "not_an_approver" };
+    const first = read.intent;
     if (first === null) return { kind: "not_found" };
     if (first.status !== "awaiting_approval") {
       return { kind: "not_awaiting_approval", status: first.status };
@@ -308,6 +322,9 @@ export function approveIntent(deps: ApproveDeps) {
       const now = deps.clock.now();
       const mandate = await tx.mandateInForce(intent.agentId, now);
       if (mandate === null || !isMandateActive(mandate, now)) return { kind: "no_mandate" };
+      // The rules judged the intent against one mandate version. A person approves that
+      // judgement, not whatever the mandate says now (each version is its own row).
+      if (mandate.id !== intent.mandateId) return { kind: "mandate_changed" };
       // The period the intent counts in is the one it was created in.
       const window = periodWindow(mandate.period, intent.createdAt);
       const committed = await tx.committedSpend(intent.agentId, mandate.currency, window);

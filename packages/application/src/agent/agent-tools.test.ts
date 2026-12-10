@@ -199,7 +199,11 @@ const CARD: StoredCard = {
 };
 const DETAILS = { number: "0000123412341234", expMonth: 12, expYear: 2026, cvc: "123" };
 
-function checkoutWorld(intent: StoredIntent | null, approved = 0, supports = true) {
+function checkoutWorld(
+  intent: StoredIntent | null,
+  approved: number | (() => number) = 0,
+  supports = true,
+) {
   const posted: unknown[] = [];
   let release: () => void = () => undefined;
   let signal: () => void = () => undefined;
@@ -221,7 +225,7 @@ function checkoutWorld(intent: StoredIntent | null, approved = 0, supports = tru
   const intentTx = { findIntent: () => Promise.resolve(intent) } as unknown as IntentTransaction;
   const execTx = {
     liveCard: () => Promise.resolve(intent?.status === "card_issued" ? CARD : null),
-    approvedCharges: () => Promise.resolve(approved),
+    approvedCharges: () => Promise.resolve(typeof approved === "number" ? approved : approved()),
   } as unknown as ExecTransaction;
   const deps: CheckoutDeps = {
     intents: { inWorkspace: (_ws, fn) => fn(intentTx) },
@@ -245,6 +249,14 @@ describe("payCheckout", () => {
 
   it("posts nothing once a charge was approved", async () => {
     const w = checkoutWorld(intentOf(), 1);
+    expect(await payCheckout(w.deps)(agent, "i1", "INV")).toEqual({ kind: "already_paid" });
+    expect(w.posted).toHaveLength(0);
+  });
+
+  it("reads the charges again under the guard, so a call that just finished wins", async () => {
+    let reads = 0;
+    // The first read sees no charge; by the second, another call has been paid.
+    const w = checkoutWorld(intentOf(), () => (reads++ === 0 ? 0 : 1));
     expect(await payCheckout(w.deps)(agent, "i1", "INV")).toEqual({ kind: "already_paid" });
     expect(w.posted).toHaveLength(0);
   });
@@ -287,13 +299,14 @@ describe("payCheckout", () => {
 
 function approvalWorld(
   intent: StoredIntent,
-  opts: { committed?: bigint; approver?: boolean } = {},
+  opts: { committed?: bigint; approver?: boolean; mandateId?: string } = {},
 ) {
   const state = { intent, written: [] as { userId: string; note: string | null }[] };
   const tx: ApprovalTransaction = {
     findIntentById: () => Promise.resolve(state.intent),
     lockAgent: () => Promise.resolve({ id: AGENT, status: "active" }),
-    mandateInForce: () => Promise.resolve(cardMandate()),
+    mandateInForce: () =>
+      Promise.resolve({ ...cardMandate(), id: MandateId(opts.mandateId ?? "m1") }),
     committedSpend: (_a, currency) => Promise.resolve(Money.of(opts.committed ?? 0n, currency)),
     isApprover: () => Promise.resolve(opts.approver ?? true),
     approve: (_id, _d, userId, note) => {
@@ -355,6 +368,35 @@ describe("approveIntent", () => {
     const out = await approveIntent({ store: w.store, clock, relock: moved })(WS, "i1", USER, null);
     expect(out.kind).toBe("price_changed");
     expect(w.state.written).toEqual([]);
+  });
+
+  it("refuses when the mandate changed after the hold", async () => {
+    const w = approvalWorld(held(), { mandateId: "m2" });
+    const out = await approveIntent({ store: w.store, clock, relock: locked })(
+      WS,
+      "i1",
+      USER,
+      null,
+    );
+    expect(out).toEqual({ kind: "mandate_changed" });
+    expect(w.state.written).toEqual([]);
+  });
+
+  it("does not relock the price for someone who cannot approve", async () => {
+    const w = approvalWorld(held(), { approver: false });
+    let relocks = 0;
+    const counting = () => {
+      relocks += 1;
+      return locked();
+    };
+    const out = await approveIntent({ store: w.store, clock, relock: counting })(
+      WS,
+      "i1",
+      USER,
+      null,
+    );
+    expect(out).toEqual({ kind: "not_an_approver" });
+    expect(relocks).toBe(0);
   });
 
   it("refuses an intent that is not waiting for a person", async () => {
