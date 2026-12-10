@@ -64,11 +64,9 @@ const sql = postgres(url, { max: 1, onnotice: () => undefined });
 try {
   await sql.begin(async (tx) => {
     await tx`insert into public.workspaces (id, name) values (${workspaceId}, 'Demo: founder tools')`;
-    // A demo owner: no password, so nobody can sign in as them (ADR 0012, Q7).
-    await tx`
-      insert into auth.users (id, aud, role, email)
-      values (${ownerId}, 'authenticated', 'authenticated',
-              ${`owner-${workspaceId.slice(0, 8)}@demo.ase.invalid`})`;
+    // A demo owner with no email or password, so nobody can sign in as them
+    // (ADR 0012, Q7). Only the id is required, on Supabase and locally.
+    await tx`insert into auth.users (id) values (${ownerId})`;
     await tx`
       insert into public.members (workspace_id, user_id, role)
       values (${workspaceId}, ${ownerId}, 'owner')`;
