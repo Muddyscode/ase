@@ -6,15 +6,16 @@
  * is; any other answer is the same 404, so nobody learns another agent's
  * intent exists.
  */
-import { getReceipt, type AuthenticatedAgent } from "@ase/application";
+import { getReceipt } from "@ase/application";
 import type { IntentId, SealedEntry } from "@ase/domain";
 import { Hono } from "hono";
+import { agentAuth, type AgentEnv } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { fail } from "../http.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type Env = { Variables: { agent: AuthenticatedAgent } };
+type Env = AgentEnv;
 
 /** seq values are bigint; on the wire they are decimal strings, like money. */
 function entryWire(e: SealedEntry) {
@@ -41,21 +42,7 @@ export function receiptRoutes(deps: ApiDeps): Hono<Env> {
     return c.json({ keys: deps.receipts.keys.publicKeys() }, 200);
   });
 
-  app.use("/:intentId", async (c, next) => {
-    const header = c.req.header("authorization") ?? "";
-    const match = /^bearer +(\S+)$/i.exec(header);
-    const agent = await deps.authenticate(match === null ? null : (match[1] as string));
-    if (agent === null) {
-      return fail(
-        c,
-        401,
-        "unauthorized",
-        "Send a valid agent key as 'Authorization: Bearer <key>'.",
-      );
-    }
-    c.set("agent", agent);
-    return next();
-  });
+  app.use("/:intentId", agentAuth(deps));
 
   app.get("/:intentId", async (c) => {
     const id = c.req.param("intentId");

@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import type { ApiDeps } from "./deps.js";
 import { fail } from "./http.js";
 import { workerRoutes } from "./internal/worker.js";
+import { agentRoutes } from "./v1/agent.js";
 import { intentRoutes } from "./v1/intents.js";
 import { receiptRoutes } from "./v1/receipts.js";
 import { webhookRoutes } from "./v1/webhooks.js";
@@ -38,6 +39,7 @@ export function createApp(deps?: ApiDeps, tickSecret: string | null = null): Hon
     app.route("/v1/intents", intentRoutes(deps));
     app.route("/v1/receipts", receiptRoutes(deps));
     app.route("/v1/webhooks", webhookRoutes(deps));
+    app.route("/v1", agentRoutes(deps));
     app.route("/internal/worker", workerRoutes(deps, tickSecret));
   }
 

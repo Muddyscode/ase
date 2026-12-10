@@ -27,8 +27,10 @@ import {
   type ProviderId,
   type RailEvent,
 } from "@ase/domain";
+import { randomInt } from "node:crypto";
 import type {
   BillAdapter,
+  CardDetails,
   CardMetadata,
   CardResult,
   CreateCardRequest,
@@ -104,6 +106,13 @@ export interface MockCard {
   readonly limitMinor: bigint;
   readonly expiresAt: Instant;
   status: "active" | "frozen" | "closed";
+  /**
+   * A made-up number in a range no payment card uses (it starts 0000; ISO
+   * 7812 gives first digit 0 to no card network), valid by the Luhn check.
+   * Held only here, in memory, as a real issuer holds it (ADR 0012, A7).
+   */
+  readonly number: string;
+  readonly cvc: string;
   /** Cents the merchant took, and cents it gave back. */
   captured: bigint;
   refunded: bigint;
@@ -157,6 +166,42 @@ export interface MockIssuer extends IssuerAdapter {
   refund(cardRef: string, cents: bigint): SignedDelivery;
   /** Every webhook the issuer has sent, in order. */
   readonly deliveries: readonly SignedDelivery[];
+  /** Whether this issuer issued a card with this number. */
+  ownsNumber(number: string): boolean;
+  /**
+   * A merchant charges with full card details, as a real checkout does. A
+   * wrong code or expiry declines without asking Àṣẹ.
+   */
+  chargeCard(
+    card: CardDetails,
+    charge: ChargeRequest,
+  ): Promise<{ readonly answer: ChargeAnswer; readonly cardRef: string | null }>;
+}
+
+/** 16 digits starting 0000, the last a Luhn check digit. */
+export function mockCardNumber(): string {
+  let body = "0000";
+  while (body.length < 15) body += String(randomInt(10));
+  return body + luhnDigit(body);
+}
+
+function luhnDigit(body: string): string {
+  let sum = 0;
+  for (let i = 0; i < body.length; i++) {
+    let d = Number(body[body.length - 1 - i]);
+    if (i % 2 === 0) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+  }
+  return String((10 - (sum % 10)) % 10);
+}
+
+/** Expiry month and year of a card, in UTC. */
+function expiryOf(expiresAt: Instant): { expMonth: number; expYear: number } {
+  const d = new Date(expiresAt);
+  return { expMonth: d.getUTCMonth() + 1, expYear: d.getUTCFullYear() };
 }
 
 export function mockIssuer(options: MockIssuerOptions): MockIssuer {
@@ -165,6 +210,7 @@ export function mockIssuer(options: MockIssuerOptions): MockIssuer {
   const id = options.id as ProviderId;
   const byKey = new Map<string, MockCard>();
   const byRef = new Map<string, MockCard>();
+  const byNumber = new Map<string, MockCard>();
   let issued = 0;
   const secret = options.webhookSecret ?? MOCK_WEBHOOK_SECRET;
   const deliveries: SignedDelivery[] = [];
@@ -194,11 +240,14 @@ export function mockIssuer(options: MockIssuerOptions): MockIssuer {
       limitMinor: req.limit.minor,
       expiresAt: req.expiresAt,
       status: "active",
+      number: mockCardNumber(),
+      cvc: String(randomInt(1000)).padStart(3, "0"),
       captured: 0n,
       refunded: 0n,
     };
     byKey.set(key, card);
     byRef.set(card.cardRef, card);
+    byNumber.set(card.number, card);
     return card;
   };
   const answer = (c: MockCard): CardResult => ({
@@ -278,6 +327,31 @@ export function mockIssuer(options: MockIssuerOptions): MockIssuer {
 
     async getHealth() {
       return { headroomMinor: options.headroomMinor ?? null };
+    },
+
+    async revealCard(cardRef) {
+      const card = byRef.get(cardRef);
+      if (card === undefined || card.status !== "active") return null;
+      if ((options.now ?? Date.now)() >= card.expiresAt) return null;
+      return { number: card.number, cvc: card.cvc, ...expiryOf(card.expiresAt) };
+    },
+
+    ownsNumber: (number) => byNumber.has(number),
+
+    async chargeCard(details, charge) {
+      const card = byNumber.get(details.number);
+      if (card === undefined) {
+        return { answer: { outcome: "decline", reason: "card_not_active" }, cardRef: null };
+      }
+      const exp = expiryOf(card.expiresAt);
+      if (
+        details.cvc !== card.cvc ||
+        details.expMonth !== exp.expMonth ||
+        details.expYear !== exp.expYear
+      ) {
+        return { answer: { outcome: "decline", reason: "card_not_active" }, cardRef: card.cardRef };
+      }
+      return { answer: await this.charge(card.cardRef, charge), cardRef: card.cardRef };
     },
 
     capture(cardRef, cents) {
@@ -445,6 +519,7 @@ function payoutCore(options: MockPayoutOptions): PayoutCore {
     async getHealth() {
       return { headroomMinor: options.headroomMinor ?? null };
     },
+
     webhooks: mockReceiver(secret),
     deliveries,
     reverse(reference) {
