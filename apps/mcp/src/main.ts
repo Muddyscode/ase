@@ -14,6 +14,20 @@ if (!/^ase_sk_[A-Za-z0-9]{12}_[A-Za-z0-9]{1,64}$/.test(agentKey)) {
   process.exit(1);
 }
 
+// The key travels in every request: plain http only to this machine.
+let api: URL;
+try {
+  api = new URL(apiUrl);
+} catch {
+  console.error("ase-mcp: ASE_API_URL is not a URL.");
+  process.exit(1);
+}
+const local = ["localhost", "127.0.0.1", "[::1]"].includes(api.hostname);
+if (api.protocol !== "https:" && !(api.protocol === "http:" && local)) {
+  console.error("ase-mcp: ASE_API_URL must be https, or http to localhost.");
+  process.exit(1);
+}
+
 const server = createAseMcpServer({ apiUrl, agentKey });
 await server.connect(new StdioServerTransport());
 console.error(`ase-mcp: ready, talking to ${apiUrl}`);
