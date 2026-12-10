@@ -144,8 +144,82 @@ export const intentResponse = z.object({
     })
     .nullable(),
   createdAt: z.iso.datetime(),
+  /**
+   * GET /v1/intents/:id only: the card on a card intent, once issued (ADR
+   * 0012). The last 4 digits and nothing more, ever.
+   */
+  card: z
+    .object({
+      last4: z.string().regex(/^\d{4}$/),
+      merchant: z.string(),
+      limit: amount,
+      status: z.enum(["active", "frozen", "closed"]),
+      expiresAt: z.iso.datetime(),
+    })
+    .nullable()
+    .optional(),
 });
 export type IntentResponse = z.infer<typeof intentResponse>;
+export type CardWire = NonNullable<IntentResponse["card"]>;
+
+// ---------------------------------------------------------------------------
+// What an agent can see and do beyond asking (ADR 0012)
+// ---------------------------------------------------------------------------
+
+/** Zero is a valid amount here (nothing used yet), unlike in a request. */
+const balance = z.strictObject({
+  minor: z.string().regex(/^(0|[1-9][0-9]{0,18})$/),
+  currency: z.enum(CURRENCIES),
+});
+
+export const budgetResponse = z.object({
+  mandateVersion: z.number().int(),
+  active: z.boolean(),
+  period: z.enum(["day", "week", "month"]),
+  periodStart: z.iso.datetime(),
+  periodEnd: z.iso.datetime(),
+  budget: balance,
+  committed: balance,
+  awaitingApproval: balance,
+  remaining: balance,
+  singlePaymentCap: balance,
+  approvalThreshold: balance,
+});
+export type BudgetResponse = z.infer<typeof budgetResponse>;
+
+export const agentPayee = z.object({
+  id: z.uuid(),
+  kind: z.enum(["bank_account", "biller"]),
+  rail: z.enum(["transfer", "bill"]),
+  label: z.string(),
+  tags: z.array(z.string()),
+  institution: z.string(),
+  last4: z.string(),
+  usableNow: z.boolean(),
+  activeFrom: z.iso.datetime(),
+});
+export const agentPayeesResponse = z.object({ payees: z.array(agentPayee) });
+export type AgentPayeesResponse = z.infer<typeof agentPayeesResponse>;
+
+/** The merchant's order or invoice number: letters, digits, _ . : - only. */
+export const checkoutRequest = z.strictObject({
+  orderRef: z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/, "1 to 64 letters, digits, _ . : or -"),
+});
+export type CheckoutRequest = z.infer<typeof checkoutRequest>;
+
+export const checkoutResponse = z.object({
+  intentId: z.uuid(),
+  /**
+   * paid: the merchant took the card; settles when the capture arrives.
+   * already_paid: a charge on this card was approved before; nothing posted.
+   * declined: refused, with a short reason. unknown: no clear answer; check
+   * the intent's status, never pay again by other means.
+   */
+  status: z.enum(["paid", "already_paid", "declined", "unknown"]),
+  reason: z.string().nullable(),
+  merchantRef: z.string().nullable(),
+});
+export type CheckoutResponse = z.infer<typeof checkoutResponse>;
 
 // ---------------------------------------------------------------------------
 // Errors: always { error: { code, message, details } } (blueprint section 5)
@@ -159,6 +233,9 @@ export const ERROR_CODES = [
   "payload_too_large",
   "unsupported_media_type",
   "idempotency_key_reused",
+  "intent_not_payable",
+  "no_checkout",
+  "conflict",
   "internal",
   "unavailable",
 ] as const;

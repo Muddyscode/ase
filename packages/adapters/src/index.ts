@@ -23,6 +23,7 @@ export {
   MOCK_PAYOUT_FEE_MINOR,
   MockRailError,
   mockBiller,
+  mockCardNumber,
   mockIssuer,
   mockTransfers,
   noFaults,
@@ -65,3 +66,16 @@ export {
   receiptKeyId,
   type Ed25519Signer,
 } from "./crypto/ed25519-receipts";
+export {
+  DEMO_INVOICES,
+  mockMerchant,
+  type MerchantAnswer,
+  type MockInvoice,
+  type MockMerchant,
+  type MockMerchantOptions,
+} from "./merchants/mock-merchant";
+export {
+  httpMerchantCheckout,
+  type FetchLike,
+  type HttpCheckoutOptions,
+} from "./merchants/http-checkout";

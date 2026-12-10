@@ -8,6 +8,10 @@
  *   - times leave as epoch milliseconds (text) and enter the same way.
  */
 import type {
+  AgentViewStore,
+  AgentViewTransaction,
+  ApprovalStore,
+  ApprovalTransaction,
   CachedIntentCheck,
   FxStore,
   FxTransaction,
@@ -310,7 +314,12 @@ async function insertQuote(
 
 // ---------------------------------------------------------------------------
 
-function transaction(sql: Sql, workspaceId: string): IntentTransaction & FxTransaction {
+type AllTransactions = IntentTransaction &
+  FxTransaction &
+  AgentViewTransaction &
+  ApprovalTransaction;
+
+function transaction(sql: Sql, workspaceId: string): AllTransactions {
   return {
     async lockAgent(agentId) {
       const rows = await sql.query<{ id: string; status: "active" | "paused" }>(
@@ -563,15 +572,81 @@ function transaction(sql: Sql, workspaceId: string): IntentTransaction & FxTrans
     recordDecision(intentId, decision) {
       return writeDecision(sql, workspaceId, intentId, decision);
     },
+
+    // AgentViewTransaction and ApprovalTransaction (ADR 0012).
+
+    async spendInWindow(agentId, currency, window) {
+      const rows = await sql.query<{ committed: string; held: string }>(
+        `select
+           coalesce(sum(amount_minor) filter (where status = any(string_to_array($5, ','))), 0)::text
+             as committed,
+           coalesce(sum(amount_minor) filter (where status = 'awaiting_approval'), 0)::text as held
+         from public.spend_intents
+         where agent_id = $1 and currency = $2
+           and created_at >= ${at("$3")} and created_at < ${at("$4")}`,
+        [agentId, currency, String(window.start), String(window.end), COMMITTED_STATUSES.join(",")],
+      );
+      return {
+        committed: Money.of(BigInt(rows[0]?.committed ?? "0"), currency),
+        awaitingApproval: Money.of(BigInt(rows[0]?.held ?? "0"), currency),
+      };
+    },
+
+    async payees() {
+      const rows = await sql.query<PayeeRow>(
+        `select id, workspace_id, kind, label, tags, bank_code, account_number, verified_name,
+                biller_id, customer_ref, status,
+                ${ms("active_from")} as active_from, ${ms("created_at")} as created_at
+         from public.payees order by label, id`,
+      );
+      return rows.map(toPayee);
+    },
+
+    async isApprover(userId) {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
+        return false;
+      }
+      const rows = await sql.query<{ ok: boolean }>(
+        `select exists (
+           select 1 from public.members
+           where user_id = $1::uuid and role in ('owner', 'approver')
+         ) as ok`,
+        [userId],
+      );
+      return rows[0]?.ok === true;
+    },
+
+    async approve(intentId, decision, userId, note) {
+      // The guard trigger allows awaiting_approval -> approved; the outbox
+      // trigger queues execution in this same transaction (0013).
+      const rows = await sql.query<{ id: string }>(
+        `update public.spend_intents set status = 'approved'
+         where id = $1 and status = 'awaiting_approval' returning id`,
+        [intentId],
+      );
+      if (rows[0] === undefined) return false;
+      await sql.query(
+        `insert into public.decisions (workspace_id, intent_id, outcome, checks, decided_by, reason)
+         values ($1, $2, $3, $4::text::jsonb, $5, $6)`,
+        [
+          workspaceId,
+          intentId,
+          decision.outcome,
+          JSON.stringify(decision.checks),
+          userId.toLowerCase(),
+          note,
+        ],
+      );
+      return true;
+    },
   };
 }
 
-export function postgresIntentStore(db: Database): IntentStore & FxStore {
+export function postgresIntentStore(
+  db: Database,
+): IntentStore & FxStore & AgentViewStore & ApprovalStore {
   return {
-    inWorkspace<T>(
-      workspaceId: WorkspaceId,
-      fn: (tx: IntentTransaction & FxTransaction) => Promise<T>,
-    ): Promise<T> {
+    inWorkspace<T>(workspaceId: WorkspaceId, fn: (tx: AllTransactions) => Promise<T>): Promise<T> {
       return db.transaction(async (sql) => {
         // One round trip: the workspace for RLS, and limits so a held lock
         // or a slow query fails fast (and the agent retries with the same

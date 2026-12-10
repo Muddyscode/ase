@@ -11,8 +11,14 @@ import {
 } from "@ase/adapters";
 import {
   authenticateAgent,
+  getBudget,
+  getIntentCard,
   getSpendIntent,
+  listAgentPayees,
+  noMerchantCheckouts,
+  payCheckout,
   submitSpendIntent,
+  type MerchantCheckout,
   type Clock,
   type ExecutionDeps,
   type FxProvider,
@@ -31,6 +37,11 @@ export interface ApiDeps {
   readonly sha256Hex: (text: string) => string;
   /** Receipts and the public keys that verify them (ADR 0011). */
   readonly receipts: VerifyDeps;
+  /** ADR 0012: what an agent can see and do beyond asking. */
+  readonly getBudget: ReturnType<typeof getBudget>;
+  readonly listPayees: ReturnType<typeof listAgentPayees>;
+  readonly getCard: ReturnType<typeof getIntentCard>;
+  readonly payCheckout: ReturnType<typeof payCheckout>;
 }
 
 export const systemClock: Clock = { now: () => instant(Date.now()) };
@@ -47,6 +58,8 @@ export interface BuildOptions {
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** With a custom execution, the receipts to serve; defaults to Postgres and the env keys. */
   readonly receipts?: VerifyDeps;
+  /** Merchants with a registered agent checkout; none unless the demo wires mock Vercel. */
+  readonly merchants?: MerchantCheckout;
 }
 
 /** One JSON line per card with no usable rate; no request content (ADR 0008, 2.4). */
@@ -84,5 +97,14 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
     execution,
     sha256Hex,
     receipts,
+    getBudget: getBudget(store, clock),
+    listPayees: listAgentPayees(store, clock),
+    getCard: getIntentCard(execution.store),
+    payCheckout: payCheckout({
+      intents: store,
+      execution: execution.store,
+      rails: execution.rails,
+      merchants: options.merchants ?? noMerchantCheckouts,
+    }),
   };
 }

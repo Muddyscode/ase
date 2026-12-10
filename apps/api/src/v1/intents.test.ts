@@ -375,7 +375,7 @@ describe("GET /v1/intents/:id", () => {
     const created = intentResponse.parse(await (await post(key, card("2000"))).json());
     const res = await get(key, created.id);
     expect(res.status).toBe(200);
-    expect(intentResponse.parse(await res.json())).toEqual(created);
+    expect(intentResponse.parse(await res.json())).toEqual({ ...created, card: null });
   });
 
   it("404 for another workspace's intent, another agent's, and a non-uuid", async () => {
