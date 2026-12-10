@@ -23,7 +23,8 @@
   `GET /v1/payees`, `POST /v1/intents/:id/checkout`. `GET /v1/intents/:id`
   now includes the card (last 4, merchant, limit, expiry).
 - **`pnpm demo`:** the API, the worker and a mock Vercel in one process,
-  on mocks only. The mock issuer's authorisation and capture go through
+  with cards and bills on mocks (bank transfers use the Monnify sandbox
+  when its keys are in `.env`). The mock issuer's authorisation and capture go through
   the real signed webhook routes.
 - **`pnpm approve <intentId>`:** a person approves a held payment. It is
   built on an `ApproveIntent` use case the dashboard will reuse in Unit 12. Approval re-checks everything that could have changed since the
