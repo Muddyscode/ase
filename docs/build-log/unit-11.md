@@ -58,6 +58,14 @@
    columns the stand-in `auth.users` table did not have. **Lesson: run the
    real thing once before calling it done.**
 
+5. **A green run, then a red one, with no code change.** After a
+   docs-only commit, CI failed: a test's database setup took over 10
+   seconds. This unit added a sixth test file that boots its own in-process
+   Postgres, and all six ran at once. Measured: 2.15 GB at peak in
+   parallel, 857 MB one at a time. They now run one at a time, as the
+   database package already did. **Lesson: a flaky test is often a
+   resource problem. Measure before you raise a timeout.**
+
 ## Numbers
 
 The MCP server, measured on the build machine (5 cold starts each):
@@ -76,6 +84,13 @@ The MCP server, measured on the build machine (5 cold starts each):
   8-second wait budget. In the real demo the worker checks for work every
   300 ms and `request_spend` polls every 500 ms, so a card is ready in
   about a second.
+
+API test suite, parallel against one file at a time:
+
+| Measure     | Parallel | One at a time |
+| ----------- | -------- | ------------- |
+| Peak memory | 2,153 MB | 857 MB        |
+| Wall time   | 8.0 s    | 14.1 s        |
 
 ## One line to post
 
