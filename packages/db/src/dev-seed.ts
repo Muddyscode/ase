@@ -5,8 +5,10 @@
  * "Keep our infrastructure paid", with a $400 monthly budget, a $200 cap per
  * payment, approval above $100, and dollar cards only for vercel.com,
  * openai.com and anthropic.com, and N1,000,000 of sandbox naira in the
- * wallet for the worker to fund payments from. Prints the agent's key once; only its hash
- * is stored, so a lost key means running this again.
+ * wallet for the worker to fund payments from. Also an owner, so a person can
+ * approve held intents with `pnpm approve` before the dashboard exists (ADR
+ * 0012, Q7): a bare auth user with no password, who cannot sign in. Prints the
+ * agent's key once; only its hash is stored, so a lost key means running this again.
  *
  * Refuses anything but a local database or the ase-dev project, so it can
  * never touch production. Each run makes a new workspace.
@@ -56,11 +58,20 @@ const twelve = randomAlnum(12);
 const key = `ase_sk_${twelve}_${randomAlnum(32)}`;
 const workspaceId = randomUUID();
 const agentId = randomUUID();
+const ownerId = randomUUID();
 
 const sql = postgres(url, { max: 1, onnotice: () => undefined });
 try {
   await sql.begin(async (tx) => {
     await tx`insert into public.workspaces (id, name) values (${workspaceId}, 'Demo: founder tools')`;
+    // A demo owner: no password, so nobody can sign in as them (ADR 0012, Q7).
+    await tx`
+      insert into auth.users (id, aud, role, email)
+      values (${ownerId}, 'authenticated', 'authenticated',
+              ${`owner-${workspaceId.slice(0, 8)}@demo.ase.invalid`})`;
+    await tx`
+      insert into public.members (workspace_id, user_id, role)
+      values (${workspaceId}, ${ownerId}, 'owner')`;
     await tx`
       insert into public.agents (id, workspace_id, name, api_key_hash, key_prefix)
       values (${agentId}, ${workspaceId}, 'Infra agent',
@@ -90,6 +101,7 @@ try {
   });
   console.log(`Workspace  ${workspaceId}`);
   console.log(`Agent      ${agentId}`);
+  console.log(`Owner      ${ownerId}  (approves held intents: pnpm approve <intentId>)`);
   console.log("");
   console.log("Agent key (shown once, never stored; keep it out of git and chat):");
   console.log(key);
