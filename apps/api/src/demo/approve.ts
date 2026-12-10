@@ -75,6 +75,8 @@ function explain(out: ApproveOutcome): string {
       return "That user is not an owner or approver of this workspace.";
     case "no_mandate":
       return "The agent has no active mandate, so nothing can be approved.";
+    case "mandate_changed":
+      return "Not approved: the mandate changed after this was held. The agent must ask again.";
     case "over_budget":
       return `Not approved: it would go over this period's budget (${out.remaining.minor} minor units left).`;
     case "price_changed":
