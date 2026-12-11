@@ -4,8 +4,6 @@ import { useState } from "react";
 import { DEMO_RATE } from "../_lib/demo";
 import { formatMinor, formatRate, nairaFor } from "../_lib/money";
 import { ActionButton } from "./Button";
-import approveInTraffic from "../_photos/approve-in-traffic.jpg";
-import { Photo } from "./Photo";
 import { Seal } from "./Seal";
 
 type State = "waiting" | "approved" | "declined";
@@ -25,12 +23,6 @@ export function Approval() {
         </p>
       </div>
       <div className="wrap approval-grid">
-        <Photo
-          src={approveInTraffic}
-          alt="Morning traffic in Lagos. A man in the back of a car reads a request on his phone at 07:41."
-          sizes="(min-width: 900px) 50vw, 100vw"
-          className="approval-photo"
-        />
         <div className="approval" data-state={state}>
           <div className="approval-head">
             <Seal closed={state === "approved"} className="approval-seal" />

@@ -3,58 +3,53 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { CopyButton } from "./CopyButton";
 
+/**
+ * What a developer really types (Unit 11, ADR 0012): Claude Desktop starts
+ * the Àṣẹ MCP server over stdio, the agent calls request_spend, and this is
+ * the text it gets back. The path and key are placeholders.
+ */
 const TABS = [
   {
-    id: "mcp",
-    name: "MCP",
+    id: "config",
+    name: "Config",
     code: `{
   "mcpServers": {
     "ase": {
-      "url": "https://ase-api.vercel.app/mcp",
-      "headers": { "Authorization": "Bearer \${ASE_AGENT_KEY}" }
+      "command": "node",
+      "args": ["C:\\\\ase\\\\apps\\\\mcp\\\\dist\\\\ase-mcp.js"],
+      "env": {
+        "ASE_API_URL": "http://localhost:3001",
+        "ASE_AGENT_KEY": "ase_sk_..."
+      }
     }
   }
-}
-
-request_spend({
-  amount: "50.00",
+}`,
+  },
+  {
+    id: "call",
+    name: "request_spend",
+    code: `request_spend({
+  requestRef: "vercel-pro-2026-12",
+  rail: "card",
+  amount: "20.00",
   currency: "USD",
-  merchant: "openai.com",
-  task: "Top up API credits before the night batch."
+  merchant: "vercel.com",
+  task: "Pay the Vercel invoice for December",
+  reason: "Vercel hosts our product"
 })`,
   },
   {
-    id: "rest",
-    name: "REST",
-    code: `curl https://ase-api.vercel.app/v1/intents \\
-  -H "Authorization: Bearer $ASE_AGENT_KEY" \\
-  -H "Idempotency-Key: 6f1c2b4e-batch-0412" \\
-  -d '{
-    "amount": "50.00",
-    "currency": "USD",
-    "merchant": "openai.com",
-    "task": "Top up API credits before the night batch."
-  }'`,
-  },
-  {
-    id: "response",
-    name: "Response",
-    code: `{
-  "decision": "approve",
-  "checks": { "passed": 8, "of": 8 },
-  "card": {
-    "last4": "4821",
-    "locked_to": "openai.com",
-    "limit": "50.00 USD",
-    "expires_in": "10m"
-  },
-  "fx": { "rate": "1538.40", "naira": "76920.00" },
-  "receipt": "rcp_0412"
-}`,
+    id: "answer",
+    name: "Answer",
+    code: `Intent 0b6f...: $20.00 card for vercel.com. Status: card_issued.
+A single-use card ending 4821 is ready, for vercel.com only,
+up to $20.00, until 2026-12-11T10:12:00.000Z.
+Next: call pay_checkout with this intentId and the merchant's
+order or invoice number. You never need the card number.`,
   },
 ] as const;
 
-/** The developer view: the same request as an MCP tool, a REST call, and the answer. */
+/** The developer view: the config, the call, and what the agent hears back. */
 export function DevTabs() {
   const [active, setActive] = useState(0);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
