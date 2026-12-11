@@ -1,7 +1,7 @@
 /** From a stored intent to the wire shape in @ase/contracts. Formatting happens here, at the edge. */
 import type { StoredIntent } from "@ase/application";
 import type { IntentResponse } from "@ase/contracts";
-import { rateDecimal, type Money } from "@ase/domain";
+import { rateDecimal, type Money, type SealedEntry } from "@ase/domain";
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 const money = (m: Money) => ({ minor: m.minor.toString(), currency: m.currency });
@@ -47,5 +47,23 @@ export function toWire(intent: StoredIntent): IntentResponse {
             lockedAt: intent.fx.lockedAt === null ? null : iso(intent.fx.lockedAt),
           },
     createdAt: iso(intent.createdAt),
+  };
+}
+
+/**
+ * One receipt chain entry, for agents and people alike. seq values are bigint; on the wire they are decimal strings, like money. */
+export function entryWire(e: SealedEntry) {
+  return {
+    seq: e.seq.toString(),
+    kind: e.kind,
+    intentId: e.intentId,
+    receiptSeq: e.receiptSeq === null ? null : e.receiptSeq.toString(),
+    // The exact bytes that were hashed; verify against these, not `body`.
+    canonical: e.canonical,
+    body: JSON.parse(e.canonical) as unknown,
+    hash: e.hash,
+    prevHash: e.prevHash,
+    signature: e.signature,
+    keyId: e.keyId,
   };
 }

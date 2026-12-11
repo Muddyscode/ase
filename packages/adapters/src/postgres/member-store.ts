@@ -129,6 +129,9 @@ function transaction(sql: Sql, workspaceId: string): MemberTransaction {
         `select exists (
            select 1 from public.members
            where user_id = $1::uuid and role in ('owner', 'approver')
+             -- RLS already limits this to the workspace; said again so the
+             -- rule holds even if a policy is ever loosened.
+             and workspace_id = app.current_workspace()
          ) as ok`,
         [userId],
       );

@@ -23,14 +23,14 @@ import {
   type MemberDecisionResponse,
   type VerifyResponse,
 } from "@ase/contracts";
-import { IntentId, instant, type SealedEntry } from "@ase/domain";
+import { IntentId, instant } from "@ase/domain";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { memberAuth, type MemberEnv } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { fail } from "../http.js";
-import { toWire } from "../wire.js";
+import { entryWire, toWire } from "../wire.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The same rule as member_actions.idempotency_key (migration 0018). */
@@ -87,21 +87,6 @@ function detailWire(d: IntentDetail): IntentDetailResponse {
       kind: s.kind,
       amount: { minor: s.amount.minor.toString(), currency: s.amount.currency },
     })),
-  };
-}
-
-function entryWire(e: SealedEntry) {
-  return {
-    seq: e.seq.toString(),
-    kind: e.kind,
-    intentId: e.intentId,
-    receiptSeq: e.receiptSeq === null ? null : e.receiptSeq.toString(),
-    canonical: e.canonical,
-    body: JSON.parse(e.canonical) as unknown,
-    hash: e.hash,
-    prevHash: e.prevHash,
-    signature: e.signature,
-    keyId: e.keyId,
   };
 }
 
