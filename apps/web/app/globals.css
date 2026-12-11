@@ -23,6 +23,8 @@
   --paper-muted: #4d5373;
   --paper-line: rgb(13 18 48 / 0.16);
   --brass-ink: #7e5a1e;
+  /* Money moving, on indigo: the globe's route, the failover's payment. */
+  --brass: #b98a3e;
   --vermilion: #d7391f;
   --button-bg: #eee7d8;
   --button-text: #0d1230;
@@ -43,6 +45,7 @@
   --button-text: #eee7d8;
   --button-hover: #161d45;
   --scrim: rgb(13 18 48 / 0.35);
+  --brass: var(--brass-ink);
   color-scheme: light;
 }
 
@@ -60,6 +63,7 @@
     --button-text: #eee7d8;
     --button-hover: #161d45;
     --scrim: rgb(13 18 48 / 0.35);
+    --brass: var(--brass-ink);
     color-scheme: light;
   }
 }
@@ -1341,69 +1345,252 @@ button {
   }
 }
 
-/* Photographs */
+/* Illustrations (owner decision, 2026-12-05): SVG in the palette, no photographs.
+ * Vermilion stays off them: the globe and the failover show money moving,
+ * in brass; only a decision earns the red dot. */
 
-.photo {
-  position: relative;
-  margin: 0;
-  overflow: hidden;
+.globe {
+  width: min(100%, 560px);
+  margin: calc(var(--space) / 2) auto 0;
+}
+
+.globe svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.globe-disc {
+  fill: var(--surface);
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.globe-lines {
+  fill: none;
+  stroke: var(--muted);
+  stroke-opacity: 0.35;
+  stroke-width: 0.75;
+}
+
+.globe-route {
+  fill: none;
+  stroke: var(--brass);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 1100ms var(--ease);
+}
+
+.globe[data-phase="turning"] .globe-route {
+  stroke-dashoffset: 1;
+  transition: none;
+}
+
+.globe-marks {
+  transition: opacity 320ms var(--ease);
+}
+
+.globe[data-phase="turning"] .globe-marks {
+  opacity: 0;
+}
+
+.globe-home {
+  fill: var(--text);
+}
+
+.globe-home-ring {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1;
+  opacity: 0.5;
+}
+
+.globe-city {
+  fill: var(--brass);
+}
+
+.globe-label {
+  fill: var(--muted);
+  font-family: var(--mono);
+  font-size: 14px;
+}
+
+/* The failover: a payment switches tracks. */
+
+.failover {
+  width: min(100% - 2 * var(--gutter), 760px);
+  margin: var(--space) auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  text-align: center;
+}
+
+.failover svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.failover .track {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.failover .switch {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 3;
+  stroke-linecap: round;
+  transform-box: view-box;
+  transform-origin: 150px 110px;
+}
+
+.failover .issuer rect {
+  fill: var(--surface);
+  stroke: var(--line);
+}
+
+.failover text {
+  fill: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  text-anchor: middle;
+}
+
+.failover .end-label {
+  fill: var(--muted);
+}
+
+.failover .issuer-note {
+  fill: var(--muted);
+  opacity: 0;
+}
+
+.failover .token {
+  fill: var(--brass);
+  opacity: 0;
+}
+
+.failover .token--a {
+  offset-path: path("M40 110 H150 L210 60 H272");
+}
+
+.failover .token--b {
+  offset-path: path("M150 110 L210 160 H430 L490 110 H600");
+}
+
+.failover-receipt path {
+  fill: var(--paper);
+}
+
+.failover-receipt .failover-seal {
+  fill: none;
+  stroke: var(--paper-text);
+  stroke-width: 2;
+}
+
+.failover-receipt {
+  opacity: 0;
+}
+
+.failover[data-playing="true"] .token--a {
+  animation: fo-token-a 1500ms var(--ease) both;
+}
+
+.failover[data-playing="true"] .issuer--a {
+  animation: fo-dim 400ms linear 1100ms both;
+}
+
+.failover[data-playing="true"] .issuer-note {
+  animation: fo-show 300ms linear 1200ms both;
+}
+
+.failover[data-playing="true"] .switch {
+  animation: fo-switch 300ms var(--spring) 1600ms both;
+}
+
+.failover[data-playing="true"] .token--b {
+  animation: fo-token-b 1200ms var(--ease) 1900ms both;
+}
+
+.failover[data-playing="true"] .failover-receipt {
+  animation: fo-receipt 320ms var(--ease) 3100ms both;
+}
+
+@keyframes fo-token-a {
+  0% {
+    opacity: 1;
+    offset-distance: 0%;
+  }
+  73% {
+    opacity: 1;
+    offset-distance: 100%;
+  }
+  100% {
+    opacity: 0;
+    offset-distance: 100%;
+  }
+}
+
+@keyframes fo-dim {
+  to {
+    opacity: 0.4;
+  }
+}
+
+@keyframes fo-show {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes fo-switch {
+  to {
+    transform: rotate(79deg);
+  }
+}
+
+@keyframes fo-token-b {
+  from {
+    opacity: 1;
+    offset-distance: 0%;
+  }
+  to {
+    opacity: 1;
+    offset-distance: 100%;
+  }
+}
+
+@keyframes fo-receipt {
+  from {
+    opacity: 0;
+    transform: translate(560px, 30px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(560px, 18px);
+  }
+}
+
+/* The mandate's art: the seal alone, drawn large on night indigo. */
+.shift-art {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  width: 100%;
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
-.photo-img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-/* Edge to edge, whatever the page width. */
-.photo--band {
-  width: 100%;
-  margin-top: var(--space);
-  aspect-ratio: 16 / 9;
-  max-height: 80vh;
-}
-
-.hero-photo .photo-img {
-  /* The phone and lamp sit right of centre; keep them on narrow screens. */
-  object-position: 62% 50%;
-}
-
-.hero-photo + .wall {
-  margin-top: calc(var(--space) / 2);
-}
-
-.customers-photo .photo-img {
-  object-position: 55% 50%;
-}
-
-/* Mandate: the seal closes over the photo. */
-.shift-art {
-  width: calc(100% + 2 * var(--gutter));
-  margin-inline: calc(-1 * var(--gutter));
-  aspect-ratio: 4 / 5;
-  display: grid;
-  place-items: center;
-}
-
-.shift-art::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: rgb(13 18 48 / 0.28);
-}
-
-.shift-art .photo-img {
-  position: absolute;
-  inset: 0;
-}
-
 .shift-art .seal {
-  position: relative;
-  z-index: 1;
-  width: 78%;
-  color: #eee7d8;
+  width: 62%;
+  color: var(--text);
 }
 
 .shift-art .seal--hairline .seal-ring {
@@ -1416,10 +1603,9 @@ button {
   color: var(--muted);
 }
 
-/* Approval: the photo beside the card. */
+/* The approval card stands alone, centred. */
 .approval-grid {
   display: grid;
-  gap: var(--gap);
   justify-items: center;
   margin-top: calc(var(--space) / 2);
 }
@@ -1428,59 +1614,10 @@ button {
   margin-top: 0;
 }
 
-.approval-photo {
-  width: calc(100% + 2 * var(--gutter));
-  margin-inline: calc(-1 * var(--gutter));
-  aspect-ratio: 4 / 5;
-  max-height: 80vh;
-}
-
-.approval-photo .photo-img {
-  object-position: 50% 40%;
-}
-
-/* Receipts: the two home rails, transfer and bill. */
-.rails-photos {
-  display: grid;
-  gap: var(--gap);
-  margin-top: var(--space);
-}
-
-.rails-photo {
-  aspect-ratio: 3 / 2;
-}
-
-.rails-photo:first-child .photo-img {
-  object-position: 72% 50%;
-}
-
-.rails-photo:last-child .photo-img {
-  object-position: 70% 50%;
-}
-
-@media (min-width: 900px) {
-  .shift-art {
-    /* Run off the right edge of the screen. */
-    width: calc(100% + var(--edge));
-    margin-inline: 0 calc(-1 * var(--edge));
-    border-radius: var(--radius) 0 0 var(--radius);
-  }
-
-  .approval-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: center;
-    justify-items: start;
-    gap: var(--space);
-  }
-
-  .approval-photo {
-    /* Run off the left edge of the screen. */
-    width: calc(100% + var(--edge));
-    margin-inline: calc(-1 * var(--edge)) 0;
-    border-radius: 0 var(--radius) var(--radius) 0;
-  }
-
-  .rails-photos {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
+/* Close */
+.close-seal {
+  width: 120px;
+  height: 120px;
+  margin: 0 auto;
+  color: var(--text);
 }
