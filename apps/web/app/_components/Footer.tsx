@@ -1,4 +1,5 @@
 import { Button } from "./Button";
+import { Seal } from "./Seal";
 import { GitHubIcon } from "./Icons";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -32,8 +33,13 @@ const LINKS = [
 export function Footer() {
   return (
     <footer className="footer">
-      <div className="wrap footer-close stack stack--center">
+      <div className="wrap footer-close stack stack--center" id="close">
+        <Seal closed className="close-seal" />
         <h2>Give your agents the authority to spend. Keep the authority to say why.</h2>
+        <p className="lede">
+          Àṣẹ starts with businesses and the developers who build for them. Traders, families and
+          freelancers are next.
+        </p>
         <div className="actions">
           <Button href={REPO} external>
             Follow the build

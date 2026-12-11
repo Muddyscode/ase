@@ -1,16 +1,13 @@
 import { Approval } from "../_components/Approval";
 import { Button } from "../_components/Button";
 import { DevTabs } from "../_components/DevTabs";
+import { Failover } from "../_components/Failover";
+import { Globe } from "../_components/Globe";
 import { Footer } from "../_components/Footer";
 import { MandateBuilder } from "../_components/MandateBuilder";
 import { Receipts } from "../_components/Receipts";
 import { ThemeToggle } from "../_components/ThemeToggle";
-import { Photo } from "../_components/Photo";
 import { Wordmark } from "../_components/Wordmark";
-import marketNext from "../_photos/market-next.jpg";
-import nightDesk from "../_photos/night-desk.jpg";
-import prepaidMeter from "../_photos/prepaid-meter.jpg";
-import riderAtGate from "../_photos/rider-at-gate.jpg";
 import { NIGHT_OF_DECLINES } from "../_lib/demo";
 import { formatMinor } from "../_lib/money";
 
@@ -59,13 +56,7 @@ export default function Home() {
             </div>
           </div>
 
-          <Photo
-            src={nightDesk}
-            alt="A dark office at 3am. A phone lies face down beside a closed laptop under one desk lamp."
-            sizes="100vw"
-            className="photo--band hero-photo"
-            priority
-          />
+          <Globe />
 
           <div className="wall" aria-label="A night of declined Naira card payments" role="img">
             {ROWS.map((row, i) => (
@@ -96,20 +87,7 @@ export default function Home() {
             </p>
           </div>
           <Receipts />
-          <div className="rails-photos">
-            <Photo
-              src={riderAtGate}
-              alt="Dusk at a residential gate. A dispatch rider hands a parcel to a smiling customer."
-              sizes="(min-width: 900px) 50vw, 100vw"
-              className="rails-photo"
-            />
-            <Photo
-              src={prepaidMeter}
-              alt="A prepaid electricity meter on the wall of a house at sunset."
-              sizes="(min-width: 900px) 50vw, 100vw"
-              className="rails-photo"
-            />
-          </div>
+          <Failover />
         </section>
 
         <section className="section" id="developers">
@@ -120,26 +98,12 @@ export default function Home() {
                 One MCP server or one REST call. The agent states its task, and gets a clear yes, no
                 or wait, with the reason, fast enough to finish its work.
               </p>
-              <p className="dev-note">In development. This is the shape the API will have.</p>
+              <p className="dev-note">
+                Sandbox only: every card is a mock and no real money moves.
+              </p>
             </div>
             <DevTabs />
           </div>
-        </section>
-
-        <section className="section" id="customers">
-          <div className="wrap stack stack--center">
-            <h2>Customers coming soon.</h2>
-            <p className="lede">
-              Àṣẹ starts with businesses and the developers who build for them. Traders, families
-              and freelancers are next.
-            </p>
-          </div>
-          <Photo
-            src={marketNext}
-            alt="A busy market in the morning. A trader stands among her goods, reading her phone."
-            sizes="100vw"
-            className="photo--band customers-photo"
-          />
         </section>
       </main>
 
