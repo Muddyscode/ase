@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
-import type { DashboardConfig } from "./settings";
+import { SESSION_COOKIE, type DashboardConfig } from "./settings";
 
 /**
  * A Supabase client for one server render, reading the session from the
@@ -11,6 +11,7 @@ import type { DashboardConfig } from "./settings";
 export async function supabaseServer(config: DashboardConfig): Promise<SupabaseClient> {
   const jar = await cookies();
   return createServerClient(config.supabaseUrl, config.supabaseKey, {
+    cookieOptions: SESSION_COOKIE,
     cookies: {
       getAll: () => jar.getAll(),
       setAll: (list) => {

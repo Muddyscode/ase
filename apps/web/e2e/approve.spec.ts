@@ -37,7 +37,7 @@ test("a forged session: the API refuses it, and the page goes back to sign in", 
     },
   ]);
   await page.goto("/app");
-  await expect(page).toHaveURL(/\/sign-in\?problem=link$/);
+  await expect(page).toHaveURL(/\/sign-in\?problem=session$/);
 });
 
 test("inbox, tap one, tap two: the seal closes and the intent is approved", async ({

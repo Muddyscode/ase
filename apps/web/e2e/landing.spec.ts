@@ -25,3 +25,11 @@ test.describe("with reduced motion", () => {
     await expect(failover.locator(".switch")).not.toHaveCSS("transform", "none");
   });
 });
+
+test("no page can be framed by another site (clickjacking)", async ({ request }) => {
+  for (const path of ["/", "/sign-in"]) {
+    const res = await request.get(path);
+    expect(res.headers()["x-frame-options"]).toBe("DENY");
+    expect(res.headers()["content-security-policy"]).toContain("frame-ancestors 'none'");
+  }
+});

@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { readConfig } from "./app/_lib/settings";
+import { SESSION_COOKIE, readConfig } from "./app/_lib/settings";
 
 /**
  * Runs before every dashboard request (Next 16 renamed middleware to proxy).
@@ -18,6 +18,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
   let response = NextResponse.next({ request });
   const supabase = createServerClient(config.supabaseUrl, config.supabaseKey, {
+    cookieOptions: SESSION_COOKIE,
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll: (list, headers) => {
