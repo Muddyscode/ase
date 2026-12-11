@@ -2,7 +2,6 @@ import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 import type { Viewport } from "next";
 import type { ReactNode } from "react";
-import { Seal } from "./_components/Seal";
 import "./globals.css";
 
 export const metadata = {
@@ -34,12 +33,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: BOOT }} />
       </head>
-      <body>
-        <div className="preloader" aria-hidden="true">
-          <Seal closed={false} className="preloader-seal" />
-        </div>
-        {children}
-      </body>
+      <body>{children}</body>
     </html>
   );
 }
