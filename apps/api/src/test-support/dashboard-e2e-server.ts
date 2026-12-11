@@ -1,0 +1,98 @@
+/**
+ * The API for the dashboard's end-to-end test (ADR 0013), never for real use.
+ *
+ * Postgres in memory (PGlite) with every migration, one seeded workspace, an
+ * agent whose mandate holds anything above $100, and two held intents. People
+ * sign in with HS256 tokens made from E2E_JWT_SECRET, checked by the same
+ * verifier production uses. Writes what it seeded to E2E_STATE_FILE.
+ *
+ * Refuses to start when NODE_ENV is production or on Vercel.
+ */
+import { createHash, randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { supabaseTokenVerifier } from "@ase/adapters";
+import { intentResponse } from "@ase/contracts";
+import { freshDatabase, seedWorkspace } from "@ase/db/test-support";
+import { serve } from "@hono/node-server";
+import { createApp } from "../create-app.js";
+import { buildDeps } from "../deps.js";
+import { fakeChecker } from "./fake-checker.js";
+import { pgliteDatabase } from "./pglite-database.js";
+
+const env = process.env;
+if (env["NODE_ENV"] === "production" || env["VERCEL"] === "1") {
+  console.error("The e2e server runs a throwaway database; it never runs hosted.");
+  process.exit(1);
+}
+const secret = env["E2E_JWT_SECRET"] ?? "";
+const projectUrl = env["E2E_SUPABASE_URL"] ?? "";
+const stateFile = env["E2E_STATE_FILE"] ?? "";
+if (secret.length < 32 || projectUrl === "" || stateFile === "") {
+  console.error("Set E2E_JWT_SECRET (32+ characters), E2E_SUPABASE_URL and E2E_STATE_FILE.");
+  process.exit(1);
+}
+const port = Number(env["PORT"] ?? "3101");
+
+const pg = await freshDatabase();
+const ws = await seedWorkspace(pg, "E2E workspace");
+
+const twelve = randomUUID().replace(/-/g, "").slice(0, 12);
+const agentKey = `ase_sk_${twelve}_${randomUUID().replace(/-/g, "")}`;
+const agentId = randomUUID();
+await pg.transaction(async (tx) => {
+  await tx.query(
+    `insert into agents (id, workspace_id, name, api_key_hash, key_prefix, status)
+     values ($1, $2, 'Infra agent', $3, $4, 'active')`,
+    [agentId, ws.workspaceId, createHash("sha256").update(agentKey).digest("hex"), `ase_${twelve}`],
+  );
+  await tx.query(
+    `insert into mandates (workspace_id, agent_id, version, purpose, currency, period,
+       budget_minor, single_cap_minor, approval_threshold_minor, payee_rules,
+       max_requests_per_hour, active_from)
+     values ($1, $2, 1, 'Keep our infrastructure paid', 'USD', 'month', 100000, 20000,
+       10000, '{"card": {"mode": "allow", "merchants": ["vercel.com"]}}',
+       600, now() - interval '1 day')`,
+    [ws.workspaceId, agentId],
+  );
+});
+
+const app = createApp(
+  buildDeps(pgliteDatabase(pg), {
+    checker: fakeChecker(),
+    tokens: supabaseTokenVerifier({ projectUrl, jwtSecret: secret }),
+  }),
+);
+
+async function hold(minor: string, task: string): Promise<string> {
+  const res = await app.request("/v1/intents", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${agentKey}`,
+      "content-type": "application/json",
+      "idempotency-key": randomUUID(),
+    },
+    body: JSON.stringify({
+      rail: "card",
+      amount: { minor, currency: "USD" },
+      merchant: "vercel.com",
+      task,
+      reason: "Vercel hosts our product",
+    }),
+  });
+  const body = intentResponse.parse(await res.json());
+  if (body.status !== "awaiting_approval")
+    throw new Error(`expected a held intent, got ${body.status}`);
+  return body.id;
+}
+
+const approveId = await hold("15000", "Pay the Vercel invoice for December");
+const rejectId = await hold("12500", "Buy a second Vercel seat");
+
+writeFileSync(
+  stateFile,
+  JSON.stringify({ userId: ws.approverId, workspaceId: ws.workspaceId, approveId, rejectId }),
+);
+
+serve({ fetch: app.fetch, port }, (info) => {
+  console.log(`e2e api listening on http://localhost:${info.port}`);
+});

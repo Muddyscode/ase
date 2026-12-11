@@ -48,3 +48,8 @@ desktop.ini
 *.webm
 *.mkv
 *.avi
+
+# Dashboard e2e run state
+apps/web/e2e/.state.json
+apps/web/test-results/
+apps/web/playwright-report/
