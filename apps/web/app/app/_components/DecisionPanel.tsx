@@ -52,6 +52,8 @@ export function DecisionPanel({
       return;
     }
     if (!out.retry) key.current = null;
+    // A refusal can change what is shown (a new price, a new status): fetch it.
+    if (!out.retry) router.refresh();
     shakes.current += 1;
     setView({ kind: "refused", message: out.message, retry: out.retry, shake: shakes.current });
   };
