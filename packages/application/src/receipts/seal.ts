@@ -131,10 +131,32 @@ export async function getReceipt(
 ): Promise<ReceiptView | null> {
   const found = await deps.receipts.receiptOf(workspaceId, intentId);
   if (found === null || found.agentId !== agentId) return null;
-  const used = new Set(found.entries.map((e) => e.keyId));
+  return viewOf(deps, intentId, found.entries);
+}
+
+/**
+ * A member's view (ADR 0013): any receipt in their own workspace. The
+ * workspace comes from the member's row, never the request, and the read
+ * runs under that workspace's RLS.
+ */
+export async function getMemberReceipt(
+  deps: Pick<VerifyDeps, "receipts" | "keys">,
+  workspaceId: WorkspaceId,
+  intentId: IntentId,
+): Promise<ReceiptView | null> {
+  const found = await deps.receipts.receiptOf(workspaceId, intentId);
+  return found === null ? null : viewOf(deps, intentId, found.entries);
+}
+
+function viewOf(
+  deps: Pick<VerifyDeps, "keys">,
+  intentId: IntentId,
+  entries: ReceiptView["entries"],
+): ReceiptView {
+  const used = new Set(entries.map((e) => e.keyId));
   return {
     intentId,
-    entries: found.entries,
+    entries,
     keys: deps.keys.publicKeys().filter((k) => used.has(k.keyId)),
   };
 }

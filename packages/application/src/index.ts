@@ -79,6 +79,7 @@ export {
 
 export * from "./receipts/ports";
 export {
+  getMemberReceipt,
   getReceipt,
   sealReceipt,
   verifyAllChains,

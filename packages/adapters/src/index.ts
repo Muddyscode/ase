@@ -79,3 +79,10 @@ export {
   type FetchLike,
   type HttpCheckoutOptions,
 } from "./merchants/http-checkout";
+export {
+  EXPIRED_MESSAGE,
+  postgresExpiryStore,
+  postgresMemberDirectory,
+  postgresMemberStore,
+} from "./postgres/member-store";
+export { supabaseTokenVerifier, type SupabaseTokenOptions } from "./auth/supabase-token";
