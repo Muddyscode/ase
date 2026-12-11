@@ -158,6 +158,11 @@ export const intentResponse = z.object({
     })
     .nullable()
     .optional(),
+  /**
+   * GET /v1/intents/:id only: why it ended without paying, when it did
+   * (ADR 0013). A person's reason for rejecting is shown here, as written.
+   */
+  failure: z.object({ code: z.string(), message: z.string() }).nullable().optional(),
 });
 export type IntentResponse = z.infer<typeof intentResponse>;
 export type CardWire = NonNullable<IntentResponse["card"]>;
@@ -236,6 +241,8 @@ export const ERROR_CODES = [
   "intent_not_payable",
   "no_checkout",
   "conflict",
+  "forbidden",
+  "decision_refused",
   "internal",
   "unavailable",
 ] as const;
@@ -249,3 +256,82 @@ export const errorResponse = z.object({
   }),
 });
 export type ErrorResponse = z.infer<typeof errorResponse>;
+
+// --- People: the dashboard's routes (ADR 0013) -----------------------------
+
+export const memberRole = z.enum(["owner", "approver"]);
+
+export const meResponse = z.object({
+  userId: z.uuid(),
+  workspaceId: z.uuid(),
+  role: memberRole,
+});
+export type MeResponse = z.infer<typeof meResponse>;
+
+export const inboxItem = intentResponse.extend({ agentName: z.string() });
+export type InboxItem = z.infer<typeof inboxItem>;
+
+export const inboxResponse = z.object({
+  items: z.array(inboxItem),
+  /** Pass as ?after= for the next page; null at the end. */
+  next: z.string().nullable(),
+});
+export type InboxResponse = z.infer<typeof inboxResponse>;
+
+export const decisionRecord = z.object({
+  outcome: z.enum(["approve", "review", "block"]),
+  /** "engine", or the user id of the person who decided. */
+  decidedBy: z.string(),
+  reason: z.string().nullable(),
+  decidedAt: z.iso.datetime(),
+  checks: z.array(check),
+});
+
+export const intentDetailResponse = z.object({
+  intent: intentResponse,
+  agentName: z.string(),
+  decisions: z.array(decisionRecord),
+  failure: z.object({ code: z.string(), message: z.string() }).nullable(),
+  cards: z.array(
+    z.object({
+      last4: z.string().regex(/^\d{4}$/),
+      issuer: z.string(),
+      merchant: z.string(),
+      limit: amount,
+      status: z.enum(["active", "frozen", "closed"]),
+      expiresAt: z.iso.datetime(),
+    }),
+  ),
+  attempts: z.array(
+    z.object({
+      attemptNo: z.number().int(),
+      provider: z.string(),
+      status: z.enum(["succeeded", "failed", "unknown"]),
+      at: z.iso.datetime(),
+    }),
+  ),
+  settlements: z.array(z.object({ kind: z.string(), amount })),
+});
+export type IntentDetailResponse = z.infer<typeof intentDetailResponse>;
+
+export const approveRequest = z.strictObject({
+  note: z.string().trim().max(500).optional(),
+});
+export const rejectRequest = z.strictObject({
+  reason: z.string().trim().min(1).max(500),
+});
+
+export const memberDecisionResponse = z.object({
+  intentId: z.uuid(),
+  status: z.enum(INTENT_STATUSES),
+});
+export type MemberDecisionResponse = z.infer<typeof memberDecisionResponse>;
+
+export const verifyResponse = z.object({
+  ok: z.boolean(),
+  /** Entries checked, when the whole chain holds; null when it breaks. */
+  entries: z.number().int().nullable(),
+  /** When not ok: where the chain first breaks, in words. */
+  problem: z.string().nullable(),
+});
+export type VerifyResponse = z.infer<typeof verifyResponse>;
