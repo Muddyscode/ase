@@ -9,6 +9,8 @@ import { runWorker } from "@ase/application";
 import { workerDeps } from "./wiring";
 
 const POLL_MS = 1_000;
+/** Held intents are checked for expiry once a minute (ADR 0013, 2.6). */
+const EXPIRY_EVERY_MS = 60_000;
 const BATCH = 10;
 
 const url = process.env["APP_DATABASE_URL"];
@@ -32,8 +34,18 @@ process.on("SIGTERM", () => (stopping = true));
 console.log(
   `ase worker: polling the outbox; cards and bills on mocks, transfers via ${deps.transfersVia}`,
 );
+let lastExpiry = 0;
 while (!stopping) {
   let ran = 0;
+  if (Date.now() - lastExpiry >= EXPIRY_EVERY_MS) {
+    lastExpiry = Date.now();
+    try {
+      const { expired } = await deps.expireHeld();
+      if (expired > 0) console.log(`expired ${expired} held intent(s) nobody decided in 24 hours`);
+    } catch (error) {
+      console.error(`expiry failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
   try {
     const reports = await runWorker(deps, BATCH);
     ran = reports.length;

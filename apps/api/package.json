@@ -32,6 +32,7 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "@types/node": "^24.0.0",
     "esbuild": "0.28.2",
+    "jose": "6.2.18",
     "tsx": "^4.23.15"
   }
 }

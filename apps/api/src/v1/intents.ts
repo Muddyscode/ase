@@ -123,6 +123,10 @@ export function intentRoutes(deps: ApiDeps): Hono<Env> {
     if (intent === null) return fail(c, 404, "not_found", "No such intent for this agent.");
     // The card, once issued: last 4 only (ADR 0012).
     const card = intent.rail === "card" ? await deps.getCard(agent, intent.id) : null;
+    // Why it ended without paying, if it did: a person's reason, or expiry (ADR 0013).
+    const failure = await deps.member.store.inWorkspace(agent.workspaceId, (tx) =>
+      tx.failure(intent.id),
+    );
     return c.json(
       {
         ...toWire(intent),
@@ -136,6 +140,7 @@ export function intentRoutes(deps: ApiDeps): Hono<Env> {
                 status: card.status,
                 expiresAt: new Date(card.expiresAt).toISOString(),
               },
+        failure: failure === null ? null : { code: failure.code, message: failure.message },
       },
       200,
     );

@@ -49,9 +49,15 @@ process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 
 // The worker loop: claim due jobs (issue cards, apply webhooks, seal receipts).
+let lastExpiry = 0;
 while (!stopping) {
   let ran = 0;
   try {
+    // Once a minute: held intents nobody decided in 24 hours expire.
+    if (Date.now() - lastExpiry >= 60_000) {
+      lastExpiry = Date.now();
+      await demo.deps.member.expireHeld();
+    }
     const reports = await demo.runWorkerOnce();
     ran = reports.length;
     for (const r of reports) if (r.kind !== "done") console.log(`job ${r.kind}: ${r.error}`);

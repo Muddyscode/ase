@@ -5,12 +5,27 @@ import {
   nodeKeyHasher,
   postgresAgentDirectory,
   postgresIntentStore,
+  postgresExpiryStore,
+  postgresMemberDirectory,
+  postgresMemberStore,
+  supabaseTokenVerifier,
   postgresReceiptStore,
   systemTimer,
   type Database,
 } from "@ase/adapters";
 import {
+  approveIntent,
   authenticateAgent,
+  authenticateMember,
+  expireHeldIntents,
+  getIntentDetail,
+  listInbox,
+  memberAction,
+  rejectIntent,
+  relockFxQuote,
+  type ExpiryReport,
+  type MemberStore,
+  type TokenVerifier,
   getBudget,
   getIntentCard,
   getSpendIntent,
@@ -42,6 +57,41 @@ export interface ApiDeps {
   readonly listPayees: ReturnType<typeof listAgentPayees>;
   readonly getCard: ReturnType<typeof getIntentCard>;
   readonly payCheckout: ReturnType<typeof payCheckout>;
+  /** ADR 0013: what a person can see and do. */
+  readonly member: MemberDeps;
+}
+
+export interface MemberDeps {
+  readonly authenticate: ReturnType<typeof authenticateMember>;
+  readonly inbox: ReturnType<typeof listInbox>;
+  readonly detail: ReturnType<typeof getIntentDetail>;
+  readonly approve: ReturnType<typeof approveIntent>;
+  readonly reject: ReturnType<typeof rejectIntent>;
+  readonly action: ReturnType<typeof memberAction>;
+  /** Read by agents too: why an intent ended without paying. */
+  readonly store: MemberStore;
+  /** Held intents older than 24 hours expire (ADR 0013, 2.6). */
+  readonly expireHeld: () => Promise<ExpiryReport>;
+}
+
+/** Refuses every token: no sign-in is configured. */
+const noSignIn: TokenVerifier = { verify: () => Promise.resolve(null) };
+
+/**
+ * The sign-in checker from the environment (ADR 0013, 2.2): SUPABASE_URL,
+ * and SUPABASE_JWT_SECRET only if the project still signs with the shared
+ * secret. Without SUPABASE_URL nobody can sign in.
+ */
+export function tokenVerifierFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): TokenVerifier {
+  const url = env["SUPABASE_URL"] ?? "";
+  if (url === "") return noSignIn;
+  const secret = env["SUPABASE_JWT_SECRET"] ?? "";
+  return supabaseTokenVerifier({
+    projectUrl: url,
+    ...(secret === "" ? {} : { jwtSecret: secret }),
+  });
 }
 
 export const systemClock: Clock = { now: () => instant(Date.now()) };
@@ -60,6 +110,8 @@ export interface BuildOptions {
   readonly receipts?: VerifyDeps;
   /** Merchants with a registered agent checkout; none unless the demo wires mock Vercel. */
   readonly merchants?: MerchantCheckout;
+  /** Checks people's sign-in tokens; defaults to tokenVerifierFromEnv(env). */
+  readonly tokens?: TokenVerifier;
 }
 
 /** One JSON line per card with no usable rate; no request content (ADR 0008, 2.4). */
@@ -82,6 +134,27 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
       keys: receiptKeyring(env).keys,
       sha256Hex,
     };
+  const members = postgresMemberStore(db);
+  const relock = relockFxQuote({
+    store,
+    clock,
+    fx,
+    timer: systemTimer,
+    onFxUnavailable: logFxUnavailable,
+  });
+  const member: MemberDeps = {
+    authenticate: authenticateMember({
+      verifier: options.tokens ?? tokenVerifierFromEnv(env),
+      directory: postgresMemberDirectory(db),
+    }),
+    inbox: listInbox(members),
+    detail: getIntentDetail({ members, execution: execution.store }),
+    approve: approveIntent({ store, clock, relock: (ws, id) => relock(ws, id) }),
+    reject: rejectIntent(members),
+    action: memberAction(members),
+    store: members,
+    expireHeld: () => expireHeldIntents({ store: postgresExpiryStore(db), clock })(),
+  };
   return {
     authenticate: authenticateAgent(postgresAgentDirectory(db), nodeKeyHasher),
     submit: submitSpendIntent({
@@ -106,5 +179,6 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
       rails: execution.rails,
       merchants: options.merchants ?? noMerchantCheckouts,
     }),
+    member,
   };
 }
