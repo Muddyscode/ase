@@ -35,3 +35,29 @@ export function safeNext(raw: string | null | undefined): string {
 
 /** The Idempotency-Key the API accepts (ADR 0013). */
 export const IDEMPOTENCY_KEY = /^[A-Za-z0-9_.:-]{8,128}$/;
+
+/**
+ * The session cookies' options. httpOnly: only the server reads the session
+ * (this app has no browser Supabase client), so page JavaScript, and any
+ * script injected into it, cannot read the token.
+ */
+export const SESSION_COOKIE = {
+  httpOnly: true,
+  sameSite: "lax",
+  path: "/",
+  secure: process.env["NODE_ENV"] === "production",
+} as const;
+
+/**
+ * Where a magic link sends people back to. ASE_SITE_URL when set (always,
+ * when hosted); otherwise the request's own host, outside production only.
+ * Supabase also refuses any redirect not on its allow list.
+ */
+export function siteOrigin(
+  requestOrigin: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string | null {
+  const configured = (env["ASE_SITE_URL"] ?? "").replace(/\/+$/, "");
+  if (configured !== "") return configured;
+  return env["NODE_ENV"] === "production" ? null : requestOrigin;
+}

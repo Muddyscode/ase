@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IDEMPOTENCY_KEY, readConfig, safeNext } from "./settings";
+import { IDEMPOTENCY_KEY, readConfig, safeNext, siteOrigin } from "./settings";
 
 describe("safeNext: only paths inside the dashboard", () => {
   it.each([
@@ -47,5 +47,20 @@ describe("IDEMPOTENCY_KEY matches the API's rule", () => {
     expect(IDEMPOTENCY_KEY.test("3f2b8c1e-0000-4000-8000-000000000000")).toBe(true);
     expect(IDEMPOTENCY_KEY.test("short")).toBe(false);
     expect(IDEMPOTENCY_KEY.test("has space in it")).toBe(false);
+  });
+});
+
+describe("siteOrigin: where a magic link returns to", () => {
+  it("prefers ASE_SITE_URL, without a trailing slash", () => {
+    expect(siteOrigin("http://evil.example", { ASE_SITE_URL: "https://ase.example/" })).toBe(
+      "https://ase.example",
+    );
+  });
+
+  it("never trusts the request's host in production", () => {
+    expect(siteOrigin("https://evil.example", { NODE_ENV: "production" })).toBeNull();
+    expect(siteOrigin("http://localhost:3000", { NODE_ENV: "development" })).toBe(
+      "http://localhost:3000",
+    );
   });
 });
