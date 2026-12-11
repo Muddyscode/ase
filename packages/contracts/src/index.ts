@@ -335,3 +335,25 @@ export const verifyResponse = z.object({
   problem: z.string().nullable(),
 });
 export type VerifyResponse = z.infer<typeof verifyResponse>;
+
+/** GET /v1/member/receipts/:intentId and the agent's GET /v1/receipts/:intentId. */
+export const receiptResponse = z.object({
+  intentId: z.uuid(),
+  entries: z.array(
+    z.object({
+      seq: z.string(),
+      kind: z.string(),
+      intentId: z.uuid(),
+      receiptSeq: z.string().nullable(),
+      /** The exact bytes that were hashed; verify against these, not `body`. */
+      canonical: z.string(),
+      body: z.unknown(),
+      hash: z.string(),
+      prevHash: z.string().nullable(),
+      signature: z.string(),
+      keyId: z.string(),
+    }),
+  ),
+  keys: z.array(z.unknown()),
+});
+export type ReceiptResponse = z.infer<typeof receiptResponse>;
