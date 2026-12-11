@@ -1,0 +1,428 @@
+/*
+ * The dashboard. Same tokens as the site (globals.css); quieter: no
+ * preloader, no photographs, one column. Vermilion only where a decision
+ * happens: the seal's dot and "Àṣẹ granted."
+ */
+
+.dash {
+  min-height: 100dvh;
+}
+
+.dash-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 20px 16px;
+}
+
+.dash-nav nav {
+  display: flex;
+  gap: 20px;
+  font-size: 16px;
+}
+
+.dash-nav nav a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.dash-nav nav a:hover {
+  color: var(--text);
+}
+
+.dash-nav-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.dash-main {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px 16px 96px;
+}
+
+.dash-title {
+  font-size: 32px;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  margin: 24px 0 16px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.mono {
+  font-family: var(--mono);
+  font-size: 14px;
+}
+
+.link-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--muted);
+  font: inherit;
+  font-size: 16px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  color: var(--text);
+}
+
+.form-error {
+  color: var(--text);
+  border-left: 2px solid var(--vermilion);
+  padding-left: 12px;
+  margin: 0;
+}
+
+.empty {
+  padding: 48px 0;
+  color: var(--muted);
+}
+
+/* Inbox */
+
+.inbox {
+  list-style: none;
+  margin: 24px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.intent {
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.intent-head {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas:
+    "amount left"
+    "who who";
+  gap: 4px 16px;
+  padding: 20px;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.intent-head:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+
+.intent-amount {
+  grid-area: amount;
+  font-family: var(--mono);
+  font-size: 24px;
+}
+
+.intent-left {
+  grid-area: left;
+  justify-self: end;
+  align-self: center;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.intent-who {
+  grid-area: who;
+  color: var(--muted);
+}
+
+.intent-body {
+  padding: 0 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.intent-more {
+  font-size: 16px;
+  color: var(--muted);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: minmax(100px, max-content) 1fr;
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.held {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+}
+
+/* The decision: tap two. */
+
+.decision {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.decision--granted {
+  flex-direction: row;
+  align-items: center;
+}
+
+.decision-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.decision textarea {
+  width: 100%;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  resize: vertical;
+}
+
+.decision-note {
+  margin: 0;
+  color: var(--muted);
+}
+
+.seal-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 56px;
+  padding: 10px 22px 10px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 17px;
+  cursor: pointer;
+}
+
+.seal-button:hover {
+  border-color: var(--text);
+}
+
+.seal-button:disabled {
+  cursor: progress;
+}
+
+.seal-button[data-state="declined"] .decision-seal {
+  animation: shake 420ms var(--ease);
+}
+
+.decision-seal {
+  width: 36px;
+  height: 36px;
+  flex: none;
+}
+
+/* Sign in */
+
+.signin {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+
+.signin-card {
+  width: min(100%, 420px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.signin-card h1 {
+  font-size: 32px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  margin: 16px 0 0;
+}
+
+.signin-card p {
+  margin: 0;
+}
+
+.signin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.signin-form input {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.signin-form .button {
+  margin-top: 8px;
+}
+
+.signin-sent {
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+/* Detail */
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+.back {
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.detail-head h1 {
+  font-size: 32px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+.detail-head p {
+  margin: 0;
+}
+
+.detail-status {
+  font-size: 14px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.detail-section h2 {
+  font-size: 18px;
+  font-weight: 500;
+  margin: 0;
+}
+
+.decisions,
+.receipt-entries,
+.plain {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.decisions p {
+  margin: 0;
+}
+
+.quote {
+  border-left: 2px solid var(--line);
+  padding-left: 12px;
+  margin-top: 6px !important;
+}
+
+.checks {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  font-size: 16px;
+  color: var(--muted);
+}
+
+.check-outcome {
+  display: inline-block;
+  min-width: 64px;
+  color: var(--text);
+}
+
+.checks li[data-outcome="pass"] .check-outcome {
+  color: var(--muted);
+}
+
+/* Receipts */
+
+.receipts-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.verify {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.verify-result {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+}
+
+.verify-seal {
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+
+@media (max-width: 520px) {
+  .dash-nav {
+    flex-wrap: wrap;
+  }
+
+  .facts {
+    grid-template-columns: 1fr;
+  }
+
+  .facts dd {
+    margin-bottom: 8px;
+  }
+}
