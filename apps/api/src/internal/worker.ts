@@ -25,6 +25,8 @@ export function workerRoutes(deps: ApiDeps, tickSecret: string | null): Hono {
     if (tickSecret === null || tickSecret.length < 32 || !sameSecret(given, tickSecret)) {
       return fail(c, 401, "unauthorized", "Not allowed.");
     }
+    // First, so an intent that expires now is sealed in this same tick.
+    const expiry = await deps.member.expireHeld();
     const report = await tickWorker(deps.execution);
     const failed = report.jobs.filter((j) => j.kind !== "done");
     for (const j of failed) console.error(JSON.stringify({ event: "job_failed", ...j }));
@@ -33,6 +35,7 @@ export function workerRoutes(deps: ApiDeps, tickSecret: string | null): Hono {
       unmatched: report.unmatched,
       jobs: report.jobs.length,
       failed: failed.length,
+      expired: expiry.expired,
     });
   });
   return app;

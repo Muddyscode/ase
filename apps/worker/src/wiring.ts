@@ -14,6 +14,7 @@ import {
   newReceiptSeed,
   noFaults,
   postgresExecutionStore,
+  postgresExpiryStore,
   postgresRailHealth,
   postgresReceiptStore,
   type Database,
@@ -26,6 +27,8 @@ import {
   type MonnifyConfig,
 } from "@ase/adapters";
 import {
+  expireHeldIntents,
+  type ExpiryReport,
   authoriseCardCharge,
   type Clock,
   type ExecutionDeps,
@@ -181,6 +184,8 @@ export function workerDeps(
   readonly seal: SealDeps;
   readonly verify: VerifyDeps;
   readonly receiptKeyEphemeral: boolean;
+  /** Held intents older than 24 hours expire (ADR 0013, 2.6). */
+  readonly expireHeld: () => Promise<ExpiryReport>;
 } {
   const store = postgresExecutionStore(db);
   const receipts = postgresReceiptStore(db);
@@ -209,5 +214,6 @@ export function workerDeps(
     seal: { receipts, signer: keyring.signer, clock, sha256Hex },
     verify: { receipts, keys: keyring.keys, sha256Hex },
     receiptKeyEphemeral: keyring.ephemeral,
+    expireHeld: () => expireHeldIntents({ store: postgresExpiryStore(db), clock })(),
   };
 }
