@@ -6,10 +6,11 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "start": "next start",
     "typecheck": "tsc --noEmit -p .",
     "lint": "eslint .",
     "test": "vitest run",
-    "e2e:build": "NEXT_PUBLIC_SUPABASE_URL=https://e2elocalonly.supabase.co NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_e2e_local_only ASE_API_URL=http://127.0.0.1:3101 next build",
+    "e2e:build": "node scripts/e2e-build.mjs",
     "e2e": "playwright test --trace off"
   },
   "dependencies": {
