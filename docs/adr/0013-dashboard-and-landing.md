@@ -252,3 +252,24 @@ as for any finished intent. The agent sees `expired` through
   accepts exactly two kinds of token: ES256 or RS256 checked against the
   project's JWKS, and HS256 checked against `SUPABASE_JWT_SECRET`, only
   when that is set. Every other algorithm, including `none`, is refused.
+
+## 9. Amendments (Reviewer and Optimizer phases)
+
+- **Clickjacking.** Approval is two taps, so a page that framed the
+  dashboard under a decoy button could trick a person into approving.
+  Every page now sends `X-Frame-Options: DENY` and
+  `frame-ancestors 'none'`.
+- **Session cookies are httpOnly.** The dashboard has no browser Supabase
+  client; only the server reads the session, so page scripts cannot.
+- **Magic links return only to `ASE_SITE_URL`** when hosted. Outside
+  production the request's own host is used, for local work.
+- **The JavaScript budget (2.7) is not met, and cannot be by trimming our
+  code.** Measured on the production build: every page loads 171 to
+  178 KB gzipped. About 171 KB is Next 16 and React 19, shared by every
+  page (the sign-in page, with almost no code of its own, is 171.5 KB).
+  The landing page's own code is 7 KB. No server library (zod, Supabase,
+  jose) reaches the browser. **Owner decision pending:** (a) change the
+  budget to "our own code under 25 KB gzipped on top of the framework"
+  (recommended), or (b) keep 100 KB, which means serving the landing page
+  as static HTML with no React, rewriting its four interactive parts in
+  plain JavaScript.
