@@ -98,3 +98,25 @@ jobs:
         run: |
           pnpm --filter @ase/worker exec vitest run src/chaos.pg.test.ts | tee chaos.txt
           grep -q "2 passed" chaos.txt
+
+  # The dashboard in a real browser (ADR 0013): a throwaway API over PGlite,
+  # the built Next app, and Chromium. Sign-in is a test session cookie; the
+  # API still verifies its signature, so the browser path is the real one.
+  dashboard-e2e:
+    name: dashboard end to end
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Chromium for Playwright
+        run: pnpm --filter @ase/web exec playwright install --with-deps chromium
+      - name: Build the dashboard with the e2e settings
+        run: pnpm --filter @ase/web e2e:build
+      - name: Run the browser tests
+        run: pnpm --filter @ase/web e2e
