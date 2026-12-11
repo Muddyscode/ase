@@ -3,6 +3,8 @@ import { receiptHashInput } from "@ase/domain";
 import { describe, expect, it } from "vitest";
 import { formatMoney, toMinor } from "./money-text.js";
 import { checkEntry, type WireEntry, type WireKey } from "./verify-receipt.js";
+import type { IntentResponse } from "@ase/contracts";
+import { describeIntent } from "./server.js";
 
 describe("money at the edge", () => {
   it("reads decimals into minor units without floats", () => {
@@ -63,5 +65,39 @@ describe("receipt check at the agent's edge", () => {
       checkEntry({ ...entry, seq: "8" }, [key]),
     ];
     for (const p of problems) expect(p.ok).toBe(false);
+  });
+});
+
+describe("describeIntent for a person's decision", () => {
+  const base = {
+    id: "a28e533b-9b42-440e-8616-5de2597e8d6c",
+    rail: "card" as const,
+    amount: { minor: "15000", currency: "USD" as const },
+    merchant: "vercel.com",
+    payeeId: null,
+    task: "Pay Vercel",
+    reason: "Hosting",
+    decision: { outcome: "block" as const, checks: [] },
+    fx: null,
+    createdAt: "2026-12-11T09:00:00.000Z",
+  } satisfies Omit<IntentResponse, "status">;
+
+  it("passes on a person's reason for rejecting, quoted", () => {
+    const text = describeIntent({
+      ...base,
+      status: "rejected",
+      failure: { code: "rejected_by_person", message: "We moved off Vercel" },
+    });
+    expect(text).toContain('Their reason, in their words: "We moved off Vercel"');
+    expect(text).toContain("Do not retry");
+  });
+
+  it("says an expired intent waited 24 hours", () => {
+    const text = describeIntent({
+      ...base,
+      status: "expired",
+      failure: { code: "approval_expired", message: "x" },
+    });
+    expect(text).toContain("within 24 hours");
   });
 });

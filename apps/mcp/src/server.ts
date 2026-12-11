@@ -87,9 +87,11 @@ export function describeIntent(i: IntentResponse): string {
         "Do not retry or rephrase. Tell the person it is waiting for their approval, then check later with get_intent_status.",
       ].join("\n");
     case "rejected":
-      return `${head}\nA person rejected it. Do not retry.`;
+      return i.failure?.code === "rejected_by_person"
+        ? `${head}\nA person rejected it. Their reason, in their words: "${i.failure.message}"\nDo not retry. Tell the person you understood.`
+        : `${head}\nA person rejected it. Do not retry.`;
     case "expired":
-      return `${head}\nNobody approved it in time. Ask the person before trying again.`;
+      return `${head}\nNobody approved or rejected it within 24 hours, so it expired. Ask the person before trying again.`;
     case "approved":
     case "funding":
       return `${head}\nApproved; the ${i.rail === "card" ? "card is being issued" : "payment is starting"}. Call get_intent_status in a few seconds.`;
