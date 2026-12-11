@@ -6,5 +6,5 @@
     "jsx": "react-jsx",
     "allowJs": false
   },
-  "include": ["app", "next.config.ts"]
+  "include": ["app", "proxy.ts", "next.config.ts", "e2e", "playwright.config.ts"]
 }

@@ -8,17 +8,24 @@
     "build": "next build",
     "typecheck": "tsc --noEmit -p .",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e:build": "NEXT_PUBLIC_SUPABASE_URL=https://e2elocalonly.supabase.co NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_e2e_local_only ASE_API_URL=http://127.0.0.1:3101 next build",
+    "e2e": "playwright test --trace off"
   },
   "dependencies": {
+    "@ase/contracts": "workspace:*",
     "@ase/ui": "workspace:*",
+    "@supabase/ssr": "0.12.7",
+    "@supabase/supabase-js": "2.119.2",
     "geist": "1.9.2",
     "next": "^16.4.6",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@ase/config": "workspace:*",
+    "@playwright/test": "1.63.0",
     "@types/node": "^24.0.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0"

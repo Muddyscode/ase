@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import { IDEMPOTENCY_KEY, readConfig, safeNext } from "./settings";
+
+describe("safeNext: only paths inside the dashboard", () => {
+  it.each([
+    [null, "/app"],
+    ["/app", "/app"],
+    ["/app/intents/1", "/app/intents/1"],
+    ["/app?x=1", "/app?x=1"],
+  ])("%s -> %s", (raw, out) => {
+    expect(safeNext(raw)).toBe(out);
+  });
+
+  it.each([
+    "https://evil.example/app",
+    "//evil.example/app",
+    "/app//evil.example",
+    "/apple",
+    "/",
+    "/sign-in",
+    "/app\\..\\x",
+    "javascript:alert(1)",
+  ])("refuses %s", (raw) => {
+    expect(safeNext(raw)).toBe("/app");
+  });
+});
+
+describe("readConfig", () => {
+  it("needs all three values, and trims a trailing slash from the API URL", () => {
+    expect(readConfig({})).toBeNull();
+    expect(
+      readConfig({
+        NEXT_PUBLIC_SUPABASE_URL: "https://x.supabase.co",
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x",
+        ASE_API_URL: "http://localhost:3001/",
+      }),
+    ).toEqual({
+      supabaseUrl: "https://x.supabase.co",
+      supabaseKey: "sb_publishable_x",
+      apiUrl: "http://localhost:3001",
+    });
+  });
+});
+
+describe("IDEMPOTENCY_KEY matches the API's rule", () => {
+  it("accepts a UUID and refuses short or odd keys", () => {
+    expect(IDEMPOTENCY_KEY.test("3f2b8c1e-0000-4000-8000-000000000000")).toBe(true);
+    expect(IDEMPOTENCY_KEY.test("short")).toBe(false);
+    expect(IDEMPOTENCY_KEY.test("has space in it")).toBe(false);
+  });
+});

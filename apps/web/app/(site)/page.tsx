@@ -1,18 +1,18 @@
-import { Approval } from "./_components/Approval";
-import { Button } from "./_components/Button";
-import { DevTabs } from "./_components/DevTabs";
-import { Footer } from "./_components/Footer";
-import { MandateBuilder } from "./_components/MandateBuilder";
-import { Receipts } from "./_components/Receipts";
-import { ThemeToggle } from "./_components/ThemeToggle";
-import { Photo } from "./_components/Photo";
-import { Wordmark } from "./_components/Wordmark";
-import marketNext from "./_photos/market-next.jpg";
-import nightDesk from "./_photos/night-desk.jpg";
-import prepaidMeter from "./_photos/prepaid-meter.jpg";
-import riderAtGate from "./_photos/rider-at-gate.jpg";
-import { NIGHT_OF_DECLINES } from "./_lib/demo";
-import { formatMinor } from "./_lib/money";
+import { Approval } from "../_components/Approval";
+import { Button } from "../_components/Button";
+import { DevTabs } from "../_components/DevTabs";
+import { Footer } from "../_components/Footer";
+import { MandateBuilder } from "../_components/MandateBuilder";
+import { Receipts } from "../_components/Receipts";
+import { ThemeToggle } from "../_components/ThemeToggle";
+import { Photo } from "../_components/Photo";
+import { Wordmark } from "../_components/Wordmark";
+import marketNext from "../_photos/market-next.jpg";
+import nightDesk from "../_photos/night-desk.jpg";
+import prepaidMeter from "../_photos/prepaid-meter.jpg";
+import riderAtGate from "../_photos/rider-at-gate.jpg";
+import { NIGHT_OF_DECLINES } from "../_lib/demo";
+import { formatMinor } from "../_lib/money";
 
 /** Three staggered rows of the same night, so the wall reads as hours, not a list. */
 const ROWS = [0, 4, 8].map((start) => [
