@@ -20,7 +20,10 @@ const REFUSED: Record<string, string> = {
   mandate_changed:
     "The mandate changed after this was asked, so it cannot be approved as it stands.",
   over_budget: "Approving this would go over the mandate's budget.",
-  price_changed: "The naira price moved too far since this was asked. The agent should ask again.",
+  price_changed:
+    "The naira price moved since this was asked. The card now shows the new price: look at it, and grant again if it still makes sense.",
+  rate_unavailable:
+    "No naira rate is available right now, so nothing was approved. Try again in a few minutes.",
 };
 
 function answer(r: ApiResult<{ status: string }>): DecisionResult {
@@ -28,10 +31,10 @@ function answer(r: ApiResult<{ status: string }>): DecisionResult {
   // Only a lost answer is safe to retry, and only with the same key.
   const retry = r.status === 0 || r.status >= 500;
   if (r.code === "decision_refused") {
+    const details = typeof r.details === "object" && r.details !== null ? r.details : {};
+    const relock = "relock" in details ? String(details.relock) : "";
     const reason =
-      typeof r.details === "object" && r.details !== null && "reason" in r.details
-        ? String(r.details.reason)
-        : "";
+      relock === "rate_unavailable" ? relock : "reason" in details ? String(details.reason) : "";
     return { ok: false, code: r.code, message: REFUSED[reason] ?? r.message, retry: false };
   }
   return { ok: false, code: r.code, message: r.message, retry };

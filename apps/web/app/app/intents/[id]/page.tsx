@@ -79,8 +79,8 @@ export default async function IntentPage({ params }: { params: Promise<{ id: str
       <section className="detail-section">
         <h2>Decisions</h2>
         <ol className="decisions">
-          {decisions.map((d) => (
-            <li key={`${d.decidedAt}-${d.decidedBy}`}>
+          {decisions.map((d, i) => (
+            <li key={i}>
               <p>
                 <strong>
                   {d.outcome === "approve"
