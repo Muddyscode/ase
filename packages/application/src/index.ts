@@ -107,3 +107,21 @@ export {
   type CheckoutDeps,
   type CheckoutOutcome,
 } from "./agent/agent-tools";
+export * from "./member/ports";
+export {
+  APPROVAL_TTL_MS,
+  INBOX_PAGE_MAX,
+  REJECT_REASON_MAX,
+  authenticateMember,
+  expireHeldIntents,
+  getIntentDetail,
+  listInbox,
+  memberAction,
+  rejectIntent,
+  type ActionResult,
+  type ExpiryReport,
+  type InboxPage,
+  type IntentDetail,
+  type MemberAuthResult,
+  type RejectOutcome,
+} from "./member/member";
