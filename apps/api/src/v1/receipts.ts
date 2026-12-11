@@ -7,32 +7,16 @@
  * intent exists.
  */
 import { getReceipt } from "@ase/application";
-import type { IntentId, SealedEntry } from "@ase/domain";
+import type { IntentId } from "@ase/domain";
 import { Hono } from "hono";
 import { agentAuth, type AgentEnv } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { fail } from "../http.js";
+import { entryWire } from "../wire.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Env = AgentEnv;
-
-/** seq values are bigint; on the wire they are decimal strings, like money. */
-function entryWire(e: SealedEntry) {
-  return {
-    seq: e.seq.toString(),
-    kind: e.kind,
-    intentId: e.intentId,
-    receiptSeq: e.receiptSeq === null ? null : e.receiptSeq.toString(),
-    // The exact bytes that were hashed; verify against these, not `body`.
-    canonical: e.canonical,
-    body: JSON.parse(e.canonical) as unknown,
-    hash: e.hash,
-    prevHash: e.prevHash,
-    signature: e.signature,
-    keyId: e.keyId,
-  };
-}
 
 export function receiptRoutes(deps: ApiDeps): Hono<Env> {
   const app = new Hono<Env>();
