@@ -1,6 +1,6 @@
 # ADR 0013: Dashboard and landing
 
-- Status: Proposed (2026-12-11). Waiting for your answers in section 6.
+- Status: Accepted (2026-12-11). Q1 to Q5 took the recommended answers.
 - Unit: 12
 - Builds on: ADR 0005 (schema, RLS, `members`), ADR 0006 (section 3,
   illustrations replace photographs), ADR 0008 (FX relock on approval),
@@ -241,3 +241,14 @@ as for any finished intent. The agent sees `expired` through
   It is the most security-sensitive code since the webhooks.
 - The landing page tells the real story with no photographs.
 - If Q1 is (a), the plan grows from twelve units to thirteen.
+
+## 8. Amendments (Engineer phase)
+
+- **A8 confirmed.** The Next.js 16.4.6 docs installed in the repo say the
+  `middleware` file is deprecated and renamed `proxy.ts`.
+- **A2 partly answered.** The project's anon key is signed with a shared
+  secret (HS256). Which key signs user sessions could not be checked from
+  the build machine (its network does not reach `ase-dev`). So the API
+  accepts exactly two kinds of token: ES256 or RS256 checked against the
+  project's JWKS, and HS256 checked against `SUPABASE_JWT_SECRET`, only
+  when that is set. Every other algorithm, including `none`, is refused.

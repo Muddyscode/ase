@@ -460,7 +460,7 @@ with micro-interactions (ADR 0006, section 3).
 
 ## 7. Implementation plan
 
-**Twelve units, one at a time.** Each unit goes through Architect, Engineer, Reviewer and Optimizer, and is done when CI is green.
+**Thirteen units, one at a time** (Unit 12 split in two, ADR 0013). Each unit goes through Architect, Engineer, Reviewer and Optimizer, and is done when CI is green.
 
 | # | Unit | Done when |
 | --- | --- | --- |
@@ -475,7 +475,8 @@ with micro-interactions (ADR 0006, section 3).
 | 9 | Webhooks, settlement, voids | Replayed webhooks change nothing |
 | 10 | Receipt sealer and chain verifier | Any tampering fails verification |
 | 11 | MCP server | Claude Desktop pays the mock Vercel end to end |
-| 12 | Dashboard and landing | Two-tap approval with the seal animation |
+| 12 | Sign-in, inbox, intent detail, receipts, held-intent expiry, landing | Two-tap approval with the seal animation |
+| 13 | Owner's controls: agents, mandates, payees, wallet, rails | An owner sets up an agent and its mandate without the seed |
 
 **Every unit ends with:**
 
