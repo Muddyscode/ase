@@ -50,15 +50,16 @@ import {
 import type { Database, Sql } from "./sql";
 
 /** An epoch-milliseconds text column, as SQL. */
-const ms = (column: string) => `floor(extract(epoch from ${column}) * 1000)::bigint::text`;
+export const ms = (column: string) => `floor(extract(epoch from ${column}) * 1000)::bigint::text`;
 /** A parameter of epoch milliseconds, as a timestamptz. */
-const at = (param: string) => `(timestamptz 'epoch' + ${param}::bigint * interval '1 millisecond')`;
+export const at = (param: string) =>
+  `(timestamptz 'epoch' + ${param}::bigint * interval '1 millisecond')`;
 
 /** Milliseconds. Well under Vercel's function limit. */
 export const LOCK_TIMEOUT_MS = 3_000;
 export const STATEMENT_TIMEOUT_MS = 5_000;
 
-const toInstant = (text: string): Instant => instant(Number(text));
+export const toInstant = (text: string): Instant => instant(Number(text));
 
 // ---------------------------------------------------------------------------
 
@@ -143,7 +144,7 @@ function toPayee(r: PayeeRow): Payee {
       });
 }
 
-interface IntentRow {
+export interface IntentRow {
   id: string;
   agent_id: string;
   mandate_id: string | null;
@@ -205,7 +206,7 @@ const QUOTE_COLUMNS = (prefix: string) => `
   ${ms("q.created_at")} as ${prefix}created_at, ${ms("q.expires_at")} as ${prefix}expires_at,
   case when q.locked_at is null then null else ${ms("q.locked_at")} end as ${prefix}locked_at`;
 
-function toIntent(r: IntentRow): StoredIntent {
+export function toIntent(r: IntentRow): StoredIntent {
   if (!isRail(r.rail) || !isIntentStatus(r.status)) {
     throw new Error(`spend_intents row ${r.id} has an unknown rail or status`);
   }
@@ -244,7 +245,7 @@ function toIntent(r: IntentRow): StoredIntent {
 }
 
 /** An intent with its latest decision, and its locked quote or else its newest (ADR 0008, 2.9). */
-const SELECT_INTENT = `
+export const SELECT_INTENT = `
   select i.id, i.agent_id, i.mandate_id, i.idempotency_key, i.request_hash, i.rail,
          i.amount_minor::text as amount_minor, i.currency, i.merchant,
          coalesce(i.payee_id, i.unknown_payee_id) as payee_id,
