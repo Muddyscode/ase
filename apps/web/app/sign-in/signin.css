@@ -395,13 +395,27 @@
   order: -1;
   position: relative;
   display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding: 28px var(--gutter) 24px;
+  grid-template-columns: 64px minmax(0, 1fr);
+  grid-template-areas:
+    "seal label"
+    "seal meaning";
+  align-items: center;
+  column-gap: 18px;
+  row-gap: 2px;
+  padding: 18px var(--gutter);
   background: var(--si-art);
   color: var(--si-bone);
   overflow: hidden;
-  text-align: center;
+}
+
+.signin-art .signin-meaning-label {
+  grid-area: label;
+  align-self: end;
+}
+
+.signin-art .signin-meaning {
+  grid-area: meaning;
+  align-self: start;
 }
 
 .signin-meaning-label {
@@ -424,16 +438,16 @@
 }
 
 .signin-meaning {
-  font-size: 20px;
-  line-height: 1.25;
+  font-size: 17px;
+  line-height: 1.3;
   letter-spacing: -0.02em;
   max-width: 22ch;
 }
 
 .signin-seal-wrap {
-  width: min(44vw, 168px);
+  grid-area: seal;
+  width: 64px;
   aspect-ratio: 1;
-  margin-top: 8px;
 }
 
 .signin-seal {
@@ -582,11 +596,22 @@
     order: 0;
     margin: 12px;
     border-radius: 28px;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "label"
+      "meaning"
+      "seal"
+      "foot";
     justify-items: start;
+    align-items: stretch;
     gap: 14px;
     padding: clamp(32px, 4vw, 56px);
-    text-align: left;
+  }
+
+  .signin-art .signin-meaning-label,
+  .signin-art .signin-meaning {
+    align-self: auto;
   }
 
   .signin-meaning {
@@ -603,6 +628,7 @@
   }
 
   .signin-art-foot {
+    grid-area: foot;
     display: grid;
     gap: 6px;
   }
