@@ -20,6 +20,7 @@
   min-height: 100dvh;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   background: var(--bg);
   color: var(--text);
 }
@@ -582,6 +583,7 @@
 @media (min-width: 900px) {
   .signin {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
   }
 
   .signin-panel {
