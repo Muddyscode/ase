@@ -130,7 +130,10 @@ answered ADR 0014, Q7: (a) the API stays on Vercel for now.
 
 ## 4. Assumptions
 
-- **A1.** The console is a part of the website at `/admin`, reading from
+- **A1.** The console is a part of the website at `/app/admin` (changed
+  from `/admin` while building: the sign-in return path only allows
+  addresses under `/app`, and the console shares the dashboard's menu and
+  session checks), reading from
   new admin routes on the API. So it runs wherever ADR 0014, Q7 puts the
   website and the API. It adds no schedule and no background work.
 - **A2.** Sandbox and live workspaces never mix. A person approved for a
@@ -232,6 +235,18 @@ itself as well, so a bug in the API alone cannot make someone an admin.
   idempotent, but a replay would have to store the key to answer again,
   and keys are never stored. A second call makes a second key and the
   first stops working.
+
+- **B11. The sign-in form now makes an account for a new email.** Rule 4
+  says a person signs in first, then asks, so a new developer must be able
+  to get a sign-in link. This reverses ADR 0013's "the form cannot be used
+  to sign up". An account alone opens nothing: with no workspace the person
+  only sees the request form. It needs "Allow new users to sign up" on in
+  Supabase Auth, which I could not check from here. Your call to confirm.
+- **B12. How rule 10 knows it is the first visit.** There is no "seen"
+  flag. An owner whose request was approved, and whose agents still carry
+  only the key made at approval (made within a minute of it), is sent to
+  the Developers page when they open the inbox. Once they make a key, the
+  inbox opens as usual.
 
 Open question from building:
 
