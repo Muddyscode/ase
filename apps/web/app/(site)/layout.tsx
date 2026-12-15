@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Seal } from "../_components/Seal";
+import "./site.css";
 
 /**
  * The marketing site only. The preloader closes the seal once per tab; the

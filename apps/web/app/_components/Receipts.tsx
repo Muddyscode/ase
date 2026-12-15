@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import { DEMO_RATE, RECEIPTS, type DemoReceipt, type Rail } from "../_lib/demo";
 import { formatMinor, formatRate, nairaFor } from "../_lib/money";
-import { decayVelocity } from "../_lib/motion";
 import { ArrowIcon, BillIcon, CardIcon, CloseIcon, TransferIcon } from "./Icons";
 import { Seal } from "./Seal";
-
-/** Movement in px before a press counts as a drag rather than a click. */
-const DRAG_THRESHOLD = 5;
 
 const RAIL_ICON: Record<Rail, (p: { className?: string }) => ReactNode> = {
   card: CardIcon,
@@ -35,86 +38,106 @@ function Amount({ r }: { r: DemoReceipt }) {
   );
 }
 
+/** Degrees per second the ring turns on its own. */
+const SPIN = 3.2;
+const STEP = 360 / RECEIPTS.length;
+
+/** The smallest turn from one angle to another, so the ring never spins the long way round. */
+const nearest = (from: number, to: number) => from + ((((to - from) % 360) + 540) % 360) - 180;
+
 /**
- * Receipts in a row you can drag (mouse) or swipe (touch). Open one to see
- * the whole story: agent, task, rule, decision, money and seal.
+ * Receipts on a slowly turning ring, like a fan of cards. Hover, focus or
+ * touch stops it; drag turns it; the arrows step one receipt at a time.
+ * Open one to see the whole story: agent, task, rule, decision, money, seal.
  */
 export function Receipts() {
-  const trackRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<HTMLDivElement>(null);
+  const ringRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const drag = useRef({
-    down: false,
-    moved: false,
-    id: 0,
-    startX: 0,
-    startScroll: 0,
-    lastX: 0,
-    lastT: 0,
-    v: 0,
-  });
-  const frame = useRef(0);
+  const angle = useRef(0);
+  const target = useRef<number | null>(null);
+  const hold = useRef(false);
+  const drag = useRef({ down: false, moved: false, x: 0, start: 0, id: 0 });
   const [open, setOpen] = useState<DemoReceipt | null>(null);
 
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  useEffect(() => {
+    const view = viewRef.current;
+    const ring = ringRef.current;
+    if (view === null || ring === null) return;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let inView = false;
+    let raf = 0;
+    let last = 0;
+    const paint = () => ring.style.setProperty("--turn", `${angle.current.toFixed(2)}deg`);
+    const tick = (t: number) => {
+      const dt = last === 0 ? 16 : Math.min(64, t - last);
+      last = t;
+      if (target.current !== null) {
+        const gap = target.current - angle.current;
+        angle.current += gap * Math.min(1, dt / 140);
+        if (Math.abs(gap) < 0.05) {
+          angle.current = target.current;
+          target.current = null;
+        }
+      } else if (!hold.current && !drag.current.down && !still && inView) {
+        angle.current -= (SPIN * dt) / 1000;
+      }
+      paint();
+      raf = requestAnimationFrame(tick);
+    };
+    const io = new IntersectionObserver(([e]) => {
+      inView = e?.isIntersecting ?? false;
+    });
+    io.observe(view);
+    paint();
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      io.disconnect();
+    };
+  }, []);
+
+  function step(by: number) {
+    const base = target.current ?? angle.current;
+    target.current = Math.round((base + by * STEP) / STEP) * STEP;
+  }
 
   function onPointerDown(e: PointerEvent<HTMLDivElement>) {
-    drag.current.moved = false;
-    if (trackRef.current === null || e.pointerType !== "mouse" || e.button !== 0) return;
-    cancelAnimationFrame(frame.current);
+    if (e.button !== 0) return;
     drag.current = {
       down: true,
       moved: false,
+      x: e.clientX,
+      start: angle.current,
       id: e.pointerId,
-      startX: e.clientX,
-      startScroll: trackRef.current.scrollLeft,
-      lastX: e.clientX,
-      lastT: e.timeStamp,
-      v: 0,
     };
+    target.current = null;
   }
 
   function onPointerMove(e: PointerEvent<HTMLDivElement>) {
-    const track = trackRef.current;
     const d = drag.current;
-    if (track === null || !d.down) return;
-    const dx = e.clientX - d.startX;
+    const view = viewRef.current;
+    if (!d.down || view === null) return;
+    const dx = e.clientX - d.x;
     if (!d.moved) {
-      if (Math.abs(dx) < DRAG_THRESHOLD) return;
-      // Capture only once it is a real drag, so a plain click still reaches the receipt.
+      if (Math.abs(dx) < 6) return;
       d.moved = true;
-      track.setPointerCapture(d.id);
-      track.dataset["dragging"] = "true";
+      view.setPointerCapture(d.id);
+      view.dataset["dragging"] = "true";
     }
-    track.scrollLeft = d.startScroll - dx;
-    const dt = e.timeStamp - d.lastT;
-    if (dt > 0) d.v = (e.clientX - d.lastX) / dt;
-    d.lastX = e.clientX;
-    d.lastT = e.timeStamp;
+    angle.current = d.start + dx * 0.06;
   }
 
   function onPointerUp() {
-    const track = trackRef.current;
     const d = drag.current;
-    if (track === null || !d.down) return;
+    const view = viewRef.current;
+    if (!d.down) return;
     d.down = false;
-    if (!d.moved) return;
-    if (track.hasPointerCapture(d.id)) track.releasePointerCapture(d.id);
-
-    let v = d.v;
-    let last = performance.now();
-    const glide = (now: number) => {
-      const dt = now - last;
-      last = now;
-      track.scrollLeft -= v * dt;
-      v = decayVelocity(v, dt);
-      if (v !== 0) {
-        frame.current = requestAnimationFrame(glide);
-      } else {
-        // Re-enabling snap lets the browser settle on the nearest receipt.
-        delete track.dataset["dragging"];
-      }
-    };
-    frame.current = requestAnimationFrame(glide);
+    if (view !== null) {
+      delete view.dataset["dragging"];
+      if (view.hasPointerCapture(d.id)) view.releasePointerCapture(d.id);
+    }
+    if (d.moved) target.current = Math.round(angle.current / STEP) * STEP;
   }
 
   function show(r: DemoReceipt) {
@@ -126,43 +149,77 @@ export function Receipts() {
   return (
     <>
       <div
-        className="track"
-        ref={trackRef}
+        className="ring-view"
+        ref={viewRef}
         role="region"
         aria-label="Sealed receipts"
+        onPointerEnter={() => (hold.current = true)}
+        onPointerLeave={() => (hold.current = false)}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
       >
-        {RECEIPTS.map((r) => {
-          const Icon = RAIL_ICON[r.rail];
-          return (
-            <button
-              type="button"
-              className="paper receipt"
-              key={r.id}
-              data-outcome={r.outcome}
-              onClick={() => show(r)}
-              aria-label={`${r.payee}, ${formatMinor(r.minor, r.currency)}, ${r.outcome}. Open receipt`}
-            >
-              <span className="receipt-head">
-                <span className="receipt-meta">
-                  <Icon className="receipt-rail" />
-                  <span className="mono">{r.time}</span>
-                </span>
-                <Seal closed={r.outcome === "sealed"} className="receipt-seal" />
-              </span>
-              <span className="receipt-payee">{r.payee}</span>
-              <Amount r={r} />
-              <span className="receipt-task">{r.task}</span>
-              <span className="receipt-foot">
-                <span>{r.outcome === "sealed" ? "Sealed" : "Blocked"}</span>
-                <ArrowIcon className="receipt-open" />
-              </span>
-            </button>
-          );
-        })}
+        <div className="ring" ref={ringRef}>
+          {RECEIPTS.map((r, i) => {
+            const Icon = RAIL_ICON[r.rail];
+            return (
+              <div
+                className="ring-slot"
+                key={r.id}
+                style={{ "--at": `${i * STEP}deg` } as CSSProperties}
+              >
+                <button
+                  type="button"
+                  className="paper receipt"
+                  data-outcome={r.outcome}
+                  onClick={() => show(r)}
+                  onFocus={() => {
+                    hold.current = true;
+                    target.current = nearest(angle.current, -i * STEP);
+                  }}
+                  onBlur={() => (hold.current = false)}
+                  aria-label={`${r.payee}, ${formatMinor(r.minor, r.currency)}, ${r.outcome}. Open receipt`}
+                >
+                  <span className="receipt-head">
+                    <span className="receipt-meta">
+                      <Icon className="receipt-rail" />
+                      <span className="mono">{r.time}</span>
+                      <span className="receipt-place">{r.place}</span>
+                    </span>
+                    <Seal closed={r.outcome === "sealed"} className="receipt-seal" />
+                  </span>
+                  <span className="receipt-payee">{r.payee}</span>
+                  <Amount r={r} />
+                  <span className="receipt-task">{r.task}</span>
+                  <span className="receipt-foot">
+                    <span>{r.outcome === "sealed" ? `Sealed · ${r.agent}` : "Blocked"}</span>
+                    <ArrowIcon className="receipt-open" />
+                  </span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div className="ring-controls">
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Previous receipt"
+          onClick={() => step(1)}
+        >
+          <ArrowIcon className="flip" />
+        </button>
+        <span className="ring-hint">Drag the ring, or open any receipt</span>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Next receipt"
+          onClick={() => step(-1)}
+        >
+          <ArrowIcon />
+        </button>
       </div>
 
       <dialog

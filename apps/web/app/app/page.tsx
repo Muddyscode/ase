@@ -6,6 +6,7 @@ import { Problem } from "./_components/Problem";
 
 /** The inbox: everything an agent asked for that is waiting on a person. */
 export default async function InboxPage() {
+  if (await operatorWithoutWorkspace()) redirect("/app/admin");
   if (await firstVisitAfterApproval()) redirect("/app/developers");
   const result = await memberApi.inbox();
   if (!result.ok) return <Problem result={result} />;
@@ -25,6 +26,15 @@ export default async function InboxPage() {
       <Inbox items={items} nowMs={nowMs} />
     </>
   );
+}
+
+/**
+ * An operator who has not asked for a sandbox of their own has no inbox, so
+ * their home is the admin console. The layout already let them in.
+ */
+async function operatorWithoutWorkspace(): Promise<boolean> {
+  const account = await accountApi.get();
+  return account.ok && account.value.membership === null && account.value.operator;
 }
 
 /**

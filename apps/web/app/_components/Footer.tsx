@@ -9,8 +9,8 @@ const LINKS = [
   {
     title: "Product",
     items: [
-      { label: "Mandates", href: "#mandate" },
-      { label: "Approvals", href: "#approvals" },
+      { label: "How it works", href: "#how" },
+      { label: "Use cases", href: "#uses" },
       { label: "Receipts", href: "#receipts" },
       { label: "Developers", href: "#developers" },
       { label: "Docs", href: "/docs" },
@@ -42,7 +42,11 @@ export function Footer() {
           freelancers are next.
         </p>
         <div className="actions">
-          <Button href={REPO} external>
+          <Button href="/sign-in">Get sandbox access</Button>
+          <Button href="/sign-in" variant="secondary">
+            Log in
+          </Button>
+          <Button href={REPO} variant="secondary" external>
             Follow the build
           </Button>
         </div>
