@@ -1,13 +1,21 @@
--- The hosted worker's heartbeat (ADR 0010, 2.8).
+-- The hosted worker's heartbeat (ADR 0010, 2.8; ADR 0014, 2.3).
 --
--- Every 30 seconds Supabase pg_cron asks pg_net to POST to the API's
--- protected route /internal/worker/tick, which runs one bounded tick:
--- match early webhooks, then claim and run due jobs for at most 25 s.
+-- Every minute Supabase pg_cron looks for work in the database. Only when
+-- there is some does it ask pg_net to POST to the API's protected route
+-- /internal/worker/tick, which runs one bounded tick: expire held intents
+-- older than 24 hours, match early webhooks, then claim and run due jobs
+-- for at most 25 s. When nothing is waiting, the API is not called at all,
+-- so an idle sandbox costs the API host nothing.
+--
+-- "Work" means any of:
+--   - an outbox job that is pending and due (run_after has passed);
+--   - a webhook that arrived before its intent and is still queued;
+--   - an intent held for a person for more than 24 hours (to expire it).
 --
 -- Not a numbered migration: CI's plain Postgres has neither pg_cron nor
 -- pg_net (ADR 0010, 2.9). Apply to ase-dev only, by hand, and only when
 -- all of these are true:
---   1. The API on Vercel has APP_DATABASE_URL (otherwise the route is 503).
+--   1. The API has APP_DATABASE_URL (otherwise the route is 503).
 --   2. The API has WORKER_TICK_SECRET, at least 32 random characters.
 --   3. The same value is in Supabase Vault under the name below:
 --        select vault.create_secret('<the secret>', 'worker_tick_secret');
@@ -27,23 +35,41 @@ select cron.unschedule(jobid) from cron.job where jobname = 'ase-worker-tick';
 
 select cron.schedule(
   'ase-worker-tick',
-  '30 seconds',
+  '* * * * *',
   $tick$
-  select net.http_post(
-    url := 'https://ase-api.vercel.app/internal/worker/tick',
-    headers := jsonb_build_object(
-      'Content-Type', 'application/json',
-      'Authorization', 'Bearer ' || (
-        select decrypted_secret from vault.decrypted_secrets
-        where name = 'worker_tick_secret'
-      )
-    ),
-    body := '{}'::jsonb,
-    timeout_milliseconds := 30000
-  );
+  do $guard$
+  begin
+    if exists (select 1 from public.outbox
+               where status = 'pending' and run_after <= now())
+       or exists (select 1 from public.webhook_events
+                  where state = 'queued')
+       or exists (select 1 from public.spend_intents
+                  where status = 'awaiting_approval'
+                    and created_at < now() - interval '24 hours')
+    then
+      perform net.http_post(
+        url := 'https://ase-api.vercel.app/internal/worker/tick',
+        headers := jsonb_build_object(
+          'Content-Type', 'application/json',
+          'Authorization', 'Bearer ' || (
+            select decrypted_secret from vault.decrypted_secrets
+            where name = 'worker_tick_secret'
+          )
+        ),
+        body := '{}'::jsonb,
+        timeout_milliseconds := 30000
+      );
+    end if;
+  end
+  $guard$;
   $tick$
 );
 
--- To check it ran (pg_net keeps responses for a while):
---   select status_code, content::text, created
+-- To see the schedule run (one row a minute, whether or not it called):
+--   select status, start_time, return_message
+--   from cron.job_run_details order by start_time desc limit 5;
+--
+-- To see what the API answered when there was work (pg_net keeps
+-- responses for a while):
+--   select status_code, left(content::text, 120), created
 --   from net._http_response order by created desc limit 5;
