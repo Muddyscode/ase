@@ -149,13 +149,13 @@ speed does (ADR 0010, 2.8). If you agree, the only code change is
 Your rule: try Supabase first for anything that would run on Vercel; if
 Supabase cannot run it, show the alternatives. Where each part stands:
 
-| Part | Today | On Supabase? |
-| ---- | ----- | ------------ |
-| Database, sign-in, Vault | Supabase | Already there |
-| Heartbeat schedule and the "is there work" check | Supabase (pg_cron) | Already there |
-| The tick itself (`/internal/worker/tick`) | ase-api on Vercel, called only when there is work | Possible, as a Supabase Edge Function |
-| The API (`apps/api`, Hono) | ase-api on Vercel | Possible: Hono runs on Deno, which Edge Functions use |
-| The website (`apps/web`, Next.js) | ase-web on Vercel | No: Edge Functions cannot serve a Next.js site |
+| Part                                             | Today                                             | On Supabase?                                          |
+| ------------------------------------------------ | ------------------------------------------------- | ----------------------------------------------------- |
+| Database, sign-in, Vault                         | Supabase                                          | Already there                                         |
+| Heartbeat schedule and the "is there work" check | Supabase (pg_cron)                                | Already there                                         |
+| The tick itself (`/internal/worker/tick`)        | ase-api on Vercel, called only when there is work | Possible, as a Supabase Edge Function                 |
+| The API (`apps/api`, Hono)                       | ase-api on Vercel                                 | Possible: Hono runs on Deno, which Edge Functions use |
+| The website (`apps/web`, Next.js)                | ase-web on Vercel                                 | No: Edge Functions cannot serve a Next.js site        |
 
 Supabase's published Edge Function limits (read 15 Dec, supabase.com docs,
 "Edge Functions: Limits"): 2 s of CPU per request (waiting on the database
