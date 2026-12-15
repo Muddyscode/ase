@@ -1,0 +1,102 @@
+/* Developers page: the owner's agent keys. A new key shows once. */
+
+.dev-lede {
+  margin: 0 0 24px;
+  font-size: 16px;
+  line-height: 1.5;
+  max-width: 60ch;
+}
+
+.dev-agents {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dev-agent {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.dev-agent-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dev-agent-name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.dev-agent-meta {
+  margin: 0;
+  font-size: 14px;
+}
+
+.dev-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dev-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.dev-actions .button,
+.dev-buttons .button {
+  padding: 10px 20px;
+  font-size: 15px;
+  min-height: 44px;
+}
+
+.dev-key {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.dev-key-label {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.dev-code {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.dev-code code {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.dev-error {
+  margin: 0;
+  border-left: 2px solid var(--vermilion);
+  padding-left: 12px;
+  font-size: 15px;
+}
