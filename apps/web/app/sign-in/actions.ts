@@ -18,9 +18,10 @@ function text(form: FormData, name: string): string {
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 
 /**
- * Emails a one-time sign-in link (ADR 0013, Q2 a). Only people who already
- * have an account get one: shouldCreateUser is false, so this page cannot be
- * used to sign up. Membership of a workspace is still checked by the API.
+ * Emails a one-time sign-in link (ADR 0013, Q2 a). Anyone with an email can
+ * sign in (ADR 0015, rule 4 and B11): signing in only proves the address is
+ * theirs. It grants nothing: the API still checks membership of a
+ * workspace, and a person with none can only ask for sandbox access.
  */
 export async function sendMagicLink(_prev: SignInState, form: FormData): Promise<SignInState> {
   const email = text(form, "email").trim().toLowerCase();
@@ -43,13 +44,13 @@ export async function sendMagicLink(_prev: SignInState, form: FormData): Promise
   const { error } = await supabase.auth.signInWithOtp({
     email,
     options: {
-      shouldCreateUser: false,
+      shouldCreateUser: true,
       emailRedirectTo: `${origin}/auth/callback?next=${encodeURIComponent(next)}`,
     },
   });
-  // The same answer whether or not the address has an account, so this form
-  // cannot be used to find out who uses Àṣẹ. Rate limits are the exception:
-  // the person needs to know to wait.
+  // The same answer whatever Supabase says, so this form cannot be used to
+  // find out who uses Àṣẹ. Rate limits are the exception: the person needs
+  // to know to wait.
   if (error !== null && error.status === 429) {
     return { sent: false, email, error: "Too many links asked for. Wait a minute and try again." };
   }

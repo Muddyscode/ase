@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import { Wordmark } from "../_components/Wordmark";
 import { sendMagicLink, type SignInState } from "./actions";
+import { SealPanel } from "./SealPanel";
 
 const START: SignInState = { sent: false, email: "", error: null };
 
@@ -78,8 +79,8 @@ export function SignInView({ next, problem }: { next: string; problem: string | 
             <div className="signin-sent" role="status">
               <h1 id="signin-title">Check your email</h1>
               <p className="signin-lede">
-                If <span className="signin-address">{state.email}</span> has an Àṣẹ account, a
-                sign-in link is on its way. Open it on this device.
+                A sign-in link is on its way to{" "}
+                <span className="signin-address">{state.email}</span>. Open it on this device.
               </p>
 
               <div className="signin-stub" aria-hidden="true">
@@ -133,7 +134,7 @@ export function SignInView({ next, problem }: { next: string; problem: string | 
             </div>
           ) : (
             <>
-              <h1 id="signin-title">Sign in to approve</h1>
+              <h1 id="signin-title">Sign in to Àṣẹ</h1>
               <p className="signin-lede">We email you a link. No password to remember.</p>
 
               <form
@@ -188,44 +189,12 @@ export function SignInView({ next, problem }: { next: string; problem: string | 
         </div>
 
         <p className="signin-foot">
-          New to Àṣẹ? Accounts are by invitation while it is in sandbox.
+          New to Àṣẹ? Sign in with your email, then ask for sandbox access. A person reads every
+          request.
         </p>
       </section>
 
-      <aside className="signin-art" aria-hidden="true">
-        <p className="signin-meaning-label">
-          <Wordmark /> <span>Yoruba</span>
-        </p>
-        <p className="signin-meaning">The authority to make a thing happen.</p>
-
-        <div className="signin-seal-wrap">
-          <svg className="signin-seal" viewBox="0 0 200 200">
-            <circle className="ripple ripple-1" cx="100" cy="100" r="80" />
-            <circle className="ripple ripple-2" cx="100" cy="100" r="80" />
-            <g className="dial">
-              {Array.from({ length: 60 }, (_, i) => (
-                <line
-                  key={i}
-                  x1="100"
-                  y1="6"
-                  x2="100"
-                  y2={i % 5 === 0 ? "14" : "10"}
-                  transform={`rotate(${i * 6} 100 100)`}
-                />
-              ))}
-            </g>
-            <g className="turn">
-              <circle className="ring" cx="100" cy="100" r="72" pathLength={100} />
-            </g>
-            <circle className="dot" cx="100" cy="100" r="11" />
-          </svg>
-        </div>
-
-        <div className="signin-art-foot">
-          <p className="signin-caption">{CAPTION[stage]}</p>
-          <p className="signin-creed">Your agents ask. You grant àṣẹ. Every payment is sealed.</p>
-        </div>
-      </aside>
+      <SealPanel caption={CAPTION[stage]} />
     </main>
   );
 }
