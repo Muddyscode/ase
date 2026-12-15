@@ -22,6 +22,8 @@ import {
   type MeResponse,
   type MemberDecisionResponse,
   type VerifyResponse,
+  type AgentsResponse,
+  type NewKeyResponse,
 } from "@ase/contracts";
 import { IntentId, instant } from "@ase/domain";
 import { Hono, type Context } from "hono";
@@ -172,6 +174,41 @@ export function memberRoutes(deps: ApiDeps): Hono<Env> {
   app.get("/me", (c) => {
     const m = c.get("member");
     return c.json<MeResponse>({ userId: m.userId, workspaceId: m.workspaceId, role: m.role });
+  });
+
+  // ADR 0014, 2.2, rule 4: the workspace's agents, and a new key (owners only).
+  app.get("/agents", async (c) => {
+    const items = await deps.platform.keys.list(c.get("member").workspaceId);
+    return c.json<AgentsResponse>({
+      items: items.map((a) => ({
+        id: a.id,
+        name: a.name,
+        status: a.status,
+        keyPrefix: a.keyPrefix,
+        keyCreatedAt: iso(a.keyCreatedAt),
+      })),
+    });
+  });
+
+  app.post("/agents/:id/key", async (c) => {
+    const id = c.req.param("id");
+    const out = await deps.platform.keys.rotate(c.get("member"), id.toLowerCase());
+    switch (out.kind) {
+      case "forbidden":
+        return fail(c, 403, "forbidden", "Only the workspace owner can make an agent key.");
+      case "not_found":
+        return fail(c, 404, "not_found", "No such agent, or its sandbox is paused.");
+      case "created":
+        return c.json<NewKeyResponse>(
+          {
+            agentId: id.toLowerCase(),
+            key: out.key,
+            keyPrefix: out.prefix,
+            keyCreatedAt: iso(out.createdAt),
+          },
+          201,
+        );
+    }
   });
 
   app.get("/inbox", async (c) => {

@@ -62,6 +62,18 @@ describe("supabaseTokenVerifier", () => {
     expect(await verifier().verify(await signEs(good))).toBe(USER);
   });
 
+  it("identify keeps the email, and drops one that is not an email", async () => {
+    expect(await verifier().identify(await signEs({ ...good, email: "ada@example.com" }))).toEqual({
+      userId: USER,
+      email: "ada@example.com",
+    });
+    expect(await verifier().identify(await signEs({ ...good, email: "not an email" }))).toEqual({
+      userId: USER,
+      email: null,
+    });
+    expect(await verifier().identify("rubbish")).toBeNull();
+  });
+
   it("accepts HS256 only when the shared secret is configured", async () => {
     const token = await signHs(good);
     expect(await verifier().verify(token)).toBeNull();

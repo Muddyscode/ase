@@ -1,10 +1,12 @@
-import { memberApi } from "../_lib/member-api";
+import { redirect } from "next/navigation";
+import { accountApi, memberApi } from "../_lib/member-api";
 import { Inbox } from "./_components/Inbox";
 import { Poll } from "./_components/Poll";
 import { Problem } from "./_components/Problem";
 
 /** The inbox: everything an agent asked for that is waiting on a person. */
 export default async function InboxPage() {
+  if (await firstVisitAfterApproval()) redirect("/app/developers");
   const result = await memberApi.inbox();
   if (!result.ok) return <Problem result={result} />;
   const { items } = result.value;
@@ -23,4 +25,21 @@ export default async function InboxPage() {
       <Inbox items={items} nowMs={nowMs} />
     </>
   );
+}
+
+/**
+ * ADR 0015, rule 10: an approved person's first stop is the Developers page,
+ * to make their key. Approval makes the sandbox's agent with a key nobody
+ * has seen, so "no key made since approval" means they have not been there.
+ */
+async function firstVisitAfterApproval(): Promise<boolean> {
+  const account = await accountApi.get();
+  if (!account.ok) return false;
+  const { membership, request } = account.value;
+  if (membership?.role !== "owner" || request?.status !== "approved") return false;
+  if (request.decidedAt === null) return false;
+  const agents = await memberApi.agents();
+  if (!agents.ok) return false;
+  const approvedAt = Date.parse(request.decidedAt);
+  return agents.value.items.every((a) => Date.parse(a.keyCreatedAt) <= approvedAt + 60_000);
 }

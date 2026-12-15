@@ -21,10 +21,11 @@ export function fakeChecker(): FakeChecker {
       cached: false,
     },
     gate: () => Promise.resolve(),
-    async check(question) {
+    async check(question, _deadlineMs, onUsage) {
       fake.calls += 1;
       fake.questions.push(question);
       await fake.gate();
+      onUsage?.({ model: "claude-haiku-5-5", inputTokens: 400, outputTokens: 60 });
       return fake.answer;
     },
   };

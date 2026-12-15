@@ -3,6 +3,12 @@ import {
   claudeIntentChecker,
   mockFxProvider,
   nodeKeyHasher,
+  nodeKeyMinter,
+  postgresAccountStore,
+  postgresAdminStore,
+  postgresAgentKeyStore,
+  postgresClaudeMeter,
+  postgresSandboxStore,
   postgresAgentDirectory,
   postgresIntentStore,
   postgresExpiryStore,
@@ -14,8 +20,16 @@ import {
   type Database,
 } from "@ase/adapters";
 import {
+  adminConsole,
+  agentKeys,
   approveIntent,
   authenticateAgent,
+  dailyLimitFrom,
+  getAccount,
+  requestAccess,
+  sandboxAccess,
+  type AdminConsole,
+  type IdentityVerifier,
   authenticateMember,
   expireHeldIntents,
   getIntentDetail,
@@ -59,6 +73,18 @@ export interface ApiDeps {
   readonly payCheckout: ReturnType<typeof payCheckout>;
   /** ADR 0013: what a person can see and do. */
   readonly member: MemberDeps;
+  /** ADR 0014 and 0015: asking for a sandbox, the admin console, agent keys. */
+  readonly platform: PlatformDeps;
+}
+
+export interface PlatformDeps {
+  readonly identities: IdentityVerifier;
+  readonly account: ReturnType<typeof getAccount>;
+  readonly requestAccess: ReturnType<typeof requestAccess>;
+  readonly admin: AdminConsole;
+  readonly keys: ReturnType<typeof agentKeys>;
+  /** Rule 13: a paused or removed sandbox's agents are refused. */
+  readonly sandboxAccess: ReturnType<typeof sandboxAccess>;
 }
 
 export interface MemberDeps {
@@ -74,17 +100,20 @@ export interface MemberDeps {
   readonly expireHeld: () => Promise<ExpiryReport>;
 }
 
+type SignIn = TokenVerifier & IdentityVerifier;
+
 /** Refuses every token: no sign-in is configured. */
-const noSignIn: TokenVerifier = { verify: () => Promise.resolve(null) };
+const noSignIn: SignIn = {
+  verify: () => Promise.resolve(null),
+  identify: () => Promise.resolve(null),
+};
 
 /**
  * The sign-in checker from the environment (ADR 0013, 2.2): SUPABASE_URL,
  * and SUPABASE_JWT_SECRET only if the project still signs with the shared
  * secret. Without SUPABASE_URL nobody can sign in.
  */
-export function tokenVerifierFromEnv(
-  env: Readonly<Record<string, string | undefined>>,
-): TokenVerifier {
+export function tokenVerifierFromEnv(env: Readonly<Record<string, string | undefined>>): SignIn {
   const url = env["SUPABASE_URL"] ?? "";
   if (url === "") return noSignIn;
   const secret = env["SUPABASE_JWT_SECRET"] ?? "";
@@ -111,7 +140,7 @@ export interface BuildOptions {
   /** Merchants with a registered agent checkout; none unless the demo wires mock Vercel. */
   readonly merchants?: MerchantCheckout;
   /** Checks people's sign-in tokens; defaults to tokenVerifierFromEnv(env). */
-  readonly tokens?: TokenVerifier;
+  readonly tokens?: TokenVerifier & Partial<IdentityVerifier>;
 }
 
 /** One JSON line per card with no usable rate; no request content (ADR 0008, 2.4). */
@@ -135,6 +164,26 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
       sha256Hex,
     };
   const members = postgresMemberStore(db);
+  const signIn = options.tokens ?? tokenVerifierFromEnv(env);
+  const identities: IdentityVerifier = {
+    identify:
+      signIn.identify?.bind(signIn) ??
+      (async (token) => {
+        const userId = await signIn.verify(token);
+        return userId === null ? null : { userId, email: null };
+      }),
+  };
+  const directory = postgresMemberDirectory(db);
+  const accounts = postgresAccountStore(db);
+  const sandboxes = postgresSandboxStore(db);
+  const platform: PlatformDeps = {
+    identities,
+    account: getAccount({ accounts, directory, clock }),
+    requestAccess: requestAccess({ accounts, directory, clock }),
+    admin: adminConsole({ accounts, admin: postgresAdminStore(db), minter: nodeKeyMinter, clock }),
+    keys: agentKeys({ keys: postgresAgentKeyStore(db), minter: nodeKeyMinter }),
+    sandboxAccess: sandboxAccess({ sandboxes, clock }),
+  };
   const relock = relockFxQuote({
     store,
     clock,
@@ -143,10 +192,7 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
     onFxUnavailable: logFxUnavailable,
   });
   const member: MemberDeps = {
-    authenticate: authenticateMember({
-      verifier: options.tokens ?? tokenVerifierFromEnv(env),
-      directory: postgresMemberDirectory(db),
-    }),
+    authenticate: authenticateMember({ verifier: signIn, directory }),
     inbox: listInbox(members),
     detail: getIntentDetail({ members, execution: execution.store }),
     approve: approveIntent({ store, clock, relock: (ws, id) => relock(ws, id) }),
@@ -165,6 +211,8 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
       timer: systemTimer,
       fx,
       onFxUnavailable: logFxUnavailable,
+      meter: postgresClaudeMeter(db),
+      dailyLimit: dailyLimitFrom(sandboxes),
     }),
     getIntent: getSpendIntent(store, clock),
     execution,
@@ -180,5 +228,6 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
       merchants: options.merchants ?? noMerchantCheckouts,
     }),
     member,
+    platform,
   };
 }

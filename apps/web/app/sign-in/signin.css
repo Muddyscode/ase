@@ -708,3 +708,53 @@
     animation: none !important;
   }
 }
+
+/* Request access (app/access): the same field, as a text area. */
+
+.signin-field textarea {
+  display: block;
+  width: 100%;
+  font: inherit;
+  font-size: 18px;
+  line-height: 1.4;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 30px 16px 12px;
+  outline: none;
+  resize: vertical;
+  min-height: 132px;
+  transition:
+    border-color 200ms var(--ease),
+    box-shadow 200ms var(--ease);
+}
+
+.signin-field textarea:hover {
+  border-color: color-mix(in srgb, var(--text) 30%, transparent);
+}
+
+.signin-field textarea:focus-visible {
+  border-color: var(--text);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.signin-field textarea:focus + label,
+.signin-field textarea:not(:placeholder-shown) + label {
+  transform: translateY(-10px) scale(0.72);
+}
+
+.signin-field textarea:focus + label {
+  color: var(--text);
+}
+
+.signin-field [aria-invalid="true"] {
+  border-color: var(--vermilion);
+}
+
+.access-hint {
+  margin-top: -6px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+}

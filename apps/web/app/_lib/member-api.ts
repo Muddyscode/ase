@@ -1,5 +1,20 @@
 import {
+  accountResponse,
+  adminApproveResponse,
+  adminOverviewResponse,
+  adminRequestsResponse,
+  adminSandboxesResponse,
+  adminSettingsResponse,
+  agentsResponse,
   errorResponse,
+  newKeyResponse,
+  okResponse,
+  type AccountResponse,
+  type AdminOverviewResponse,
+  type AdminRequestsResponse,
+  type AdminSandboxesResponse,
+  type AgentsResponse,
+  type NewKeyResponse,
   inboxResponse,
   intentDetailResponse,
   meResponse,
@@ -14,12 +29,13 @@ import {
   type VerifyResponse,
 } from "@ase/contracts";
 import { connection } from "next/server";
+import { cache } from "react";
 import type { z } from "zod";
 import { readConfig, type DashboardConfig } from "./settings";
 import { supabaseServer } from "./supabase-server";
 
 /**
- * The dashboard's only way to the Àṣẹ API, on the server. It forwards the
+ * The website's only way to the Àṣẹ API, on the server. It forwards the
  * person's Supabase access token; the API checks the signature, finds their
  * workspace and applies every rule. This file decides nothing about money.
  */
@@ -46,6 +62,7 @@ async function accessToken(config: DashboardConfig): Promise<string | null> {
   return data.session?.access_token ?? null;
 }
 
+/** `path` is under /v1, for example "/member/me" or "/admin/overview". */
 async function call<S extends z.ZodType>(
   schema: S,
   path: string,
@@ -79,7 +96,7 @@ async function call<S extends z.ZodType>(
 
   let res: Response;
   try {
-    res = await fetch(`${config.apiUrl}/v1/member${path}`, {
+    res = await fetch(`${config.apiUrl}/v1${path}`, {
       method: init.method ?? "GET",
       headers,
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
@@ -138,28 +155,82 @@ async function call<S extends z.ZodType>(
 }
 
 export const memberApi = {
-  me: (): Promise<ApiResult<MeResponse>> => call(meResponse, "/me"),
+  me: (): Promise<ApiResult<MeResponse>> => call(meResponse, "/member/me"),
   inbox: (after?: string): Promise<ApiResult<InboxResponse>> =>
     call(
       inboxResponse,
-      `/inbox?limit=50${after === undefined ? "" : `&after=${encodeURIComponent(after)}`}`,
+      `/member/inbox?limit=50${after === undefined ? "" : `&after=${encodeURIComponent(after)}`}`,
     ),
   intent: (id: string): Promise<ApiResult<IntentDetailResponse>> =>
-    call(intentDetailResponse, `/intents/${encodeURIComponent(id)}`),
+    call(intentDetailResponse, `/member/intents/${encodeURIComponent(id)}`),
   receipt: (id: string): Promise<ApiResult<ReceiptResponse>> =>
-    call(receiptResponse, `/receipts/${encodeURIComponent(id)}`),
+    call(receiptResponse, `/member/receipts/${encodeURIComponent(id)}`),
   verify: (): Promise<ApiResult<VerifyResponse>> =>
-    call(verifyResponse, "/receipts/verify", { method: "POST" }),
+    call(verifyResponse, "/member/receipts/verify", { method: "POST" }),
   approve: (id: string, key: string): Promise<ApiResult<MemberDecisionResponse>> =>
-    call(memberDecisionResponse, `/intents/${encodeURIComponent(id)}/approve`, {
+    call(memberDecisionResponse, `/member/intents/${encodeURIComponent(id)}/approve`, {
       method: "POST",
       body: {},
       idempotencyKey: key,
     }),
   reject: (id: string, key: string, reason: string): Promise<ApiResult<MemberDecisionResponse>> =>
-    call(memberDecisionResponse, `/intents/${encodeURIComponent(id)}/reject`, {
+    call(memberDecisionResponse, `/member/intents/${encodeURIComponent(id)}/reject`, {
       method: "POST",
       body: { reason },
       idempotencyKey: key,
     }),
+  agents: (): Promise<ApiResult<AgentsResponse>> => call(agentsResponse, "/member/agents"),
+  /** Makes a new key. The old one stops working at once; this one is shown once. */
+  newKey: (agentId: string): Promise<ApiResult<NewKeyResponse>> =>
+    call(newKeyResponse, `/member/agents/${encodeURIComponent(agentId)}/key`, {
+      method: "POST",
+      body: {},
+    }),
+};
+
+/** Who the signed-in person is. Asked once per request, however many parts of the page need it. */
+const account = cache((): Promise<ApiResult<AccountResponse>> => call(accountResponse, "/account"));
+
+export const accountApi = {
+  get: account,
+  requestAccess: (body: {
+    name: string;
+    building: string;
+    company?: string;
+  }): Promise<ApiResult<AccountResponse>> =>
+    call(accountResponse, "/account/access-request", { method: "POST", body }),
+};
+
+export type RequestStatus = "pending" | "approved" | "rejected";
+
+/** The admin console. The API checks the operator table on every call. */
+export const adminApi = {
+  overview: (): Promise<ApiResult<AdminOverviewResponse>> =>
+    call(adminOverviewResponse, "/admin/overview"),
+  requests: (status: RequestStatus): Promise<ApiResult<AdminRequestsResponse>> =>
+    call(adminRequestsResponse, `/admin/requests?status=${status}`),
+  approve: (id: string) =>
+    call(adminApproveResponse, `/admin/requests/${encodeURIComponent(id)}/approve`, {
+      method: "POST",
+      body: {},
+    }),
+  reject: (id: string, note: string | null) =>
+    call(okResponse, `/admin/requests/${encodeURIComponent(id)}/reject`, {
+      method: "POST",
+      body: note === null ? {} : { note },
+    }),
+  sandboxes: (): Promise<ApiResult<AdminSandboxesResponse>> =>
+    call(adminSandboxesResponse, "/admin/sandboxes"),
+  sandbox: (id: string, action: "pause" | "resume" | "remove") =>
+    call(okResponse, `/admin/sandboxes/${encodeURIComponent(id)}/${action}`, {
+      method: "POST",
+      body: {},
+    }),
+  limit: (id: string, limit: number) =>
+    call(okResponse, `/admin/sandboxes/${encodeURIComponent(id)}/limit`, {
+      method: "POST",
+      body: { limit },
+    }),
+  settings: (body: { limitMicroUsd?: number; checksEnabled?: boolean }) =>
+    call(adminSettingsResponse, "/admin/settings", { method: "POST", body }),
 };

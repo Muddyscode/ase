@@ -238,5 +238,30 @@ export interface IntentQuestion {
  * treats a throw as `error`. Neither ever approves anything (ADR 0007).
  */
 export interface IntentChecker {
-  check(question: IntentQuestion, deadlineMs: number): Promise<IntentCheck>;
+  /**
+   * `onUsage` is told the tokens of each call Claude answered, whatever the
+   * answer, so the spend can be counted (ADR 0015, rule 12).
+   */
+  check(
+    question: IntentQuestion,
+    deadlineMs: number,
+    onUsage?: (usage: ClaudeUsage) => void,
+  ): Promise<IntentCheck>;
+}
+
+/** Tokens of one Claude call. */
+export interface ClaudeUsage {
+  readonly model: string;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+}
+
+/**
+ * Counts Claude spend and holds sandbox checks past the monthly limit or
+ * while switched off (ADR 0015, rules 15 and 17). Live workspaces are never
+ * held.
+ */
+export interface ClaudeMeter {
+  allowed(workspaceId: WorkspaceId, monthStart: Instant): Promise<boolean>;
+  record(workspaceId: WorkspaceId, usage: ClaudeUsage, ok: boolean): Promise<void>;
 }

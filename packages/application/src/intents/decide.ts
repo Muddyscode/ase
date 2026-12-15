@@ -39,6 +39,7 @@ import {
 } from "@ase/domain";
 import type {
   FxProvider,
+  ClaudeUsage,
   IntentChecker,
   IntentQuestion,
   IntentTransaction,
@@ -258,12 +259,13 @@ export async function askChecker(
   checker: IntentChecker,
   timer: Timer,
   question: IntentQuestion,
+  onUsage?: (usage: ClaudeUsage) => void,
 ): Promise<IntentCheck> {
   const wait = timer.after(INTENT_CHECK_DEADLINE_MS + INTENT_CHECK_GRACE_MS);
   try {
     return await Promise.race([
       checker
-        .check(question, INTENT_CHECK_DEADLINE_MS)
+        .check(question, INTENT_CHECK_DEADLINE_MS, onUsage)
         .then(sanitise, () => failedIntentCheck("error", null)),
       wait.elapsed.then(() => failedIntentCheck("timeout", null)),
     ]);

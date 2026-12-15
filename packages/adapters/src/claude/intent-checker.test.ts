@@ -110,6 +110,33 @@ describe("claudeIntentChecker", () => {
     expect((await result).result).toBe("timeout");
   });
 
+  it("reports the tokens of every answered call, a refusal included (ADR 0015)", async () => {
+    const { client } = sdkWith(() =>
+      Promise.resolve(reply({ usage: { input_tokens: 412, output_tokens: 31 } })),
+    );
+    const seen: unknown[] = [];
+    const checker = claudeIntentChecker({ apiKey: "x", client, onFailure: () => undefined });
+    await checker.check(question, 1_500, (u) => seen.push(u));
+    const refusing = sdkWith(() =>
+      Promise.resolve(
+        reply({
+          stop_reason: "refusal",
+          content: [],
+          usage: { input_tokens: 5, output_tokens: 0 },
+        }),
+      ),
+    );
+    await claudeIntentChecker({
+      apiKey: "x",
+      client: refusing.client,
+      onFailure: () => undefined,
+    }).check(question, 1_500, (u) => seen.push(u));
+    expect(seen).toEqual([
+      { model: INTENT_MODEL, inputTokens: 412, outputTokens: 31 },
+      { model: INTENT_MODEL, inputTokens: 5, outputTokens: 0 },
+    ]);
+  });
+
   it("a refusal is refused", async () => {
     const { result } = ask(() => Promise.resolve(reply({ stop_reason: "refusal", content: [] })));
     expect((await result).result).toBe("refused");

@@ -245,6 +245,7 @@ export const ERROR_CODES = [
   "decision_refused",
   "internal",
   "unavailable",
+  "rate_limited",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -357,3 +358,122 @@ export const receiptResponse = z.object({
   keys: z.array(z.unknown()),
 });
 export type ReceiptResponse = z.infer<typeof receiptResponse>;
+
+// --- Sandbox access and the admin console (ADR 0014, 2.2; ADR 0015) --------
+
+const accessRequestStatus = z.enum(["pending", "approved", "rejected"]);
+
+/** GET /v1/account: who the signed-in person is and where their access stands. */
+export const accountResponse = z.object({
+  userId: z.uuid(),
+  email: z.string().nullable(),
+  operator: z.boolean(),
+  membership: z.object({ workspaceId: z.uuid(), role: memberRole }).nullable(),
+  request: z
+    .object({
+      id: z.uuid(),
+      status: accessRequestStatus,
+      createdAt: z.iso.datetime(),
+      decidedAt: z.iso.datetime().nullable(),
+    })
+    .nullable(),
+  /** When a rejected person may ask again; null if they may ask now or need not. */
+  askAgainAt: z.iso.datetime().nullable(),
+});
+export type AccountResponse = z.infer<typeof accountResponse>;
+
+/** POST /v1/account/access-request. Lengths are checked again by the use case. */
+export const accessRequestBody = z.strictObject({
+  name: z.string().max(400),
+  building: z.string().max(2000),
+  company: z.string().max(400).optional(),
+});
+
+export const adminOverviewResponse = z.object({
+  signedIn: z.number().int(),
+  requests: z.number().int(),
+  pending: z.number().int(),
+  approved: z.number().int(),
+  rejected: z.number().int(),
+  sandboxes: z.number().int(),
+  paused: z.number().int(),
+  callsToday: z.number().int(),
+  callsMonth: z.number().int(),
+  inputTokensMonth: z.number().int(),
+  outputTokensMonth: z.number().int(),
+  /** Micro-dollars: millionths of a US dollar. */
+  costMonthMicroUsd: z.number().int(),
+  sandboxCostMonthMicroUsd: z.number().int(),
+  limitMicroUsd: z.number().int(),
+  checksEnabled: z.boolean(),
+});
+export type AdminOverviewResponse = z.infer<typeof adminOverviewResponse>;
+
+export const adminRequestItem = z.object({
+  id: z.uuid(),
+  email: z.string().nullable(),
+  name: z.string(),
+  building: z.string(),
+  company: z.string().nullable(),
+  status: accessRequestStatus,
+  note: z.string().nullable(),
+  workspaceId: z.uuid().nullable(),
+  createdAt: z.iso.datetime(),
+  decidedAt: z.iso.datetime().nullable(),
+});
+export const adminRequestsResponse = z.object({ items: z.array(adminRequestItem) });
+export type AdminRequestsResponse = z.infer<typeof adminRequestsResponse>;
+export type AdminRequestItem = z.infer<typeof adminRequestItem>;
+
+export const adminSandboxItem = z.object({
+  workspaceId: z.uuid(),
+  name: z.string(),
+  ownerEmail: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+  status: z.enum(["active", "paused", "removed"]),
+  dailyLimit: z.number().int(),
+  intentsToday: z.number().int(),
+  intentsMonth: z.number().int(),
+  claudeCallsMonth: z.number().int(),
+  costMonthMicroUsd: z.number().int(),
+  lastActivityAt: z.iso.datetime().nullable(),
+});
+export const adminSandboxesResponse = z.object({ items: z.array(adminSandboxItem) });
+export type AdminSandboxesResponse = z.infer<typeof adminSandboxesResponse>;
+export type AdminSandboxItem = z.infer<typeof adminSandboxItem>;
+
+export const adminRejectBody = z.strictObject({ note: z.string().max(2000).optional() });
+export const adminLimitBody = z.strictObject({ limit: z.number().int() });
+export const adminSettingsBody = z.strictObject({
+  limitMicroUsd: z.number().int().nullable().optional(),
+  checksEnabled: z.boolean().nullable().optional(),
+});
+export const adminSettingsResponse = z.object({
+  limitMicroUsd: z.number().int(),
+  checksEnabled: z.boolean(),
+});
+export const adminApproveResponse = z.object({ workspaceId: z.uuid(), created: z.boolean() });
+export const okResponse = z.object({ ok: z.literal(true) });
+
+/** GET /v1/member/agents. */
+export const agentsResponse = z.object({
+  items: z.array(
+    z.object({
+      id: z.uuid(),
+      name: z.string(),
+      status: z.enum(["active", "paused"]),
+      keyPrefix: z.string(),
+      keyCreatedAt: z.iso.datetime(),
+    }),
+  ),
+});
+export type AgentsResponse = z.infer<typeof agentsResponse>;
+
+/** POST /v1/member/agents/:id/key. The key is shown here once and never again. */
+export const newKeyResponse = z.object({
+  agentId: z.uuid(),
+  key: z.string(),
+  keyPrefix: z.string(),
+  keyCreatedAt: z.iso.datetime(),
+});
+export type NewKeyResponse = z.infer<typeof newKeyResponse>;
