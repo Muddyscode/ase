@@ -14,7 +14,7 @@ const seeded = (): Seeded => JSON.parse(readFileSync(E2E.stateFile, "utf8")) as 
 test("no session: the dashboard sends you to sign in", async ({ page }) => {
   await page.goto("/app");
   await expect(page).toHaveURL(/\/sign-in\?next=%2Fapp$/);
-  await expect(page.getByRole("heading", { name: "Sign in to approve" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to Àṣẹ" })).toBeVisible();
 });
 
 test("a forged session: the API refuses it, and the page goes back to sign in", async ({
