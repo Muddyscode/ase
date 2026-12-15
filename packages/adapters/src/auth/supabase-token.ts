@@ -11,7 +11,7 @@
  * role must all match, and `sub` must be a uuid. Any failure is null: the
  * caller never learns why, and neither does whoever sent the token.
  */
-import type { TokenVerifier } from "@ase/application";
+import type { Identity, IdentityVerifier, TokenVerifier } from "@ase/application";
 import {
   createRemoteJWKSet,
   decodeProtectedHeader,
@@ -36,7 +36,9 @@ export interface SupabaseTokenOptions {
   readonly now?: () => Date;
 }
 
-export function supabaseTokenVerifier(options: SupabaseTokenOptions): TokenVerifier {
+export function supabaseTokenVerifier(
+  options: SupabaseTokenOptions,
+): TokenVerifier & IdentityVerifier {
   const base = options.projectUrl.replace(/\/+$/, "");
   if (!/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(base) && options.keys === undefined) {
     throw new Error("projectUrl must be the https address of the Supabase project");
@@ -59,38 +61,46 @@ export function supabaseTokenVerifier(options: SupabaseTokenOptions): TokenVerif
     clockTolerance: CLOCK_TOLERANCE_S,
   };
 
-  const check = (payload: JWTPayload): string | null => {
+  const check = (payload: JWTPayload): Identity | null => {
     const sub = payload.sub;
     if (typeof sub !== "string" || !UUID.test(sub)) return null;
     if (payload["role"] !== "authenticated") return null;
     if (typeof payload.exp !== "number") return null;
-    return sub;
+    const email = payload["email"];
+    // Shown to the operator only; never used to decide anything.
+    const ok = typeof email === "string" && email.length <= 320 && /^[^\s@]+@[^\s@]+$/.test(email);
+    return { userId: sub, email: ok ? email : null };
+  };
+
+  const identify = async (token: string): Promise<Identity | null> => {
+    try {
+      const { alg } = decodeProtectedHeader(token);
+      if (alg === "ES256" || alg === "RS256") {
+        const { payload } = await jwtVerify(token, keys, {
+          ...common,
+          ...(options.now === undefined ? {} : { currentDate: options.now() }),
+          algorithms: [...ASYMMETRIC],
+        });
+        return check(payload);
+      }
+      if (alg === "HS256" && secret !== null) {
+        const { payload } = await jwtVerify(token, secret, {
+          ...common,
+          ...(options.now === undefined ? {} : { currentDate: options.now() }),
+          algorithms: ["HS256"],
+        });
+        return check(payload);
+      }
+      return null;
+    } catch {
+      return null;
+    }
   };
 
   return {
+    identify,
     async verify(token) {
-      try {
-        const { alg } = decodeProtectedHeader(token);
-        if (alg === "ES256" || alg === "RS256") {
-          const { payload } = await jwtVerify(token, keys, {
-            ...common,
-            ...(options.now === undefined ? {} : { currentDate: options.now() }),
-            algorithms: [...ASYMMETRIC],
-          });
-          return check(payload);
-        }
-        if (alg === "HS256" && secret !== null) {
-          const { payload } = await jwtVerify(token, secret, {
-            ...common,
-            ...(options.now === undefined ? {} : { currentDate: options.now() }),
-            algorithms: ["HS256"],
-          });
-          return check(payload);
-        }
-        return null;
-      } catch {
-        return null;
-      }
+      return (await identify(token))?.userId ?? null;
     },
   };
 }
