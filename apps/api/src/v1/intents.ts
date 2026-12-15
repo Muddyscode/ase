@@ -105,6 +105,16 @@ export function intentRoutes(deps: ApiDeps): Hono<Env> {
           c.header("Idempotent-Replayed", "true");
           c.header("Retry-After", "1");
           return c.json(toWire(result.intent), 202);
+        case "daily_limit":
+          // Rule 14 (ADR 0015): a sandbox's intents per UTC day.
+          c.header("Retry-After", String(secondsToUtcMidnight()));
+          return fail(
+            c,
+            429,
+            "rate_limited",
+            `This sandbox has made its ${result.limit} intents for today. It can ask again after midnight UTC.`,
+            { limit: result.limit },
+          );
         case "key_reused":
           return fail(
             c,
@@ -214,4 +224,11 @@ export function intentRoutes(deps: ApiDeps): Hono<Env> {
   );
 
   return app;
+}
+
+/** Seconds until the next UTC midnight, at least 1. */
+function secondsToUtcMidnight(): number {
+  const now = Date.now();
+  const midnight = Math.floor(now / 86_400_000 + 1) * 86_400_000;
+  return Math.max(1, Math.ceil((midnight - now) / 1000));
 }
