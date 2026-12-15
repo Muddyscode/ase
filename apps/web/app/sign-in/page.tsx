@@ -1,6 +1,6 @@
-import { Wordmark } from "../_components/Wordmark";
 import { safeNext } from "../_lib/settings";
-import { SignInForm } from "./SignInForm";
+import { SignInView } from "./SignInView";
+import "./signin.css";
 
 export const metadata = { title: "Sign in · àṣẹ" };
 
@@ -20,19 +20,5 @@ export default async function SignInPage({
   const problemKey = typeof params["problem"] === "string" ? params["problem"] : "";
   const problem = PROBLEMS[problemKey] ?? null;
 
-  return (
-    <main className="signin">
-      <div className="signin-card">
-        <Wordmark className="signin-mark" />
-        <h1>Sign in to approve</h1>
-        <p className="muted">We email you a link. No password to remember.</p>
-        {problem !== null && (
-          <p className="form-error" role="alert">
-            {problem}
-          </p>
-        )}
-        <SignInForm next={next} />
-      </div>
-    </main>
-  );
+  return <SignInView next={next} problem={problem} />;
 }

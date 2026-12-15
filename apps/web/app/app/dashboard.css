@@ -251,58 +251,6 @@
   flex: none;
 }
 
-/* Sign in */
-
-.signin {
-  min-height: 100dvh;
-  display: grid;
-  place-items: center;
-  padding: 24px 16px;
-}
-
-.signin-card {
-  width: min(100%, 420px);
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.signin-card h1 {
-  font-size: 32px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  margin: 16px 0 0;
-}
-
-.signin-card p {
-  margin: 0;
-}
-
-.signin-form {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.signin-form input {
-  font: inherit;
-  color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 14px;
-}
-
-.signin-form .button {
-  margin-top: 8px;
-}
-
-.signin-sent {
-  padding: 16px;
-  border-radius: 12px;
-  background: var(--surface);
-}
-
 /* Detail */
 
 .detail {
