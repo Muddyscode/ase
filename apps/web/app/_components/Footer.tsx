@@ -13,6 +13,7 @@ const LINKS = [
       { label: "Approvals", href: "#approvals" },
       { label: "Receipts", href: "#receipts" },
       { label: "Developers", href: "#developers" },
+      { label: "Docs", href: "/docs" },
     ],
   },
   {
