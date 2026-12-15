@@ -61,9 +61,9 @@ describe("tables where only some columns change", () => {
   const cases: Array<[string, string, string]> = [
     ["agents: status may change", "update agents set status = 'paused'", ""],
     [
-      "agents: the key hash may not",
-      `update agents set api_key_hash = '${"f".repeat(64)}'`,
-      "only name, status",
+      "agents: the created time may not (the key may, since 0019)",
+      "update agents set created_at = created_at - interval '1 day'",
+      "only name, status, api_key_hash",
     ],
     ["cards: status may change", "update cards set status = 'closed'", ""],
     [

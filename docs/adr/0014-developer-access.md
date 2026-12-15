@@ -3,7 +3,7 @@
 - Status: Accepted for Q1 to Q6 (2026-12-15). Section 2.1 (docs) is built
   on this branch. 2.3 (the heartbeat) is decided and its SQL is updated.
   2.2 (sandbox keys) is decided and waits for its own unit. Section 2.4
-  (where things run) holds one open question, Q7.
+  (where things run) is decided: Q7 (a), the API stays on Vercel for now.
 - Builds on: ADR 0006 (agent keys), ADR 0010 (the worker tick and its
   `pg_cron` heartbeat), ADR 0012 (the MCP server), ADR 0013 (sign-in and
   the dashboard)
@@ -196,7 +196,7 @@ it serves pages and does not run the heartbeat.
 Answers (15 Dec): Q1 (a) allowlist, approved by you in an admin page (see
 ADR 0015). Q2 accepted as written. Q3 50 a day. Q4 (a) database-backed mock
 issuer first. Q5 its own small unit. Q6 every minute, with the guard in
-2.3. Q7 open.
+2.3. Q7 (a): the API stays on Vercel for now.
 
 ## 4. What you run yourself
 
