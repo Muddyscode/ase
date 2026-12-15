@@ -21,6 +21,7 @@ const NAV = [
   { label: "Mandates", href: "#mandate" },
   { label: "Receipts", href: "#receipts" },
   { label: "Developers", href: "#developers" },
+  { label: "Docs", href: "/docs" },
 ];
 
 export default function Home() {
@@ -101,6 +102,9 @@ export default function Home() {
               <p className="dev-note">
                 Sandbox only: every card is a mock and no real money moves.
               </p>
+              <Button href="/docs" variant="secondary">
+                Read the docs
+              </Button>
             </div>
             <DevTabs />
           </div>
