@@ -4,6 +4,11 @@
  * The publishable key is public by design: Supabase hands it to browsers.
  * ASE_API_URL is read on the server only; the browser never calls the API
  * directly, so the API needs no CORS and the token never sits in page JS.
+ *
+ * Every value is read on the server at request time (this app has no
+ * browser Supabase client), so the names need no NEXT_PUBLIC_ prefix. Vercel
+ * stores ase-web's values as "sensitive" under SUPABASE_URL and
+ * SUPABASE_PUBLISHABLE_KEY; the NEXT_PUBLIC_ names still work locally.
  */
 export interface DashboardConfig {
   readonly supabaseUrl: string;
@@ -14,11 +19,24 @@ export interface DashboardConfig {
 export function readConfig(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): DashboardConfig | null {
-  const supabaseUrl = env["NEXT_PUBLIC_SUPABASE_URL"] ?? "";
-  const supabaseKey = env["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"] ?? "";
+  const supabaseUrl = first(env, "SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL");
+  const supabaseKey = first(
+    env,
+    "SUPABASE_PUBLISHABLE_KEY",
+    "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+  );
   const apiUrl = (env["ASE_API_URL"] ?? "").replace(/\/+$/, "");
   if (supabaseUrl === "" || supabaseKey === "" || apiUrl === "") return null;
   return { supabaseUrl, supabaseKey, apiUrl };
+}
+
+/** The first of these names that holds a non-empty value, or "". */
+function first(env: Readonly<Record<string, string | undefined>>, ...names: string[]): string {
+  for (const name of names) {
+    const value = (env[name] ?? "").trim();
+    if (value !== "") return value;
+  }
+  return "";
 }
 
 /**

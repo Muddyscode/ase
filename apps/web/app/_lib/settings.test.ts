@@ -40,6 +40,33 @@ describe("readConfig", () => {
       apiUrl: "http://localhost:3001",
     });
   });
+
+  it("reads the names Vercel holds for ase-web, ahead of the NEXT_PUBLIC_ ones", () => {
+    expect(
+      readConfig({
+        SUPABASE_URL: "https://hosted.supabase.co",
+        SUPABASE_PUBLISHABLE_KEY: "sb_publishable_hosted",
+        NEXT_PUBLIC_SUPABASE_URL: "https://local.supabase.co",
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_local",
+        ASE_API_URL: "https://ase-api.vercel.app",
+      }),
+    ).toEqual({
+      supabaseUrl: "https://hosted.supabase.co",
+      supabaseKey: "sb_publishable_hosted",
+      apiUrl: "https://ase-api.vercel.app",
+    });
+  });
+
+  it("falls back to the NEXT_PUBLIC_ name when the other is blank", () => {
+    expect(
+      readConfig({
+        SUPABASE_URL: " ",
+        NEXT_PUBLIC_SUPABASE_URL: "https://local.supabase.co",
+        SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x",
+        ASE_API_URL: "http://localhost:3001",
+      })?.supabaseUrl,
+    ).toBe("https://local.supabase.co");
+  });
 });
 
 describe("IDEMPOTENCY_KEY matches the API's rule", () => {
