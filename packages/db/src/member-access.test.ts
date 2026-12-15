@@ -3,8 +3,10 @@
  * their deadline, and the record of a person's approve or reject (ADR 0013).
  */
 import type { PGlite } from "@electric-sql/pglite";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { as, freshDatabase } from "./test-support/pglite";
+import { as, freshDatabase, MIGRATIONS_DIR } from "./test-support/pglite";
 import { seedWorkspace, type SeededWorkspace } from "./test-support/seed";
 
 let db: PGlite;
@@ -142,6 +144,25 @@ describe("member_actions", () => {
   });
 
   it("is append-only", async () => {
+    await expect(
+      as(db, { kind: "app", workspaceId: a.workspaceId }, (tx) =>
+        tx.query("update member_actions set http_status = 500"),
+      ),
+    ).rejects.toThrow();
+  });
+});
+
+describe("running 0018 again", () => {
+  // On ase-dev these objects were made once outside the runner, so the runner
+  // meets them already there. The file has to run over them without error and
+  // leave them working.
+  it("runs over its own objects and keeps them", async () => {
+    const sql = readFileSync(join(MIGRATIONS_DIR, "0018_member_access.sql"), "utf8");
+    await db.exec(sql);
+    const rows = await as(db, app, (tx) =>
+      tx.query<{ workspace_id: string }>("select * from app.member_workspaces($1)", [a.approverId]),
+    );
+    expect(rows.rows.map((r) => r.workspace_id)).toEqual([a.workspaceId]);
     await expect(
       as(db, { kind: "app", workspaceId: a.workspaceId }, (tx) =>
         tx.query("update member_actions set http_status = 500"),
