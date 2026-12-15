@@ -1,9 +1,13 @@
 import { expect, test } from "@playwright/test";
 
-test("the landing page tells its story in SVG, with no photographs", async ({ page }) => {
+test("the landing page tells its story in drawings, with no photographs", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("main img")).toHaveCount(0);
-  await expect(page.getByRole("img", { name: /comes to rest on Lagos/ })).toBeVisible();
+  await expect(page.getByRole("img", { name: /globe of dots over Lagos/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Log in", exact: true }).first()).toHaveAttribute(
+    "href",
+    "/sign-in",
+  );
   await expect(
     page.getByRole("heading", {
       name: "Give your agents the authority to spend. Keep the authority to say why.",
@@ -14,15 +18,18 @@ test("the landing page tells its story in SVG, with no photographs", async ({ pa
 test.describe("with reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
 
-  test("every illustration shows its last frame", async ({ page }) => {
+  test("nothing plays by itself, and every scene shows its last frame", async ({ page }) => {
     await page.goto("/");
-    // The globe never turns: it stays on the resting frame the server drew.
-    await expect(page.locator(".globe")).toHaveAttribute("data-phase", "rest");
-    const failover = page.locator(".failover");
-    await failover.scrollIntoViewIfNeeded();
-    await expect(failover).toHaveAttribute("data-playing", "true");
-    await expect(failover.locator(".failover-receipt")).toHaveCSS("opacity", "1");
-    await expect(failover.locator(".switch")).not.toHaveCSS("transform", "none");
+    // The globe draws one still frame instead of turning.
+    await expect(page.locator(".dot-globe-canvas")).toHaveAttribute("data-motion", "still");
+    const film = page.locator("#how");
+    await film.scrollIntoViewIfNeeded();
+    await expect(film.locator(".m-granted")).toHaveCSS("opacity", "1");
+    // The walkthrough stays on its first chapter until someone picks another.
+    await page.waitForTimeout(1500);
+    await expect(film.locator(".film-chapter[data-active]")).toContainText("Grant a mandate once");
+    await film.getByRole("button", { name: /Every payment explains itself/ }).click();
+    await expect(film.locator(".verify")).toHaveCSS("opacity", "1");
   });
 });
 
