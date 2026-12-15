@@ -391,7 +391,7 @@ const CHAPTERS: readonly Chapter[] = [
 
 /**
  * The product, playing by itself: chapters on the left advance on their own
- * while the stage on the right acts each one out. Hover or focus pauses it,
+ * while the stage on the right acts each one out. Hover or focus holds the chapter,
  * a click jumps to a chapter, and it stops when it scrolls out of view.
  * With reduced motion nothing advances and each scene shows its last frame.
  */
@@ -422,6 +422,7 @@ export function ProductFilm() {
       id="how"
       ref={rootRef}
       data-paused={paused ? "true" : undefined}
+      data-offscreen={inView ? undefined : "true"}
       aria-labelledby="film-title"
     >
       <div className="wrap stack film-head">

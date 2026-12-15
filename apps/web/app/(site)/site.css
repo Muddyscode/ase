@@ -513,9 +513,10 @@
   transform: scale(0.92);
 }
 
-/* Paused: hover, focus, the toggle, or out of view. Everything holds its frame. */
-.film[data-paused] .film-stage *,
-.film[data-paused] .film-bar-fill {
+/* Hover, focus and the pause button only stop the chapters advancing; the scene
+   on stage always plays through, so a chapter clicked mid-hover still shows. */
+.film[data-paused] .film-bar-fill,
+.film[data-offscreen] .film-stage * {
   animation-play-state: paused !important;
 }
 
