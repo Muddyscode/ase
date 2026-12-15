@@ -26,10 +26,14 @@ import {
   type Currency,
   type FxUnavailableReason,
   type IntentCheck,
+  type Instant,
   type Rail,
   type SpendRequest,
+  type WorkspaceId,
 } from "@ase/domain";
 import type {
+  ClaudeMeter,
+  ClaudeUsage,
   Clock,
   FxProvider,
   IntentChecker,
@@ -76,7 +80,9 @@ export type SubmitResult =
   | { readonly kind: "replayed"; readonly intent: StoredIntent }
   /** A replay while the first request is still with Claude: answer 202 (ADR 0007, 2.6). */
   | { readonly kind: "evaluating"; readonly intent: StoredIntent }
-  | { readonly kind: "key_reused" };
+  | { readonly kind: "key_reused" }
+  /** A sandbox made its daily number of intents (ADR 0015, rule 14). A replay is still answered. */
+  | { readonly kind: "daily_limit"; readonly limit: number };
 
 /** A use-case input that cannot be judged (the API validated it, so this is a bug). */
 export class InvalidSubmitCommandError extends Error {}
@@ -90,6 +96,27 @@ export interface SubmitDeps {
   readonly fx: FxProvider;
   /** Told why a card had no usable rate, for the log (ADR 0008, 2.4). Never request content. */
   readonly onFxUnavailable?: (reason: FxUnavailableReason) => void;
+  /** Counts Claude spend and pauses sandbox checks (ADR 0015). None: always ask. */
+  readonly meter?: ClaudeMeter;
+  /** A sandbox's daily intent limit (ADR 0015, rule 14). None: no limit. */
+  readonly dailyLimit?: DailyLimit;
+}
+
+/** Read outside any transaction, so it may be over by one or two (ADR 0015, B5). */
+export interface DailyLimit {
+  /** The limit if this workspace has made its intents for the UTC day, else null. */
+  reached(workspaceId: WorkspaceId, dayStart: Instant): Promise<number | null>;
+}
+
+const DAY_MS = 86_400_000;
+
+/** Midnight UTC of the instant's day (ADR 0015, B2). */
+export const utcDayStart = (now: Instant): Instant => instant(Math.floor(now / DAY_MS) * DAY_MS);
+
+/** The first instant of the instant's UTC month (ADR 0015, B2). */
+export function utcMonthStart(now: Instant): Instant {
+  const d = new Date(now);
+  return instant(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
 }
 
 /** What transaction 1 leaves for steps 2 and 3. */
@@ -103,13 +130,17 @@ type FirstStep =
     };
 
 export function submitSpendIntent(deps: SubmitDeps) {
-  const { store, clock, checker, hasher, timer, fx, onFxUnavailable } = deps;
+  const { store, clock, checker, hasher, timer, fx, onFxUnavailable, meter, dailyLimit } = deps;
   return async (cmd: SubmitCommand): Promise<SubmitResult> => {
     const workspaceId = cmd.agent.workspaceId;
     const agentId = cmd.agent.agentId;
 
     // Step 0: no transaction, no lock. Only cards are paid in dollars.
     const rate = cmd.rail === "card" ? await askRate(fx, timer) : NOT_QUOTED;
+    const limit =
+      dailyLimit === undefined
+        ? null
+        : await dailyLimit.reached(workspaceId, utcDayStart(clock.now()));
 
     // Step 1.
     const first = await store.inWorkspace(workspaceId, async (tx): Promise<FirstStep> => {
@@ -133,6 +164,8 @@ export function submitSpendIntent(deps: SubmitDeps) {
           },
         };
       }
+
+      if (limit !== null) return { done: { kind: "daily_limit", limit } };
 
       const amount = Money.of(cmd.amountMinor, cmd.currency);
       const request = toSpendRequest(cmd, amount);
@@ -197,7 +230,13 @@ export function submitSpendIntent(deps: SubmitDeps) {
     if (first.done !== undefined) return first.done;
 
     // Step 2: no transaction, no lock.
-    const check = await askChecker(checker, timer, first.question);
+    const check = await askMetered(meter, workspaceId, clock, async () => {
+      const seen: { usage: ClaudeUsage | null } = { usage: null };
+      const answer = await askChecker(checker, timer, first.question, (u) => {
+        seen.usage = u;
+      });
+      return { answer, usage: seen.usage };
+    });
 
     // Step 3.
     const intent = await store.inWorkspace(workspaceId, async (tx) => {
@@ -223,6 +262,28 @@ export function submitSpendIntent(deps: SubmitDeps) {
 }
 
 const timedOut = (): IntentCheck => failedIntentCheck("timeout", null);
+
+/**
+ * Ask Claude unless the meter says this sandbox's checks are paused, and
+ * count what the call used. A meter that fails to answer or to record never
+ * stops the payment flow: not knowing means ask (the hard rules still apply,
+ * and a failed check is review anyway).
+ */
+async function askMetered(
+  meter: ClaudeMeter | undefined,
+  workspaceId: WorkspaceId,
+  clock: Clock,
+  ask: () => Promise<{ answer: IntentCheck; usage: ClaudeUsage | null }>,
+): Promise<IntentCheck> {
+  if (meter === undefined) return (await ask()).answer;
+  const allowed = await meter.allowed(workspaceId, utcMonthStart(clock.now())).catch(() => true);
+  if (!allowed) return failedIntentCheck("paused", null);
+  const { answer, usage } = await ask();
+  if (usage !== null) {
+    await meter.record(workspaceId, usage, isIntentVerdict(answer.result)).catch(() => undefined);
+  }
+  return answer;
+}
 
 function toSpendRequest(cmd: SubmitCommand, amount: Money): SpendRequest {
   if (cmd.rail === "card") {

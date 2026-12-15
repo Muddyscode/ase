@@ -319,12 +319,13 @@ export function fakeChecker(
     questions: [],
     answer,
     gate: () => Promise.resolve(),
-    async check(question) {
+    async check(question, _deadlineMs, onUsage) {
       fake.calls += 1;
       fake.questions.push(question);
       await fake.gate();
       if (fake.answer === "throw") throw new Error("checker exploded");
       if (fake.answer === "hang") return new Promise(() => undefined);
+      onUsage?.({ model: "fake-model", inputTokens: 400, outputTokens: 60 });
       return fake.answer;
     },
   };

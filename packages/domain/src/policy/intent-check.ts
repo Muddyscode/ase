@@ -20,6 +20,7 @@ export const INTENT_RESULTS = [
   "error",
   "refused",
   "invalid",
+  "paused",
   "skipped",
 ] as const;
 export type IntentResult = (typeof INTENT_RESULTS)[number];
@@ -48,9 +49,12 @@ export const SKIPPED_INTENT_CHECK: IntentCheck = Object.freeze({
   cached: false,
 });
 
-/** An answer we did not get (timeout, error, refusal, unreadable). Always review. */
+/**
+ * An answer we did not get (timeout, error, refusal, unreadable), or did not
+ * ask for because sandbox checks are paused (ADR 0015, rule 15). Always review.
+ */
 export function failedIntentCheck(
-  result: "timeout" | "error" | "refused" | "invalid",
+  result: "timeout" | "error" | "refused" | "invalid" | "paused",
   model: string | null,
 ): IntentCheck {
   return Object.freeze({ result, reason: null, model, cached: false });
@@ -73,6 +77,7 @@ export function intentOutcome(result: IntentResult): Outcome {
     case "error":
     case "refused":
     case "invalid":
+    case "paused":
       return "review";
   }
 }
@@ -83,7 +88,8 @@ export type IntentCheckCode =
   | "intent_timeout"
   | "intent_error"
   | "intent_refused"
-  | "intent_invalid";
+  | "intent_invalid"
+  | "intent_paused";
 
 const MESSAGES: Readonly<Record<IntentResult, string>> = {
   consistent: "The stated task fits the mandate's purpose.",
@@ -93,6 +99,8 @@ const MESSAGES: Readonly<Record<IntentResult, string>> = {
   error: "The purpose check could not run, so a person decides.",
   refused: "The purpose check declined to answer, so a person decides.",
   invalid: "The purpose check gave an answer we could not read, so a person decides.",
+  paused:
+    "The purpose check is paused for sandboxes (monthly limit reached or switched off), so a person decides.",
   skipped: "Not checked: the hard rules already block this payment.",
 };
 
