@@ -126,3 +126,24 @@ export {
   type MemberAuthResult,
   type RejectOutcome,
 } from "./member/member";
+export * from "./platform/ports";
+export {
+  ASK_AGAIN_AFTER_MS,
+  CLAUDE_LIMIT_MAX_MICRO_USD,
+  DAILY_LIMIT_MAX,
+  DAILY_LIMIT_MIN,
+  adminConsole,
+  agentKeys,
+  dailyLimitFrom,
+  getAccount,
+  requestAccess,
+  sandboxAccess,
+  type Account,
+  type AdminConsole,
+  type AdminRefusal,
+  type AdminResult,
+  type NewKeyResult,
+  type RequestAccessResult,
+  type SandboxAccess,
+} from "./platform/platform";
+export { utcDayStart, utcMonthStart, type DailyLimit } from "./intents/submit-spend-intent";

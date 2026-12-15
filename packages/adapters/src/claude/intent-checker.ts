@@ -103,7 +103,7 @@ export function claudeIntentChecker(options: ClaudeIntentCheckerOptions): Intent
     options.client ?? (key === "" ? null : new Anthropic({ apiKey: key, maxRetries: 0 }));
 
   return {
-    async check(question, deadlineMs): Promise<IntentCheck> {
+    async check(question, deadlineMs, onUsage): Promise<IntentCheck> {
       if (client === null) {
         report({ kind: "no_key", status: null, model });
         return failedIntentCheck("error", null);
@@ -130,6 +130,13 @@ export function claudeIntentChecker(options: ClaudeIntentCheckerOptions): Intent
         const status: unknown = error instanceof Anthropic.APIError ? error.status : null;
         return fail("error", typeof status === "number" ? status : null);
       }
+      // Every answered call is billed, refusals included: report the tokens
+      // before judging the answer (ADR 0015, rule 15).
+      onUsage?.({
+        model: cleanText(message.model, 100) || model,
+        inputTokens: message.usage.input_tokens,
+        outputTokens: message.usage.output_tokens,
+      });
       // No server-side fallback for Haiku 5.5: a refusal is review (ADR 0007, A6).
       if (message.stop_reason === "refusal") return fail("refused");
       if (message.stop_reason !== "end_turn") return fail("invalid");

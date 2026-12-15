@@ -86,3 +86,12 @@ export {
   postgresMemberStore,
 } from "./postgres/member-store";
 export { supabaseTokenVerifier, type SupabaseTokenOptions } from "./auth/supabase-token";
+export { nodeKeyMinter } from "./crypto/node-key-minter";
+export { claudeCostMicroUsd } from "./claude/pricing";
+export {
+  postgresAccountStore,
+  postgresAdminStore,
+  postgresAgentKeyStore,
+  postgresClaudeMeter,
+  postgresSandboxStore,
+} from "./postgres/platform-store";
