@@ -13,7 +13,7 @@ import {
 } from "@ase/contracts";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { agentAuth, type AgentEnv } from "../auth.js";
+import { agentAuth, requireScope, type AgentEnv } from "../auth.js";
 import { canonicalJson } from "../canonical-json.js";
 import type { ApiDeps } from "../deps.js";
 import { fail } from "../http.js";
@@ -28,6 +28,8 @@ export function intentRoutes(deps: ApiDeps): Hono<Env> {
   const app = new Hono<Env>();
 
   app.use("*", agentAuth(deps));
+  // Asking, reading an intent and checkout all belong to paying (4.1).
+  app.use("*", requireScope("payments:create"));
 
   app.post(
     "/",

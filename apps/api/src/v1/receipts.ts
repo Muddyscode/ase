@@ -9,7 +9,7 @@
 import { getReceipt } from "@ase/application";
 import type { IntentId } from "@ase/domain";
 import { Hono } from "hono";
-import { agentAuth, type AgentEnv } from "../auth.js";
+import { agentAuth, requireScope, type AgentEnv } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { fail } from "../http.js";
 import { entryWire } from "../wire.js";
@@ -26,7 +26,7 @@ export function receiptRoutes(deps: ApiDeps): Hono<Env> {
     return c.json({ keys: deps.receipts.keys.publicKeys() }, 200);
   });
 
-  app.use("/:intentId", agentAuth(deps));
+  app.use("/:intentId", agentAuth(deps), requireScope("receipts:read"));
 
   app.get("/:intentId", async (c) => {
     const id = c.req.param("intentId");

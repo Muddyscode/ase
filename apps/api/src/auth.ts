@@ -1,10 +1,20 @@
 /** Who is asking: an agent key as 'Authorization: Bearer <key>'. Every failure gives the same answer. */
-import type { AuthenticatedAgent, Identity, Member } from "@ase/application";
+import {
+  keyHasScope,
+  type Identity,
+  type KeyScope,
+  type KeyedAgent,
+  type Member,
+} from "@ase/application";
+import { v1 } from "@ase/contracts";
+import { WorkspaceId } from "@ase/domain";
 import type { MiddlewareHandler } from "hono";
 import type { ApiDeps } from "./deps.js";
 import { fail } from "./http.js";
 
-export type AgentEnv = { Variables: { agent: AuthenticatedAgent } };
+const WORKSPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type AgentEnv = { Variables: { agent: KeyedAgent } };
 
 export function agentAuth(
   deps: Pick<ApiDeps, "authenticate"> & {
@@ -41,19 +51,41 @@ export function agentAuth(
   };
 }
 
+/**
+ * After agentAuth: the key must hold this scope (ADR 0018, 4.1). Keys made
+ * before migration 0027 were copied with all three scopes, so none of them
+ * loses access.
+ */
+export function requireScope(scope: KeyScope): MiddlewareHandler<AgentEnv> {
+  return async (c, next) => {
+    if (!keyHasScope(c.get("agent"), scope)) {
+      return fail(c, 403, "forbidden", `This key does not have the ${scope} scope.`);
+    }
+    return next();
+  };
+}
+
 export type MemberEnv = { Variables: { member: Member } };
 
 /**
  * Who is asking: a person's sign-in token as 'Authorization: Bearer <token>'
- * (ADR 0013, 2.2). The workspace comes from their member row, never from
- * the request.
+ * (ADR 0013, 2.2). The workspace is the one named in the X-Workspace header
+ * (ADR 0018, Q3 a), checked against the person's member rows; with no
+ * header, the person's only workspace. Never trusted from the body.
  */
 export function memberAuth(deps: Pick<ApiDeps, "member">): MiddlewareHandler<MemberEnv> {
   return async (c, next) => {
     c.header("Cache-Control", "no-store");
     const header = c.req.header("authorization") ?? "";
     const match = /^bearer +(\S+)$/i.exec(header);
-    const out = await deps.member.authenticate(match === null ? null : (match[1] as string));
+    const named = c.req.header(v1.WORKSPACE_HEADER)?.trim() ?? "";
+    if (named !== "" && !WORKSPACE_ID.test(named)) {
+      return fail(c, 400, "validation_failed", `${v1.WORKSPACE_HEADER} must be a workspace id.`);
+    }
+    const out = await deps.member.authenticate(
+      match === null ? null : (match[1] as string),
+      named === "" ? null : WorkspaceId(named.toLowerCase()),
+    );
     switch (out.kind) {
       case "ok":
         c.set("member", out.member);
@@ -62,12 +94,14 @@ export function memberAuth(deps: Pick<ApiDeps, "member">): MiddlewareHandler<Mem
         return fail(c, 401, "unauthorized", "Sign in again: the session is missing or expired.");
       case "not_a_member":
         return fail(c, 403, "forbidden", "This account is not a member of any workspace.");
+      case "not_in_workspace":
+        return fail(c, 403, "forbidden", "This account is not a member of that workspace.");
       case "ambiguous":
         return fail(
           c,
-          403,
-          "forbidden",
-          "This account belongs to more than one workspace, which is not supported yet.",
+          400,
+          "validation_failed",
+          `This account is in more than one workspace: name one in the ${v1.WORKSPACE_HEADER} header.`,
         );
     }
   };

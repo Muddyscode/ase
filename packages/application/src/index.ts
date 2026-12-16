@@ -3,8 +3,10 @@ export * from "./ports";
 export {
   KEY_PATTERN,
   authenticateAgent,
+  keyHasScope,
   storedPrefix,
   type AuthenticatedAgent,
+  type KeyedAgent,
 } from "./intents/authenticate-agent";
 export {
   InvalidSubmitCommandError,
