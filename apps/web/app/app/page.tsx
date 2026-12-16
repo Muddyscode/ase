@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { accountApi, memberApi } from "../_lib/member-api";
 import { Inbox } from "./_components/Inbox";
@@ -6,7 +7,7 @@ import { Problem } from "./_components/Problem";
 
 /** The inbox: everything an agent asked for that is waiting on a person. */
 export default async function InboxPage() {
-  if (await operatorWithoutWorkspace()) redirect("/app/admin");
+  if (await operatorWithoutWorkspace()) return <OperatorHome />;
   if (await firstVisitAfterApproval()) redirect("/app/developers");
   const result = await memberApi.inbox();
   if (!result.ok) return <Problem result={result} />;
@@ -29,9 +30,36 @@ export default async function InboxPage() {
 }
 
 /**
- * An operator who has not asked for a sandbox of their own has no inbox, so
- * their home is the admin console. The layout already let them in.
+ * An operator with no sandbox of their own has no inbox. Log in still lands
+ * here (decision 1 of the redesign: Admin is a menu link, never a landing),
+ * and this says where to go next. The layout already let them in.
  */
+function OperatorHome() {
+  return (
+    <section className="operator-home">
+      <h1 className="dash-title">You are signed in as an operator.</h1>
+      <p className="operator-home-copy">
+        You have no sandbox of your own yet, so there is no inbox to show. The admin console is where
+        you approve sandbox requests, set limits and pause the sandbox.
+      </p>
+      <div className="operator-home-actions">
+        <Link href="/app/admin" className="button button--primary">
+          <span className="button-label">
+            <span>Open the admin console</span>
+            <span aria-hidden="true">Open the admin console</span>
+          </span>
+        </Link>
+        <Link href="/access" className="button button--secondary">
+          <span className="button-label">
+            <span>Ask for a sandbox of your own</span>
+            <span aria-hidden="true">Ask for a sandbox of your own</span>
+          </span>
+        </Link>
+      </div>
+    </section>
+  );
+}
+
 async function operatorWithoutWorkspace(): Promise<boolean> {
   const account = await accountApi.get();
   return account.ok && account.value.membership === null && account.value.operator;

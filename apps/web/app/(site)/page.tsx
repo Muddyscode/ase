@@ -1,154 +1,104 @@
+import { BuiltFor } from "../_components/BuiltFor";
 import { Button } from "../_components/Button";
-import { DevTabs } from "../_components/DevTabs";
+import { ConnectPanel } from "../_components/ConnectPanel";
 import { DotGlobe } from "../_components/DotGlobe";
 import { Footer } from "../_components/Footer";
-import { ProductFilm } from "../_components/ProductFilm";
-import { Receipts } from "../_components/Receipts";
-import { ThemeToggle } from "../_components/ThemeToggle";
-import { UseCases } from "../_components/UseCases";
-import { Wordmark } from "../_components/Wordmark";
-import { NIGHT_OF_DECLINES } from "../_lib/demo";
-import { formatMinor } from "../_lib/money";
-
-/** Three staggered rows of the same night, so the wall reads as hours, not a list. */
-const ROWS = [0, 4, 8].map((start) => [
-  ...NIGHT_OF_DECLINES.slice(start),
-  ...NIGHT_OF_DECLINES.slice(0, start),
-]);
-
-const STATS = [
-  { n: "8", label: "checks before a kobo moves" },
-  { n: "3", label: "rails: dollar cards, transfers, bills" },
-  { n: "1", label: "seal on every receipt, chained" },
-  { n: "0", label: "OTPs at 2am" },
-];
-
-const NAV = [
-  { label: "How it works", href: "#how" },
-  { label: "Use cases", href: "#uses" },
-  { label: "Receipts", href: "#receipts" },
-  { label: "Developers", href: "#developers" },
-  { label: "Docs", href: "/docs" },
-];
+import { NightTimeline } from "../_components/NightTimeline";
+import { PhotoBand } from "../_components/PhotoBand";
+import { ReceiptNotification } from "../_components/ReceiptNotification";
+import { ScenarioPlayer } from "../_components/ScenarioPlayer";
+import { ScrollCue } from "../_components/ScrollCue";
+import { SiteHeader } from "../_components/SiteHeader";
+import { RailsLine } from "../_components/RailsLine";
 
 export default function Home() {
   return (
     <>
-      <header className="nav-bar">
-        <div className="wrap nav">
-          <a href="#top" className="nav-home" aria-label="àṣẹ, back to top">
-            <Wordmark />
-          </a>
-          <nav className="nav-links" aria-label="Sections">
-            {NAV.map((n) => (
-              <a key={n.href} href={n.href}>
-                {n.label}
-              </a>
-            ))}
-          </nav>
-          <div className="nav-end">
-            <ThemeToggle />
-            <a href="/sign-in" className="nav-login">
-              Log in
-            </a>
-            <a href="/sign-in" className="button button--primary button--small nav-cta">
-              <span className="button-label">Get sandbox access</span>
-            </a>
-          </div>
-        </div>
-      </header>
+      <SiteHeader />
 
       <main id="top">
         <section className="hero">
           <div className="hero-sky" aria-hidden="true" />
           <div className="wrap stack stack--center hero-copy">
-            <a href="/sign-in" className="hero-pill">
-              <span className="hero-pill-dot" aria-hidden="true" />
-              The sandbox is open. Mock cards, no real money.
-              <span className="hero-pill-go">Log in</span>
-            </a>
-            <h1>Your agents can do everything except pay.</h1>
+            <p className="caption hero-caption">Sandbox open. Mock money only.</p>
+            <h1>Give it the authority. Go to bed.</h1>
             <p className="lede">
-              Àṣẹ lets a Nigerian business hand spending to its AI agents. Grant authority once, for
-              a purpose and within limits, and every payment explains itself.
+              Àṣẹ is an agent that pays your business&rsquo;s bills inside a mandate you set, and wakes
+              you only when it should.
             </p>
             <div className="actions">
               <Button href="/sign-in">Get sandbox access</Button>
-              <Button href="#how" variant="secondary">
-                Watch how it works
+              <Button href="/product" variant="secondary">
+                See the product
               </Button>
             </div>
           </div>
-
           <DotGlobe />
-
-          <ul className="wrap stats">
-            {STATS.map((s) => (
-              <li key={s.label}>
-                <span className="mono stat-n">{s.n}</span>
-                <span className="stat-label">{s.label}</span>
-              </li>
-            ))}
-          </ul>
+          <ScrollCue />
         </section>
 
-        <section className="section problem" aria-labelledby="problem-title">
-          <div className="wrap stack">
-            <span className="eyebrow">The problem</span>
-            <h2 id="problem-title">Last night, one Naira card was declined twelve times.</h2>
+        <section className="section" id="night" aria-labelledby="night-title">
+          <div className="wrap stack rise">
+            <h2 id="night-title">Bills don&rsquo;t wait for morning.</h2>
             <p className="lede">
-              Agents can write the code, run the ads and order the stock. Then the card asks for an
-              OTP on a phone that is asleep, and the work stops until morning.
+              A restaurant in Port Harcourt, one night. The meter runs low, the diesel supplier calls,
+              and the owner is asleep.
             </p>
           </div>
-          <div className="wall" aria-label="A night of declined Naira card payments" role="img">
-            {ROWS.map((row, i) => (
-              <div className="wall-row" key={i} aria-hidden="true">
-                {row.map((d) => (
-                  <div className="notice" key={`${d.time}-${d.merchant}`}>
-                    <span className="mono notice-time">{d.time}</span>
-                    <span className="notice-merchant">{d.merchant}</span>
-                    <span className="mono notice-amount">{formatMinor(d.cents, "USD")}</span>
-                    <span className="notice-reason">{d.reason}</span>
-                  </div>
-                ))}
-              </div>
-            ))}
+          <div className="wrap">
+            <NightTimeline />
           </div>
         </section>
 
-        <ProductFilm />
-
-        <UseCases />
-
-        <section className="section" id="receipts">
-          <div className="wrap stack">
-            <span className="eyebrow">Receipts</span>
-            <h2>Every payment explains itself.</h2>
+        <section className="section" id="how" aria-labelledby="how-title">
+          <div className="wrap stack rise">
+            <h2 id="how-title">How Nigerian businesses actually pay.</h2>
             <p className="lede">
-              Cards abroad, transfers at home, bills before the lights go out. Open any receipt to
-              see who asked, why, and which rule allowed it.
+              Four businesses, one night each. Most payments go through on their own, some wait for a
+              tap, and a few are stopped by the rules you wrote.
             </p>
           </div>
-          <Receipts />
+          <div className="wrap">
+            <ScenarioPlayer />
+          </div>
         </section>
 
-        <section className="section" id="developers">
-          <div className="wrap dev-grid">
-            <div className="stack">
-              <h2>Connect an agent in minutes.</h2>
+        <section className="section" id="receipts" aria-labelledby="receipts-title">
+          <div className="wrap receipts-grid">
+            <div className="stack rise">
+              <h2 id="receipts-title">Every payment explains itself.</h2>
               <p className="lede">
-                One MCP server or one REST call. The agent states its task, and gets a clear yes, no
-                or wait, with the reason, fast enough to finish its work.
+                A notification when it happens. Open it and the receipt shows who asked, why, which
+                rail carried it, and the eight checks it passed before the seal closed.
               </p>
-              <p className="dev-note">
-                Sandbox only: every card is a mock and no real money moves.
-              </p>
-              <Button href="/docs" variant="secondary">
-                Read the docs
-              </Button>
+              <RailsLine />
             </div>
-            <DevTabs />
+            <ReceiptNotification />
+          </div>
+        </section>
+
+        <PhotoBand />
+
+        <section className="section" id="connect" aria-labelledby="connect-title">
+          <div className="wrap stack rise">
+            <h2 id="connect-title">Connect the agent you already use.</h2>
+            <p className="lede">
+              Àṣẹ speaks MCP. Your agent asks the mandate in plain words and gets a clear yes, no or
+              wait, with the reason.
+            </p>
+          </div>
+          <div className="wrap">
+            <ConnectPanel />
+          </div>
+        </section>
+
+        <section className="section" id="built-for" aria-labelledby="built-title">
+          <div className="wrap stack rise">
+            <h2 id="built-title">Built for the way you run things.</h2>
+            <p className="lede">Choose your business and what you pay for. This is where a mandate would start.</p>
+          </div>
+          <div className="wrap">
+            <BuiltFor />
           </div>
         </section>
       </main>

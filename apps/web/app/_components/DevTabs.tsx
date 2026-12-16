@@ -5,8 +5,9 @@ import { CopyButton } from "./CopyButton";
 
 /**
  * What a developer really types (Unit 11, ADR 0012): Claude Desktop starts
- * the Àṣẹ MCP server over stdio, the agent calls request_spend, and this is
- * the text it gets back. The path and key are placeholders.
+ * the Àṣẹ MCP server over stdio, the agent pays a saved biller with
+ * request_spend, and this is the text it gets back (apps/mcp describeIntent).
+ * The path, key and ids are placeholders.
  */
 const TABS = [
   {
@@ -29,23 +30,20 @@ const TABS = [
     id: "call",
     name: "request_spend",
     code: `request_spend({
-  requestRef: "vercel-pro-2026-12",
-  rail: "card",
-  amount: "20.00",
-  currency: "USD",
-  merchant: "vercel.com",
-  task: "Pay the Vercel invoice for December",
-  reason: "Vercel hosts our product"
+  requestRef: "phed-gra-2026-12-16",
+  rail: "bill",
+  amount: "50000.00",
+  currency: "NGN",
+  payeeId: "<id from list_payees>",
+  task: "Top up the PHED meter for the GRA branch",
+  reason: "The meter is at 20 units and the kitchen runs all night"
 })`,
   },
   {
     id: "answer",
     name: "Answer",
-    code: `Intent 0b6f...: $20.00 card for vercel.com. Status: card_issued.
-A single-use card ending 4821 is ready, for vercel.com only,
-up to $20.00, until 2026-12-11T10:12:00.000Z.
-Next: call pay_checkout with this intentId and the merchant's
-order or invoice number. You never need the card number.`,
+    code: `Intent 0b6f...: ₦50,000.00 bill to payee 7c1e.... Status: settled.
+Paid and settled. get_receipt returns the signed receipt.`,
   },
 ] as const;
 
