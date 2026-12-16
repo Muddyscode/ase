@@ -6,7 +6,9 @@ import type { AgentId, Instant, IntentId, Outcome, WorkspaceId } from "@ase/doma
 import type { DecisionCheck } from "@ase/domain";
 import type { StoredDecision, StoredIntent } from "../ports";
 
-export type MemberRole = "owner" | "approver";
+/** The five roles (ADR 0016, rule 5; migration 0021). */
+export const MEMBER_ROLES = ["owner", "approver", "payer", "finance_viewer", "developer"] as const;
+export type MemberRole = (typeof MEMBER_ROLES)[number];
 
 export interface Member {
   readonly userId: string;
