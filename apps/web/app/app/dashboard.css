@@ -374,3 +374,20 @@
     margin-bottom: 8px;
   }
 }
+
+/* An operator with no sandbox of their own: where to go next. */
+.operator-home {
+  display: grid;
+  gap: 24px;
+  max-width: 40rem;
+}
+.operator-home-copy {
+  color: var(--muted);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+}
+.operator-home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}

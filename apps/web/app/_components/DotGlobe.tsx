@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { LAGOS, greatCircle, type LonLat } from "../_lib/globe";
+import { greatCircle, type LonLat } from "../_lib/globe";
 import { decodeLand } from "../_lib/land";
 import { formatMinor } from "../_lib/money";
-import { ROUTES, type Outcome, type Route } from "../_lib/stories";
+import { StatusGlyph } from "./StatusGlyph";
+import { OUTCOME_LABEL, ROUTES, type Outcome, type Route } from "../_lib/stories";
 
 const RAD = Math.PI / 180;
 
@@ -15,12 +16,12 @@ const FADE = 800;
 const LIFE = TRAVEL + HOLD + FADE;
 /** A blocked payment stops partway and turns back into nothing. */
 const BLOCK_AT = 0.55;
-/** A new payment leaves Lagos this often. */
+/** A new payment sets off this often. */
 const EVERY = 1250;
 const MAX_ARCS = 5;
-/** The globe sways east and west around Lagos rather than spinning, so Lagos stays in view. */
-const SWAY_DEG = 46;
-const SWAY_MS = 52_000;
+/** The globe turns slowly east and west over Nigeria, wide enough to read as a spin, so the routes stay in view. */
+const SWAY_DEG = 72;
+const SWAY_MS = 90_000;
 const CENTRE_LON = 8;
 const TILT = 18;
 
@@ -34,6 +35,9 @@ interface Palette {
   readonly bg: Rgb;
   readonly brass: Rgb;
   readonly vermilion: Rgb;
+  readonly paid: Rgb;
+  readonly wait: Rgb;
+  readonly blocked: Rgb;
   readonly sans: string;
   readonly mono: string;
 }
@@ -72,6 +76,9 @@ function readPalette(el: HTMLElement): Palette {
     bg: v("--bg", [13, 18, 48]),
     brass,
     vermilion,
+    paid: v("--paid", [232, 176, 74]),
+    wait: v("--wait", [141, 154, 255]),
+    blocked: v("--blocked", [217, 85, 63]),
     sans: getComputedStyle(el).fontFamily,
     mono,
   };
@@ -87,15 +94,9 @@ const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t 
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 
 function colourFor(o: Outcome, p: Palette): Rgb {
-  if (o === "blocked") return p.vermilion;
-  if (o === "waited") return p.text;
-  return p.brass;
-}
-
-function statusFor(o: Outcome): string {
-  if (o === "blocked") return "Blocked";
-  if (o === "waited") return "You approved";
-  return "Paid";
+  if (o === "blocked") return p.blocked;
+  if (o === "waited") return p.wait;
+  return p.paid;
 }
 
 /** Angular distance between two places, in degrees. */
@@ -107,20 +108,20 @@ function apart(a: LonLat, b: LonLat): number {
 }
 
 function makeArc(route: Route, born: number): Arc {
-  const d = apart(LAGOS, route.to);
+  const d = apart(route.from, route.to);
   return {
     route,
-    points: greatCircle(LAGOS, route.to, Math.max(16, Math.round(d * 1.2))),
+    points: greatCircle(route.from, route.to, Math.max(16, Math.round(d * 1.2))),
     lift: Math.min(0.42, 0.05 + (d / 180) * 0.75),
     born,
   };
 }
 
 /**
- * A globe of dots, coloured from vermilion through brass, with sandbox
- * payments flying out of Lagos: paid by the mandate (brass), approved by a
- * person (cream) or blocked (vermilion). Drag it to turn it; it settles back
- * over Lagos. With reduced motion it draws one still frame.
+ * A globe of dots, coloured from vermilion through brass, turning slowly, with
+ * sandbox payments moving place to place: paid by the mandate (kola gold),
+ * approved by a person (indigo) or blocked (clay red). It can be grabbed and
+ * turned; it settles back. With reduced motion it draws one still frame.
  */
 export function DotGlobe() {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -219,7 +220,7 @@ export function DotGlobe() {
         const route = ROUTES[next % ROUTES.length] as Route;
         next += 1;
         if (arcs.some((a) => a.route === route)) continue;
-        if (project(route.to, 0).z > 0.18) {
+        if (project(route.from, 0).z > 0.25 && project(route.to, 0).z > 0.05) {
           arcs.push(makeArc(route, at));
           return;
         }
@@ -289,7 +290,7 @@ export function DotGlobe() {
       const p = palette;
       const title = route.payee;
       const amount = formatMinor(route.minor, route.currency).replace(/\.00$/, "");
-      const sub = `${statusFor(route.outcome)} · ${route.place}`;
+      const sub = `${OUTCOME_LABEL[route.outcome]} · ${route.fromPlace} to ${route.place}`;
       const f1 = 13 * dpr;
       const f2 = 11 * dpr;
       ctx.font = `500 ${f1}px ${p.sans}`;
@@ -325,7 +326,7 @@ export function DotGlobe() {
       ctx.fillStyle = rgba(route.outcome === "blocked" ? p.muted : colourFor("sealed", p), 1);
       ctx.fillText(amount, bx + w - pad - wAmount, by + pad * 0.8);
       ctx.font = `400 ${f2}px ${p.sans}`;
-      ctx.fillStyle = rgba(route.outcome === "blocked" ? p.vermilion : p.muted, 1);
+      ctx.fillStyle = rgba(route.outcome === "blocked" ? p.blocked : p.muted, 1);
       ctx.fillText(sub, bx + pad, by + pad * 0.8 + f1 + 5 * dpr);
       ctx.globalAlpha = 1;
     };
@@ -396,7 +397,7 @@ export function DotGlobe() {
       if (blocked) {
         // A cross where the payment stopped.
         const r = 5 * dpr;
-        ctx.strokeStyle = rgba(palette.vermilion, show);
+        ctx.strokeStyle = rgba(palette.blocked, show);
         ctx.lineWidth = 2 * dpr;
         ctx.beginPath();
         ctx.moveTo(dest.x - r, dest.y - r);
@@ -419,23 +420,31 @@ export function DotGlobe() {
       pill(dest.x, dest.y, clamp01(since / 260) * show, arc.route);
     };
 
-    const drawLagos = (now: number) => {
-      const pt = project(LAGOS, 0);
-      if (!pt.front) return;
-      const beat = (now % 2000) / 2000;
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, (5 + 16 * beat) * dpr, 0, Math.PI * 2);
-      ctx.strokeStyle = rgba(palette.vermilion, 0.7 * (1 - beat));
-      ctx.lineWidth = 1.5 * dpr;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, 4.5 * dpr, 0, Math.PI * 2);
-      ctx.fillStyle = rgba(palette.vermilion, 1);
-      ctx.fill();
-      ctx.font = `500 ${12 * dpr}px ${palette.sans}`;
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = rgba(palette.text, 0.9);
-      ctx.fillText("Lagos", pt.x - 46 * dpr, pt.y + 1 * dpr);
+    /** A small ring where each live payment set off, named once. */
+    const drawOrigins = (now: number) => {
+      const seen = new Set<string>();
+      for (const a of arcs) {
+        if (seen.has(a.route.fromPlace)) continue;
+        seen.add(a.route.fromPlace);
+        const pt = project(a.route.from, 0);
+        if (!pt.front) continue;
+        const beat = ((now - a.born) % 2000) / 2000;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, (4 + 12 * beat) * dpr, 0, Math.PI * 2);
+        ctx.strokeStyle = rgba(palette.text, 0.5 * (1 - beat));
+        ctx.lineWidth = 1 * dpr;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 3 * dpr, 0, Math.PI * 2);
+        ctx.fillStyle = rgba(palette.text, 0.95);
+        ctx.fill();
+        ctx.font = `500 ${12 * dpr}px ${palette.sans}`;
+        ctx.textBaseline = "middle";
+        ctx.textAlign = "right";
+        ctx.fillStyle = rgba(palette.text, 0.85);
+        ctx.fillText(a.route.fromPlace, pt.x - 8 * dpr, pt.y + 1 * dpr);
+        ctx.textAlign = "left";
+      }
     };
 
     const frame = (now: number) => {
@@ -443,17 +452,14 @@ export function DotGlobe() {
       drawGlobe();
       arcs = arcs.filter((a) => now - a.born < LIFE);
       for (const a of arcs) drawArc(a, now);
-      drawLagos(now);
+      drawOrigins(now);
     };
 
     // Reduced motion: one still frame, with a few payments already landed.
     const drawStill = () => {
       lon0 = CENTRE_LON - 6;
       const at = 10_000;
-      arcs = ["Dublin", "Kano", "Dubai", "Accra"].flatMap((place) => {
-        const r = ROUTES.find((x) => x.place === place);
-        return r === undefined ? [] : [makeArc(r, at - TRAVEL - 1200)];
-      });
+      arcs = ROUTES.slice(0, 4).map((r) => makeArc(r, at - TRAVEL - 1200));
       frame(at);
     };
 
@@ -555,22 +561,24 @@ export function DotGlobe() {
         ref={ref}
         className="dot-globe-canvas"
         role="img"
-        aria-label="A globe of dots over Lagos. Example sandbox payments fly out from Lagos to Dublin, Kano, London, Dubai, Shenzhen and more: most paid by the mandate, some approved by a person, one blocked."
+        aria-label="A globe of dots over Nigeria. Example sandbox payments move between Lagos, Abuja, Port Harcourt, Kano and cloud providers abroad: most paid by the mandate, some approved by a person, some blocked."
       />
       <figcaption className="dot-globe-key">
         <span>
-          <i className="key-dot key-dot--brass" aria-hidden="true" />
+          <StatusGlyph outcome="sealed" />
           Paid inside the mandate
         </span>
         <span>
-          <i className="key-dot key-dot--cream" aria-hidden="true" />
-          Waited for a person
+          <StatusGlyph outcome="waited" />
+          Waited for you
         </span>
         <span>
-          <i className="key-dot key-dot--vermilion" aria-hidden="true" />
+          <StatusGlyph outcome="blocked" />
           Blocked
         </span>
-        <span className="dot-globe-note">Illustrative sandbox payments. Drag to turn.</span>
+        <span className="dot-globe-note caption">
+          Illustrative sandbox payments. Mock money only.
+        </span>
       </figcaption>
     </figure>
   );
