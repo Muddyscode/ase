@@ -7,7 +7,8 @@ import { ScenarioPlayer } from "../../_components/ScenarioPlayer";
 
 export const metadata: Metadata = {
   title: "Product",
-  description: "Mandates, approvals, receipts and rails: how Àṣẹ lets an agent pay a business's bills.",
+  description:
+    "Mandates, approvals, receipts and rails: how Àṣẹ lets an agent pay a business's bills.",
 };
 
 export default function ProductPage() {
@@ -25,17 +26,17 @@ export default function ProductPage() {
 
       <Block title="Mandates">
         <p>
-          A mandate is the authority you give one agent: what it is for, a monthly budget, a cap on any
-          single payment, who it may pay, the hours it may pay in, and the amount above which it must
-          ask you first. Every number is yours to set, and you can pause it at any time.
+          A mandate is the authority you give one agent: what it is for, a monthly budget, a cap on
+          any single payment, who it may pay, the hours it may pay in, and the amount above which it
+          must ask you first. Every number is yours to set, and you can pause it at any time.
         </p>
       </Block>
 
       <Block title="Approvals">
         <p>
           When a payment is over your line, the agent waits and you get one clear request: who, how
-          much, and why. Approve or reject it from your inbox. If nobody answers in 24 hours it expires,
-          and the agent is told to ask again rather than try another way.
+          much, and why. Approve or reject it from your inbox. If nobody answers in 24 hours it
+          expires, and the agent is told to ask again rather than try another way.
         </p>
       </Block>
 

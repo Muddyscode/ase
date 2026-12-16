@@ -12,10 +12,16 @@ const LINES: readonly { kind: "you" | "call" | "ase" | "agent"; text: string }[]
   { kind: "you", text: "Pay PHED ₦50,000 for the GRA branch" },
   { kind: "call", text: "list_payees()" },
   { kind: "ase", text: "- PHED GRA (id 7c1e…): bill to PHED ending 0412. Can be paid now." },
-  { kind: "call", text: "request_spend({ rail: \"bill\", amount: \"50000.00\", currency: \"NGN\", payeeId: \"7c1e…\" })" },
+  {
+    kind: "call",
+    text: 'request_spend({ rail: "bill", amount: "50000.00", currency: "NGN", payeeId: "7c1e…" })',
+  },
   { kind: "ase", text: "Intent 0b6f…: ₦50,000.00 bill to payee 7c1e…. Status: settled." },
-  { kind: "call", text: "get_receipt({ intentId: \"0b6f…\" })" },
-  { kind: "agent", text: "Done. PHED is topped up for the GRA branch. The signed receipt is in your Receipts." },
+  { kind: "call", text: 'get_receipt({ intentId: "0b6f…" })' },
+  {
+    kind: "agent",
+    text: "Done. PHED is topped up for the GRA branch. The signed receipt is in your Receipts.",
+  },
 ];
 
 const TOOLS = ["request_spend", "get_intent_status", "list_payees", "check_budget", "get_receipt"];
@@ -32,7 +38,9 @@ export function ConnectPanel() {
       setShown(LINES.length);
       return;
     }
-    const io = new IntersectionObserver(([e]) => setInView(e?.isIntersecting ?? false), { threshold: 0.3 });
+    const io = new IntersectionObserver(([e]) => setInView(e?.isIntersecting ?? false), {
+      threshold: 0.3,
+    });
     io.observe(el);
     return () => io.disconnect();
   }, []);
@@ -51,7 +59,9 @@ export function ConnectPanel() {
           <span className="mono connect-n">1</span>
           <div>
             <p className="connect-step-title">Get a sandbox and an agent key</p>
-            <p className="connect-step-copy">Sign in, and make a key on the Developers page. It is shown once.</p>
+            <p className="connect-step-copy">
+              Sign in, and make a key on the Developers page. It is shown once.
+            </p>
           </div>
         </li>
         <li>
@@ -68,12 +78,18 @@ export function ConnectPanel() {
           <span className="mono connect-n">3</span>
           <div>
             <p className="connect-step-title">Ask in plain words</p>
-            <p className="connect-step-copy">The agent asks the mandate, never your bank. Five tools, no card numbers.</p>
+            <p className="connect-step-copy">
+              The agent asks the mandate, never your bank. Five tools, no card numbers.
+            </p>
           </div>
         </li>
       </ol>
 
-      <div className="term panel" ref={ref} aria-label="An example conversation with an agent connected to Àṣẹ">
+      <div
+        className="term panel"
+        ref={ref}
+        aria-label="An example conversation with an agent connected to Àṣẹ"
+      >
         <div className="term-bar" aria-hidden="true">
           <span />
           <span />
@@ -82,8 +98,20 @@ export function ConnectPanel() {
         </div>
         <ol className="term-body mono">
           {LINES.map((l, i) => (
-            <li key={l.text} className={`term-line term-line--${l.kind}`} data-shown={i < shown ? "true" : "false"}>
-              <span className="term-who">{l.kind === "you" ? "you" : l.kind === "agent" ? "agent" : l.kind === "call" ? "→" : "àṣẹ"}</span>
+            <li
+              key={l.text}
+              className={`term-line term-line--${l.kind}`}
+              data-shown={i < shown ? "true" : "false"}
+            >
+              <span className="term-who">
+                {l.kind === "you"
+                  ? "you"
+                  : l.kind === "agent"
+                    ? "agent"
+                    : l.kind === "call"
+                      ? "→"
+                      : "àṣẹ"}
+              </span>
               <span>{l.text}</span>
             </li>
           ))}

@@ -35,7 +35,15 @@ export function InnerPage({
 }
 
 /** A titled block of plain prose inside an inner page. */
-export function Block({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
+export function Block({
+  title,
+  children,
+  id,
+}: {
+  title: string;
+  children: ReactNode;
+  id?: string;
+}) {
   return (
     <section className="section section--tight" id={id}>
       <div className="wrap block rise">

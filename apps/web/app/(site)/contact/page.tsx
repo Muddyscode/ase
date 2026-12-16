@@ -7,7 +7,12 @@ const ISSUES = "https://github.com/Muddyscode/ase/issues";
 
 export default function ContactPage() {
   return (
-    <InnerPage path="/contact" title="Talk to us." lede="Questions about the sandbox, a bug, or a business you want Àṣẹ to work for." close={false}>
+    <InnerPage
+      path="/contact"
+      title="Talk to us."
+      lede="Questions about the sandbox, a bug, or a business you want Àṣẹ to work for."
+      close={false}
+    >
       <Block title="During the sandbox">
         <p>
           Open an issue on{" "}

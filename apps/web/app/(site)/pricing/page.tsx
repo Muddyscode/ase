@@ -32,15 +32,17 @@ export default function PricingPage() {
               <li>A small flat fee per payment, shown before you turn it on</li>
               <li>No percentage of your payments</li>
             </ul>
-            <p className="caption">The plan and the fee are proposals. Nothing live is charged today.</p>
+            <p className="caption">
+              The plan and the fee are proposals. Nothing live is charged today.
+            </p>
           </div>
         </div>
       </section>
       <Block title="Why a flat fee">
         <p>
-          A diesel order and a toll cost the same to check against a mandate, so they should cost the
-          same to run. A flat fee per payment keeps a ₦600,000 diesel order from costing more than a ₦2,000
-          toll for no reason.
+          A diesel order and a toll cost the same to check against a mandate, so they should cost
+          the same to run. A flat fee per payment keeps a ₦600,000 diesel order from costing more
+          than a ₦2,000 toll for no reason.
         </p>
       </Block>
     </InnerPage>

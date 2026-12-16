@@ -576,7 +576,9 @@ export function DotGlobe() {
           <StatusGlyph outcome="blocked" />
           Blocked
         </span>
-        <span className="dot-globe-note caption">Illustrative sandbox payments. Mock money only.</span>
+        <span className="dot-globe-note caption">
+          Illustrative sandbox payments. Mock money only.
+        </span>
       </figcaption>
     </figure>
   );

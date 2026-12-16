@@ -39,8 +39,8 @@ function OperatorHome() {
     <section className="operator-home">
       <h1 className="dash-title">You are signed in as an operator.</h1>
       <p className="operator-home-copy">
-        You have no sandbox of your own yet, so there is no inbox to show. The admin console is where
-        you approve sandbox requests, set limits and pause the sandbox.
+        You have no sandbox of your own yet, so there is no inbox to show. The admin console is
+        where you approve sandbox requests, set limits and pause the sandbox.
       </p>
       <div className="operator-home-actions">
         <Link href="/app/admin" className="button button--primary">

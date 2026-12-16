@@ -11,7 +11,10 @@ export const metadata: Metadata = {
 
 const TOOLS = [
   ["request_spend", "Ask to pay a saved payee by transfer or bill, with the task and the reason."],
-  ["get_intent_status", "Read where a request stands: decided, waiting for a person, sent, settled."],
+  [
+    "get_intent_status",
+    "Read where a request stands: decided, waiting for a person, sent, settled.",
+  ],
   ["list_payees", "The saved payees this mandate allows, last four digits only."],
   ["check_budget", "What is left this period, what is waiting, and the lines that ask a person."],
   ["get_receipt", "The signed receipt for a settled payment."],
