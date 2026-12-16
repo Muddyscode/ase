@@ -885,6 +885,30 @@
   object-fit: cover;
 }
 
+/* The bridge sits a little above the middle of the photo; keep it in frame on wide screens. */
+.photo-band-img {
+  object-position: 40% 45%;
+}
+
+.photo-band-credit {
+  position: absolute;
+  right: 16px;
+  bottom: 12px;
+  margin: 0;
+  font-size: 12px;
+  color: rgb(244 239 230 / 0.55);
+}
+
+.photo-band-credit a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.photo-band-credit a:hover {
+  color: #f4efe6;
+}
+
 /* The band is always night, in either theme: it is the hour the product works. */
 .photo-band {
   background: #0b0d24;
