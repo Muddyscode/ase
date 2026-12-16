@@ -59,7 +59,12 @@ describe("append-only tables refuse every update and delete", () => {
 
 describe("tables where only some columns change", () => {
   const cases: Array<[string, string, string]> = [
-    ["agents: status may change", "update agents set status = 'paused'", ""],
+    ["agents: status may change", "update agents set status = 'paused' where not is_desk", ""],
+    [
+      "agents: the payments desk does not change",
+      "update agents set status = 'paused' where is_desk",
+      "the payments desk does not change",
+    ],
     [
       "agents: the created time may not (the key may, since 0019)",
       "update agents set created_at = created_at - interval '1 day'",
