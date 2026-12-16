@@ -93,7 +93,8 @@ export async function seedWorkspace(db: PGlite, name: string): Promise<SeededWor
     await q("insert into workspaces (id, name) values ($1, $2)", [s.workspaceId, name]);
     await q("insert into auth.users (id) values ($1), ($2)", [s.ownerId, s.approverId]);
     await q(
-      `insert into members (workspace_id, user_id, role) values ($1, $2, 'owner'), ($1, $3, 'approver')`,
+      `insert into members (workspace_id, user_id, role, approval_limit_minor)
+       values ($1, $2, 'owner', null), ($1, $3, 'approver', 500000000)`,
       [s.workspaceId, s.ownerId, s.approverId],
     );
     await q(
