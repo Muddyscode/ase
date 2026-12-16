@@ -1,0 +1,595 @@
+// Wire shapes for the rebuild's API (ADR 0018, section 4). Imports only
+// ./money. A person prepares a payment on the desk with submitIntentRequest. Every list is newest first,
+// 50 a page, with a `before` cursor (ADR 0018, assumption 6).
+import { z } from "zod";
+import { amount, minorUnits } from "./money";
+
+// --- Shared ----------------------------------------------------------------
+
+export const ROLES = ["owner", "approver", "payer", "finance_viewer", "developer"] as const;
+export const role = z.enum(ROLES);
+export type Role = z.infer<typeof role>;
+
+export const AUDIENCES = ["household", "founder", "business"] as const;
+export const audience = z.enum(AUDIENCES);
+export type Audience = z.infer<typeof audience>;
+
+/** Zero or more minor units, as a string. Prices and fees can be free. */
+export const minorOrZero = z
+  .string()
+  .regex(/^(0|[1-9][0-9]{0,17})$/, "a whole number of minor units, as a string");
+
+const naira = z.strictObject({ minor: minorUnits, currency: z.literal("NGN") });
+const nairaOrZero = z.strictObject({ minor: minorOrZero, currency: z.literal("NGN") });
+
+const isoTime = z.iso.datetime({ offset: true });
+const isoDay = z.iso.date();
+
+/** One line of plain words: 1 to `max` characters, not only spaces. */
+const line = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .refine((s) => s.trim().length > 0, "must not be empty")
+    .refine(
+      (s) => ![...s].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f),
+      "must be one line of plain text",
+    );
+
+/** `?before=<cursor>&limit=<1..50>`. The cursor is the last item's id or seq. */
+export const pageQuery = z.strictObject({
+  before: z.string().min(1).max(64).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(50),
+});
+export type PageQuery = z.infer<typeof pageQuery>;
+
+/** Every list answers its items and the cursor for the next page, or null. */
+const page = <T extends z.ZodType>(item: T) =>
+  z.object({ items: z.array(item), next: z.string().nullable() });
+
+/** Header that names the workspace on every person request (Q3 a). */
+export const WORKSPACE_HEADER = "X-Workspace";
+export const workspaceHeader = z.uuid();
+
+/** Header that names the console session on every console request. */
+export const CONSOLE_SESSION_HEADER = "X-Console-Session";
+
+// The rebuild adds three error codes to ERROR_CODES in ./index:
+// key_limit_exceeded (422), invitation_invalid (410), fresh_sign_in_required (401).
+
+// --- 4.1 Agent API -----------------------------------------------------------
+
+export const SCOPES = ["payments:create", "receipts:read", "webhooks:manage"] as const;
+export const scope = z.enum(SCOPES);
+export type Scope = z.infer<typeof scope>;
+
+// --- 4.2 The person's workspace ------------------------------------------------
+
+export const membership = z.object({
+  workspaceId: z.uuid(),
+  workspaceName: z.string(),
+  role,
+  /** Only approvers have one. */
+  approvalLimit: naira.nullable(),
+});
+export type Membership = z.infer<typeof membership>;
+
+export const meV1Response = z.object({
+  userId: z.uuid(),
+  email: z.string().nullable(),
+  workspaces: z.array(membership),
+});
+export type MeV1Response = z.infer<typeof meV1Response>;
+
+export const PAUSE_FOR = ["1h", "until_morning", "until_resumed"] as const;
+
+export const pauseState = z.object({
+  paused: z.boolean(),
+  /** Null while paused until someone resumes, or when not paused. */
+  until: isoTime.nullable(),
+  since: isoTime.nullable(),
+});
+
+export const workspaceResponse = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  audience: audience.nullable(),
+  mode: z.enum(["sandbox", "live"]),
+  onboardedAt: isoTime.nullable(),
+  /** False once the first live payment has settled (rule 3). */
+  audienceChangeable: z.boolean(),
+  pause: pauseState,
+});
+export type WorkspaceResponse = z.infer<typeof workspaceResponse>;
+
+export const patchWorkspaceRequest = z
+  .strictObject({ name: line(80).optional(), audience: audience.optional() })
+  .refine((b) => b.name !== undefined || b.audience !== undefined, "nothing to change");
+
+export const onboardingRequest = z.strictObject({
+  audience,
+  /** The answers from screens 39 to 45, kept as given. */
+  answers: z.record(
+    z.string().max(64),
+    z.union([z.string().max(500), z.array(z.string().max(100)).max(20), z.boolean()]),
+  ),
+});
+
+export const pauseRequest = z.strictObject({ for: z.enum(PAUSE_FOR) });
+
+export const ACTORS = ["person", "agent", "operator", "system"] as const;
+
+export const activityItem = z.object({
+  seq: z.string(),
+  at: isoTime,
+  actor: z.enum(ACTORS),
+  /** The person's name, the agent's name, or null for the system. */
+  actorName: z.string().nullable(),
+  kind: z.string(),
+  summary: z.string(),
+  targetId: z.uuid().nullable(),
+});
+export const activityResponse = page(activityItem);
+export type ActivityResponse = z.infer<typeof activityResponse>;
+
+// --- 4.3 People and invitations ------------------------------------------------
+
+export const memberItem = z.object({
+  userId: z.uuid(),
+  name: z.string().nullable(),
+  /** Only owners see emails. */
+  email: z.string().nullable(),
+  role,
+  approvalLimit: naira.nullable(),
+  joinedAt: isoTime,
+});
+export const membersResponse = z.object({ items: z.array(memberItem) });
+export type MembersResponse = z.infer<typeof membersResponse>;
+
+/** An approver needs a limit, and only an approver has one (0021). */
+const limitFitsRole = (b: { role: Role; approvalLimit?: { minor: string } | null | undefined }) =>
+  (b.role === "approver") === (b.approvalLimit != null);
+const limitRule = {
+  message: "an approver needs an approval limit, and only an approver has one",
+  path: ["approvalLimit"],
+};
+
+export const patchMemberRequest = z
+  .strictObject({ role, approvalLimit: naira.nullable().optional() })
+  .refine(limitFitsRole, limitRule);
+
+const email = z
+  .string()
+  .max(254)
+  .transform((s) => s.trim().toLowerCase())
+  .pipe(z.email());
+
+export const createInvitationRequest = z
+  .strictObject({ email, role, approvalLimit: naira.nullable().optional() })
+  .refine(limitFitsRole, limitRule);
+
+export const invitationItem = z.object({
+  id: z.uuid(),
+  email: z.string(),
+  role,
+  approvalLimit: naira.nullable(),
+  invitedBy: z.uuid(),
+  createdAt: isoTime,
+  expiresAt: isoTime,
+});
+export const invitationsResponse = z.object({ items: z.array(invitationItem) });
+
+/**
+ * The link holds the token. It is answered once, to the owner, because
+ * invitations are not emailed yet (ADR 0018, assumption 5).
+ */
+export const createInvitationResponse = z.object({
+  invitation: invitationItem,
+  link: z.url(),
+});
+
+export const acceptInvitationRequest = z.strictObject({
+  token: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/),
+});
+export const acceptInvitationResponse = z.object({ workspaceId: z.uuid(), role });
+
+// --- 4.4 Rules: ladder and mandates -------------------------------------------
+
+export const ladder = z.object({
+  version: z.number().int().min(1),
+  /** Above this, two different people approve (rule 10). */
+  singleApproverMax: naira,
+  timezone: z.string(),
+  bankChangeHoldHours: z.number().int().min(0).max(168),
+  createdAt: isoTime,
+});
+export type Ladder = z.infer<typeof ladder>;
+
+export const putLadderRequest = z.strictObject({
+  singleApproverMax: naira,
+  timezone: z.string().min(1).max(64),
+  bankChangeHoldHours: z.number().int().min(0).max(168),
+});
+
+export const mandateVersion = z.object({
+  version: z.number().int().min(1),
+  perPayment: amount,
+  perDay: amount,
+  perMonth: amount,
+  allowNight: z.boolean(),
+  createdAt: isoTime,
+});
+export const mandateItem = z.object({
+  id: z.uuid(),
+  agentId: z.uuid(),
+  agentName: z.string(),
+  current: mandateVersion,
+});
+export const mandatesResponse = z.object({ items: z.array(mandateItem) });
+
+export const putMandateRequest = z
+  .strictObject({ perPayment: amount, perDay: amount, perMonth: amount, allowNight: z.boolean() })
+  .refine(
+    (m) => m.perPayment.currency === m.perDay.currency && m.perDay.currency === m.perMonth.currency,
+    "the three limits are in one currency",
+  )
+  .refine(
+    (m) =>
+      BigInt(m.perPayment.minor) <= BigInt(m.perDay.minor) &&
+      BigInt(m.perDay.minor) <= BigInt(m.perMonth.minor),
+    "per payment, per day and per month only grow",
+  );
+
+// --- 4.5 Payments and approvals ----------------------------------------------
+
+export const ANSWERS = ["approve", "decline"] as const;
+
+export const approvalRecord = z.object({
+  userId: z.uuid(),
+  name: z.string().nullable(),
+  step: z.union([z.literal(1), z.literal(2)]),
+  answer: z.enum(ANSWERS),
+  reason: z.string().nullable(),
+  at: isoTime,
+});
+
+export const paymentsQuery = pageQuery.extend({
+  state: z.string().max(40).optional(),
+  payeeId: z.uuid().optional(),
+  from: isoDay.optional(),
+  to: isoDay.optional(),
+});
+
+export const approvalAnswerRequest = z
+  .strictObject({ answer: z.enum(ANSWERS), reason: line(1000).optional() })
+  .refine((b) => b.answer === "approve" || b.reason !== undefined, {
+    message: "a decline needs a reason",
+    path: ["reason"],
+  });
+
+export const approvalAnswerResponse = z.object({
+  intentId: z.uuid(),
+  /** What the payment is now: still waiting for a second person, paid, or declined. */
+  status: z.string(),
+  step: z.union([z.literal(1), z.literal(2)]),
+});
+
+export const payeeItem = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  bankCode: z.string(),
+  accountLast4: z.string().regex(/^[0-9]{4}$/),
+  /** Set while a bank detail change is on hold (rule 13). */
+  holdUntil: isoTime.nullable(),
+  createdAt: isoTime,
+});
+export const payeesResponse = z.object({ items: z.array(payeeItem) });
+
+export const createPayeeRequest = z.strictObject({
+  name: line(120),
+  bankCode: z.string().regex(/^[0-9]{3,6}$/),
+  accountNumber: z.string().regex(/^[0-9]{10}$/),
+});
+export const patchPayeeRequest = z
+  .strictObject({
+    name: line(120).optional(),
+    bankCode: z
+      .string()
+      .regex(/^[0-9]{3,6}$/)
+      .optional(),
+    accountNumber: z
+      .string()
+      .regex(/^[0-9]{10}$/)
+      .optional(),
+  })
+  .refine((b) => Object.keys(b).length > 0, "nothing to change")
+  .refine(
+    (b) => (b.bankCode === undefined) === (b.accountNumber === undefined),
+    "a bank change names both the bank and the account number",
+  );
+
+// --- 4.6 Uploads ---------------------------------------------------------------
+
+export const DOCUMENT_KINDS = [
+  "invoice",
+  "receipt",
+  "payee_list",
+  "bank_statement",
+  "business_paper",
+] as const;
+export const DOCUMENT_TYPES = ["application/pdf", "image/png", "image/jpeg", "text/csv"] as const;
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+export const createDocumentRequest = z.strictObject({
+  kind: z.enum(DOCUMENT_KINDS),
+  fileName: line(255),
+  mime: z.enum(DOCUMENT_TYPES),
+  sizeBytes: z.number().int().min(1).max(MAX_UPLOAD_BYTES),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
+
+export const createDocumentResponse = z.object({
+  id: z.uuid(),
+  /** A one-time Supabase Storage address. The file never passes through the API. */
+  uploadUrl: z.url(),
+  expiresAt: isoTime,
+});
+
+export const EXTRACTION_STATUSES = ["pending", "done", "failed", "skipped_cap"] as const;
+
+export const documentItem = z.object({
+  id: z.uuid(),
+  kind: z.enum(DOCUMENT_KINDS),
+  fileName: z.string(),
+  mime: z.enum(DOCUMENT_TYPES),
+  sizeBytes: z.number().int(),
+  extractionStatus: z.enum(EXTRACTION_STATUSES),
+  /** What Claude read, shown as a suggestion only (rule 27). */
+  suggestion: z.record(z.string(), z.unknown()).nullable(),
+  reviewedAt: isoTime.nullable(),
+  createdAt: isoTime,
+});
+export const documentsResponse = page(documentItem);
+
+export const reviewDocumentRequest = z.strictObject({
+  accept: z.boolean(),
+  /** The person's own version, when they change the suggestion. */
+  corrected: z.record(z.string(), z.unknown()).optional(),
+});
+
+// --- 4.7 Notices -----------------------------------------------------------------
+
+export const NOTICE_KINDS = [
+  "approval_waiting",
+  "daily_summary",
+  "payment_problem",
+  "product_news",
+] as const;
+
+export const notificationItem = z.object({
+  id: z.uuid(),
+  kind: z.enum(NOTICE_KINDS),
+  title: z.string(),
+  body: z.string(),
+  intentId: z.uuid().nullable(),
+  createdAt: isoTime,
+  readAt: isoTime.nullable(),
+});
+export const notificationsResponse = page(notificationItem).extend({
+  unread: z.number().int().min(0),
+});
+
+export const markReadRequest = z.union([
+  z.strictObject({ ids: z.array(z.uuid()).min(1).max(50) }),
+  z.strictObject({ all: z.literal(true) }),
+]);
+
+export const notificationPreferences = z.strictObject({
+  approvalsWaiting: z.boolean(),
+  dailySummary: z.boolean(),
+  paymentProblems: z.boolean(),
+  productNews: z.boolean(),
+});
+export type NotificationPreferences = z.infer<typeof notificationPreferences>;
+
+// --- 4.8 Plan and invoices -------------------------------------------------------
+
+export const planResponse = z.object({
+  audience,
+  monthlyPrice: nairaOrZero,
+  perPaymentFee: nairaOrZero,
+});
+
+export const INVOICE_STATUSES = ["draft", "issued", "paid", "void"] as const;
+
+export const invoiceItem = z.object({
+  id: z.uuid(),
+  period: isoDay,
+  audience,
+  monthlyPrice: nairaOrZero,
+  perPaymentFee: nairaOrZero,
+  settledPayments: z.number().int().min(0),
+  fees: nairaOrZero,
+  total: naira,
+  status: z.enum(INVOICE_STATUSES),
+  issuedAt: isoTime.nullable(),
+  paidAt: isoTime.nullable(),
+});
+export const invoicesResponse = page(invoiceItem);
+
+// --- 4.9 Developers ----------------------------------------------------------------
+
+const keyLimits = {
+  limitPerPayment: naira.nullable(),
+  limitPerDay: naira.nullable(),
+  limitRequestsPerMinute: z.number().int().min(1).max(600).nullable(),
+};
+
+export const keyItem = z.object({
+  id: z.uuid(),
+  prefix: z.string(),
+  agentId: z.uuid(),
+  agentName: z.string(),
+  environment: z.enum(["sandbox", "live"]),
+  scopes: z.array(scope).min(1),
+  ...keyLimits,
+  createdAt: isoTime,
+  lastUsedAt: isoTime.nullable(),
+  revokedAt: isoTime.nullable(),
+});
+export const keysResponse = z.object({ items: z.array(keyItem) });
+
+/** The key itself, answered once, in the answer that makes it (rule 42). */
+export const newKeyResponse = z.object({ key: keyItem, secret: z.string().min(20) });
+
+export const KEY_REQUEST_STATUSES = ["waiting", "approved", "rejected"] as const;
+
+export const keyRequestBody = z
+  .strictObject({
+    agentName: line(80),
+    purpose: line(1000),
+    environment: z.enum(["sandbox", "live"]),
+    scopes: z.array(scope).min(1).max(3),
+    ...keyLimits,
+    limitPerPayment: naira.nullable().default(null),
+    limitPerDay: naira.nullable().default(null),
+    limitRequestsPerMinute: z.number().int().min(1).max(600).nullable().default(null),
+  })
+  .refine((b) => new Set(b.scopes).size === b.scopes.length, "each scope once")
+  .refine(
+    (b) =>
+      b.limitPerDay === null ||
+      b.limitPerPayment === null ||
+      BigInt(b.limitPerDay.minor) >= BigInt(b.limitPerPayment.minor),
+    "the day's limit is at least the payment limit",
+  );
+
+export const keyRequestItem = z.object({
+  id: z.uuid(),
+  agentName: z.string(),
+  purpose: z.string(),
+  environment: z.enum(["sandbox", "live"]),
+  scopes: z.array(scope),
+  status: z.enum(KEY_REQUEST_STATUSES),
+  source: z.enum(["app", "public_page"]),
+  createdAt: isoTime,
+  decidedAt: isoTime.nullable(),
+  rejectReason: z.string().nullable(),
+});
+export const keyRequestsResponse = page(keyRequestItem);
+
+/** The public Developers page form. Rate limited per address. */
+export const publicKeyRequestBody = z.strictObject({
+  name: line(120),
+  email,
+  company: line(120).optional(),
+  purpose: line(1000),
+});
+
+// --- Webhooks (Q2 a) ------------------------------------------------------------------
+
+export const WEBHOOK_EVENTS = [
+  "intent.approved",
+  "intent.blocked",
+  "intent.waiting",
+  "intent.declined",
+  "intent.settled",
+  "intent.failed",
+] as const;
+
+export const webhookEndpoint = z.object({
+  id: z.uuid(),
+  url: z.url({ protocol: /^https$/ }),
+  events: z.array(z.enum(WEBHOOK_EVENTS)).min(1),
+  createdAt: isoTime,
+  disabledAt: isoTime.nullable(),
+});
+export const webhookEndpointsResponse = z.object({ items: z.array(webhookEndpoint) });
+
+export const createWebhookEndpointRequest = z
+  .strictObject({
+    url: z.url({ protocol: /^https$/ }).max(2000),
+    events: z.array(z.enum(WEBHOOK_EVENTS)).min(1),
+  })
+  .refine((b) => new Set(b.events).size === b.events.length, "each event once");
+
+/** The signing secret, answered once. */
+export const createWebhookEndpointResponse = z.object({
+  endpoint: webhookEndpoint,
+  secret: z.string().min(32),
+});
+
+/** What the worker sends. Signed in the `Ase-Signature` header. */
+export const webhookPayload = z.object({
+  id: z.uuid(),
+  event: z.enum(WEBHOOK_EVENTS),
+  createdAt: isoTime,
+  intentId: z.uuid(),
+  status: z.string(),
+});
+export const WEBHOOK_SIGNATURE_HEADER = "Ase-Signature";
+
+// --- 4.10 Console (operators only) ------------------------------------------------------
+
+export const consoleSessionResponse = z.object({
+  sessionId: z.uuid(),
+  expiresAt: isoTime,
+  idleAfterMinutes: z.literal(30),
+});
+
+export const consoleOverviewResponse = z.object({
+  workspaces: z.number().int().min(0),
+  paymentsToday: z.number().int().min(0),
+  waitingKeyRequests: z.number().int().min(0),
+  claudeSpendToday: z.strictObject({ minor: minorOrZero, currency: z.literal("USD") }),
+});
+
+export const consoleWorkspaceItem = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  audience: audience.nullable(),
+  mode: z.enum(["sandbox", "live"]),
+  members: z.number().int().min(0),
+  createdAt: isoTime,
+  paused: z.boolean(),
+});
+export const consoleWorkspacesResponse = page(consoleWorkspaceItem);
+
+export const consoleAudienceRequest = z.strictObject({ audience, reason: line(500) });
+
+export const consoleKeyRequestItem = keyRequestItem.extend({
+  workspaceId: z.uuid().nullable(),
+  contactEmail: z.string().nullable(),
+});
+export const consoleKeyRequestsResponse = page(consoleKeyRequestItem);
+export const consoleRejectRequest = z.strictObject({ reason: line(500) });
+
+export const consolePlanRequest = z.strictObject({
+  monthlyPrice: nairaOrZero,
+  perPaymentFee: nairaOrZero,
+  reason: line(500),
+});
+export const consolePlansResponse = z.object({ items: z.array(planResponse) });
+
+/** Section 5: no bodies, no addresses, no amounts. Kept 30 days. */
+export const apiRequestItem = z.object({
+  id: z.string(),
+  at: isoTime,
+  workspaceId: z.uuid().nullable(),
+  caller: z.string(),
+  method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
+  path: z.string(),
+  status: z.number().int().min(100).max(599),
+  errorCode: z.string().nullable(),
+  durationMs: z.number().int().min(0),
+});
+export const apiRequestsResponse = page(apiRequestItem);
+
+export const consoleActionItem = z.object({
+  id: z.string(),
+  at: isoTime,
+  action: z.string(),
+  targetId: z.string().nullable(),
+  details: z.record(z.string(), z.unknown()),
+});
+export const consoleActionsResponse = page(consoleActionItem);
