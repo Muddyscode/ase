@@ -62,6 +62,7 @@ export const WORKSPACE_TABLES = [
   "intent_failures",
   "webhook_events",
   "settlement_events",
+  "approval_ladders",
 ] as const;
 
 export const ALL_TABLES = ["workspaces", ...WORKSPACE_TABLES] as const;
