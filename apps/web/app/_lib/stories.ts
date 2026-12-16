@@ -83,11 +83,11 @@ export const SCENARIOS: readonly Scenario[] = [
     budgetKobo: 250_000_000n,
     payments: [
       { at: "9:12 pm", payee: "PHED prepaid, GRA branch", minor: 5_000_000n, currency: "NGN", note: "Meter at 20 units", outcome: "sealed" },
-      { at: "11:40 pm", payee: "Diesel, 2,000 litres", minor: 63_000_000n, currency: "NGN", note: "Over ₦500,000, so it asked your phone", outcome: "waited" },
-      { at: "2:41 am", payee: "Diesel, same branch again", minor: 63_000_000n, currency: "NGN", note: "One delivery a day per branch", outcome: "blocked" },
+      { at: "11:40 pm", payee: "Diesel, 500 litres", minor: 60_000_000n, currency: "NGN", note: "Over ₦500,000, so it asked your phone", outcome: "waited" },
+      { at: "2:41 am", payee: "Diesel, same branch again", minor: 60_000_000n, currency: "NGN", note: "One delivery a day per branch", outcome: "blocked" },
       { at: "5:30 am", payee: "Mile 3 market", minor: 14_500_000n, currency: "NGN", note: "Peppers, tomatoes, onions", outcome: "sealed" },
     ],
-    summary: "Ops agent this month: ₦314,600 paid, 1 approved by you, 1 blocked.",
+    summary: "Ops agent tonight: ₦195,000 paid on its own, ₦600,000 approved by you, 1 blocked.",
   },
   {
     id: "saas",
@@ -104,7 +104,7 @@ export const SCENARIOS: readonly Scenario[] = [
       { at: "3:15 am", payee: "Canva team upgrade", minor: 12_000n, currency: "USD", note: "Over the design-tools cap (sandbox demo)", outcome: "blocked" },
       { at: "9:00 am", payee: "Figma seat, new hire", minor: 1_500n, currency: "USD", note: "Sandbox demo", outcome: "sealed" },
     ],
-    summary: "Infra agent this month: 4 paid, 1 approved by you, 1 blocked.",
+    summary: "Infra agent tonight: ₦117,000 and $35 in sandbox demos paid on its own, 1 approved by you, 1 blocked.",
   },
   {
     id: "store",
@@ -119,7 +119,7 @@ export const SCENARIOS: readonly Scenario[] = [
       { at: "1:55 am", payee: "Ads top-up", minor: 15_000_000n, currency: "NGN", note: "Above the daily cap, so it asked you", outcome: "waited" },
       { at: "2:30 am", payee: "Payout to a new account", minor: 4_000_000n, currency: "NGN", note: "Not on the rider list", outcome: "blocked" },
     ],
-    summary: "Growth agent this week: ₦148,000 paid, 1 approved by you, 1 blocked.",
+    summary: "Growth agent tonight: ₦148,000 paid on its own, ₦150,000 approved by you, 1 blocked.",
   },
   {
     id: "haulage",
@@ -129,12 +129,12 @@ export const SCENARIOS: readonly Scenario[] = [
     line: "Pays for diesel, tolls and repairs on the road, inside limits set for each truck.",
     budgetKobo: 400_000_000n,
     payments: [
-      { at: "10:30 pm", payee: "Diesel at Ore, truck LG-14", minor: 31_000_000n, currency: "NGN", note: "400 litres", outcome: "sealed" },
+      { at: "10:30 pm", payee: "Diesel at Ore, truck LG-14", minor: 30_000_000n, currency: "NGN", note: "250 litres", outcome: "sealed" },
       { at: "11:05 pm", payee: "Lagos-Ibadan toll", minor: 200_000n, currency: "NGN", note: "Exact amount", outcome: "sealed" },
-      { at: "11:45 pm", payee: "Diesel, same station again", minor: 31_000_000n, currency: "NGN", note: "40 minutes after the last fill", outcome: "blocked" },
+      { at: "11:45 pm", payee: "Diesel, same station again", minor: 30_000_000n, currency: "NGN", note: "40 minutes after the last fill", outcome: "blocked" },
       { at: "6:20 am", payee: "Ladipo brake repairs", minor: 42_000_000n, currency: "NGN", note: "Over ₦300,000, so it asked you", outcome: "waited" },
     ],
-    summary: "Fleet agent this trip: ₦312,000 paid, 1 approved by you, 1 blocked.",
+    summary: "Fleet agent this trip: ₦302,000 paid on its own, ₦420,000 approved by you, 1 blocked.",
   },
 ];
 

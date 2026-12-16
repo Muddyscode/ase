@@ -12,8 +12,9 @@ export function PhotoBand({ src }: { src?: string }) {
         <svg className="photo-band-art" viewBox="0 0 1440 560" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
           <defs>
             <linearGradient id="pb-sky" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="var(--dusk-a)" stopOpacity="0.35" />
-              <stop offset="1" stopColor="var(--dusk-b)" stopOpacity="0.18" />
+              <stop offset="0" stopColor="#5b6cff" stopOpacity="0.05" />
+              <stop offset="0.55" stopColor="#5b6cff" stopOpacity="0.32" />
+              <stop offset="1" stopColor="#f08a5d" stopOpacity="0.5" />
             </linearGradient>
           </defs>
           <rect width="1440" height="560" fill="url(#pb-sky)" />

@@ -8,7 +8,12 @@ function Track({ title, events, failing }: { title: string; events: readonly Nig
     <div className={`night-track${failing ? " night-track--fail" : ""}`}>
       <p className="night-track-title">{title}</p>
       <div className="night-line" aria-hidden="true">
-        {failing && <span className="night-fail" style={{ left: "52%" }} />}
+        {failing && (
+          <>
+            <span className="night-fail-run" />
+            <span className="night-fail" style={{ left: "52%" }} />
+          </>
+        )}
       </div>
       <ol className="night-events">
         {events.map((e, i) => (
@@ -21,7 +26,7 @@ function Track({ title, events, failing }: { title: string; events: readonly Nig
             <span className="mono night-at">{e.at}</span>
             <span className="night-what">
               <StatusGlyph outcome={e.outcome} />
-              <span className="visually-hidden">{OUTCOME_LABEL[e.outcome]}: </span>
+              <span className="visually-hidden">{failing ? (e.outcome === "blocked" ? "Lost" : "Missed") : OUTCOME_LABEL[e.outcome]}: </span>
               {e.title}
             </span>
           </li>

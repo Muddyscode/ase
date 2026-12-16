@@ -365,8 +365,12 @@
   background: var(--line);
 }
 
-.night-track--fail .night-line {
-  background: linear-gradient(90deg, var(--line) 52%, var(--blocked) 52%);
+/* After the power goes at 2:14 am, the rest of the night is lost: a clay-red run to 7 am. */
+.night-fail-run {
+  position: absolute;
+  inset: 0 0 0 52%;
+  background: var(--blocked);
+  transform-origin: left;
 }
 
 .night-fail {
@@ -471,8 +475,12 @@
   animation-delay: calc(var(--i) * 220ms + 200ms);
 }
 
-:root[data-reveal="on"] .night.is-in .night-track--fail .night-line {
-  animation: night-fail 1.4s var(--ease) both 600ms;
+:root[data-reveal="on"] .night .night-fail-run {
+  transform: scaleX(0);
+}
+
+:root[data-reveal="on"] .night.is-in .night-fail-run {
+  animation: night-fail 1.4s var(--ease) both 900ms;
 }
 
 @keyframes night-in {
@@ -484,8 +492,10 @@
 
 @keyframes night-fail {
   from {
-    background-size: 52% 100%;
-    background-repeat: no-repeat;
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
   }
 }
 
@@ -709,6 +719,18 @@
   height: 36px;
 }
 
+.receipt-note-seal {
+  color: var(--paid);
+}
+
+.receipt-note-seal .seal-ring {
+  stroke-width: 6;
+}
+
+.receipt-note-seal .seal-dot {
+  r: 9px;
+}
+
 .receipt-note-title {
   font-weight: 500;
   color: var(--text);
@@ -835,20 +857,28 @@
   object-fit: cover;
 }
 
+/* The band is always night, in either theme: it is the hour the product works. */
+.photo-band {
+  background: #0b0d24;
+  color: #f4efe6;
+}
+
 .photo-band::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(to top, var(--bg), transparent 60%);
+  background:
+    linear-gradient(to top, rgb(11 13 36 / 0.85), transparent 45%),
+    linear-gradient(to bottom, var(--bg), transparent 10%);
 }
 
 .pb-city rect {
-  fill: color-mix(in srgb, var(--text) 10%, var(--bg));
+  fill: #15173a;
 }
 
 .pb-windows rect {
-  fill: var(--paid);
+  fill: #e8b04a;
   opacity: 0.7;
   animation: pb-window 7s ease-in-out infinite;
   animation-delay: calc(var(--w) * 1s);
@@ -866,12 +896,12 @@
 
 .pb-bridge {
   fill: none;
-  stroke: color-mix(in srgb, var(--text) 40%, transparent);
+  stroke: rgb(244 239 230 / 0.35);
   stroke-width: 3;
 }
 
 .pb-water {
-  fill: color-mix(in srgb, var(--dusk-a) 18%, var(--bg));
+  fill: #10123a;
 }
 
 .photo-band-copy {
@@ -881,8 +911,13 @@
 }
 
 .photo-band-copy h2 {
+  color: #f4efe6;
   font-size: clamp(40px, 6vw, 72px);
   letter-spacing: -0.04em;
+}
+
+.photo-band-copy .lede {
+  color: rgb(244 239 230 / 0.75);
 }
 
 /* Connect: three steps and an MCP client playing a request through. */
@@ -1115,6 +1150,12 @@
   font-size: 13px;
 }
 
+.built-mandate dd,
+.tool-list dd,
+.receipt-note-facts dd {
+  margin: 0;
+}
+
 .built-mandate dd {
   color: var(--text);
   font-size: 17px;
@@ -1285,12 +1326,12 @@
   background:
     radial-gradient(
       closest-side at 70% 70%,
-      color-mix(in srgb, var(--dusk-b) 32%, transparent),
+      color-mix(in srgb, var(--dusk-b) 48%, transparent),
       transparent 75%
     ),
     radial-gradient(
       closest-side at 40% 50%,
-      color-mix(in srgb, var(--dusk-a) 40%, transparent),
+      color-mix(in srgb, var(--dusk-a) 58%, transparent),
       transparent 80%
     );
   filter: blur(20px);
@@ -1325,6 +1366,11 @@
 /* Reduced motion: everything shows, nothing plays. */
 
 @media (prefers-reduced-motion: reduce) {
+  :root[data-reveal="on"] .night .night-fail-run {
+    transform: none;
+    animation: none;
+  }
+
   .scroll-cue-line,
   .pb-windows rect,
   .feed-row,
