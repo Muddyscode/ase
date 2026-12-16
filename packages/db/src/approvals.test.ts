@@ -37,8 +37,23 @@ const awaiting = async (id: string) => {
   return id;
 };
 
+// A payment a person prepares goes through the workspace's payments desk (0028).
+async function desk(ws: SeededWorkspace): Promise<{ agentId: string; mandateId: string }> {
+  const rows = await db.query<{ agent_id: string; mandate_id: string }>(
+    `select a.id as agent_id, m.id as mandate_id from agents a
+     join mandates m on m.agent_id = a.id and m.currency = 'NGN'
+     where a.workspace_id = $1 and a.is_desk`,
+    [ws.workspaceId],
+  );
+  const row = rows.rows[0];
+  if (!row) throw new Error("the workspace has no payments desk");
+  return { agentId: row.agent_id, mandateId: row.mandate_id };
+}
+
 async function nairaIntent(ws: SeededWorkspace, amountMinor: number, preparedBy: string | null) {
   const id = randomUUID();
+  const by =
+    preparedBy === null ? { agentId: ws.agentId, mandateId: ws.ngnMandateId } : await desk(ws);
   await as(
     db,
     { kind: "app", workspaceId: ws.workspaceId },
@@ -50,8 +65,8 @@ async function nairaIntent(ws: SeededWorkspace, amountMinor: number, preparedBy:
         [
           id,
           ws.workspaceId,
-          ws.agentId,
-          ws.ngnMandateId,
+          by.agentId,
+          by.mandateId,
           randomUUID(),
           "f".repeat(64),
           amountMinor,
