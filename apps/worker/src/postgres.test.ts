@@ -164,7 +164,9 @@ describe("postgresExecutionStore", () => {
   it("counts a mandate as revoked when a later version is revoked", async () => {
     const run = await fresh();
     const [usd, ngn] = await owner.query<{ id: string; version: number }>(
-      "select id, version from mandates where workspace_id = $1 order by version",
+      `select m.id, m.version from mandates m
+       join agents a on a.id = m.agent_id and not a.is_desk
+       where m.workspace_id = $1 order by m.version`,
       [run.workspaceId],
     );
     const revoked = (id: string) =>
