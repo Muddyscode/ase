@@ -32,7 +32,7 @@ test.describe("with reduced motion", () => {
     // The first business shows every payment at once, ending with its summary.
     await expect(how.getByRole("tab", { selected: true })).toContainText("restaurant");
     await expect(how.locator(".feed-row--blocked")).toHaveCount(1);
-    await expect(how.locator(".player-summary")).toContainText("₦314,600");
+    await expect(how.locator(".player-summary")).toContainText("₦195,000");
     // It stays on that business until someone picks another.
     await page.waitForTimeout(2000);
     await expect(how.getByRole("tab", { selected: true })).toContainText("restaurant");

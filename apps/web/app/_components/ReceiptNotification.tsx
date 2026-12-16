@@ -47,7 +47,7 @@ export function ReceiptNotification() {
   return (
     <div className="receipt-note" ref={ref} data-open={open ? "true" : "false"}>
       <div className="receipt-note-head">
-        <Seal closed={open} className="receipt-note-seal" hairline />
+        <Seal closed={open} className="receipt-note-seal" />
         <div>
           <p className="receipt-note-title">PHED prepaid, GRA branch</p>
           <p className="receipt-note-sub">Paid by Ops agent at 9:12 pm</p>

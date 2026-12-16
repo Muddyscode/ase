@@ -42,3 +42,15 @@ describe("stories", () => {
       for (const s of b.spends) expect(s.askAboveKobo).toBeLessThan(s.monthlyKobo);
   });
 });
+
+describe("scenario summaries add up", () => {
+  const naira = (kobo: bigint) => `₦${(kobo / 100n).toLocaleString("en-NG")}`;
+  it("each summary's naira paid on its own matches the sealed naira payments", () => {
+    for (const s of SCENARIOS) {
+      const sealed = s.payments
+        .filter((p) => p.outcome === "sealed" && p.currency === "NGN")
+        .reduce((sum, p) => sum + p.minor, 0n);
+      expect(s.summary, s.id).toContain(`${naira(sealed)}`);
+    }
+  });
+});

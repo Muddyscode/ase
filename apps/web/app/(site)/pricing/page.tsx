@@ -39,7 +39,7 @@ export default function PricingPage() {
       <Block title="Why a flat fee">
         <p>
           A diesel order and a toll cost the same to check against a mandate, so they should cost the
-          same to run. A flat fee per payment keeps a ₦630,000 order from costing more than a ₦2,000
+          same to run. A flat fee per payment keeps a ₦600,000 diesel order from costing more than a ₦2,000
           toll for no reason.
         </p>
       </Block>
