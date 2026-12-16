@@ -265,3 +265,30 @@ export interface ClaudeMeter {
   allowed(workspaceId: WorkspaceId, monthStart: Instant): Promise<boolean>;
   record(workspaceId: WorkspaceId, usage: ClaudeUsage, ok: boolean): Promise<void>;
 }
+
+/** A month's invoice as `app.make_invoices` wrote it (migration 0026). */
+export interface InvoiceToBill {
+  readonly invoiceId: string;
+  readonly workspaceId: WorkspaceId;
+  /** The first day of the month billed, `YYYY-MM-01`. */
+  readonly period: string;
+  /** Naira in kobo: the plan's monthly price plus the fee per paid payment. */
+  readonly totalMinor: bigint;
+  readonly currency: "NGN";
+}
+
+export type BillingAnswer =
+  /** The provider has it. The reference is null when there is no provider yet. */
+  | { readonly kind: "issued"; readonly externalRef: string | null }
+  /** The provider refused it; the invoice stays a draft to try again. */
+  | { readonly kind: "refused"; readonly reason: string };
+
+/**
+ * The billing provider (ADR 0016, rule 38). Bachs sits behind this once its
+ * site and the way it charges are confirmed. Until then the placeholder
+ * charges nothing.
+ */
+export interface BillingProvider {
+  /** Hands a draft invoice over. Safe to call twice for the same invoice. */
+  issue(invoice: InvoiceToBill): Promise<BillingAnswer>;
+}
