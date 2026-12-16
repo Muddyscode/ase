@@ -1,7 +1,8 @@
 # ADR 0018: API shapes for the rebuild
 
-- Status: Proposed (2026-12-16). Waiting for your answers to the three
-  questions in section 6.
+- Status: Accepted (2026-12-16). You took option (a) for all three
+  questions in section 6: limits counted in Postgres, outbound webhooks
+  built now, and one person in several workspaces.
 - Builds on: ADR 0016 (product rules), ADR 0017 (data design), ADR 0015
   (the admin console), ADR 0014 (developer access)
 - Nothing here is built yet. After you approve, each group below is built
