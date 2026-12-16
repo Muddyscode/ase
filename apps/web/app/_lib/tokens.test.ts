@@ -13,6 +13,11 @@ describe("globals.css mirrors the design tokens", () => {
     "sealVermilion",
     "brass",
     "brassInk",
+    "kolaGold",
+    "waitIndigo",
+    "clayRed",
+    "duskIndigo",
+    "duskEmber",
   ] as const;
 
   it.each(used)("uses %s exactly", (name) => {

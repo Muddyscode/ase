@@ -1,6 +1,6 @@
 import { Button } from "./Button";
-import { Seal } from "./Seal";
 import { GitHubIcon } from "./Icons";
+import { Seal } from "./Seal";
 import { ThemeToggle } from "./ThemeToggle";
 
 const REPO = "https://github.com/Muddyscode/ase";
@@ -9,48 +9,51 @@ const LINKS = [
   {
     title: "Product",
     items: [
-      { label: "How it works", href: "#how" },
-      { label: "Use cases", href: "#uses" },
-      { label: "Receipts", href: "#receipts" },
-      { label: "Developers", href: "#developers" },
+      { label: "Product", href: "/product" },
+      { label: "Developers", href: "/developers" },
+      { label: "Pricing", href: "/pricing" },
+      { label: "Security", href: "/security" },
       { label: "Docs", href: "/docs" },
     ],
   },
   {
-    title: "Build",
+    title: "Company",
     items: [
+      { label: "About", href: "/about" },
+      { label: "Contact", href: "/contact" },
       { label: "Source code", href: REPO },
-      { label: "Blueprint", href: `${REPO}/blob/main/docs/blueprint.md` },
-      { label: "Decisions", href: `${REPO}/tree/main/docs/adr` },
-      { label: "Build log", href: `${REPO}/tree/main/docs/build-log` },
     ],
+  },
+  {
+    title: "Legal",
+    items: [
+      { label: "Terms", href: "/terms" },
+      { label: "Privacy", href: "/privacy" },
+    ],
+  },
+  {
+    title: "Status",
+    items: [{ label: "System status", href: "/status" }],
   },
 ] as const;
 
 /**
- * The close and the footer in one: the last line of the story, the links,
- * and the wordmark as one big shape running off the bottom of the page.
+ * The close and the footer in one: one heading and one button, the links, the
+ * legal line, and the wordmark under an Indigo dusk glow rising from a corner.
  */
-export function Footer() {
+export function Footer({ close = true }: { close?: boolean }) {
   return (
     <footer className="footer">
-      <div className="wrap footer-close stack stack--center" id="close">
-        <Seal closed className="close-seal" />
-        <h2>Give your agents the authority to spend. Keep the authority to say why.</h2>
-        <p className="lede">
-          Àṣẹ starts with businesses and the developers who build for them. Traders, families and
-          freelancers are next.
-        </p>
-        <div className="actions">
-          <Button href="/sign-in">Get sandbox access</Button>
-          <Button href="/sign-in" variant="secondary">
-            Log in
-          </Button>
-          <Button href={REPO} variant="secondary" external>
-            Follow the build
-          </Button>
+      <div className="footer-dusk" aria-hidden="true" />
+      {close && (
+        <div className="wrap footer-close stack stack--center rise" id="close">
+          <Seal closed className="close-seal" />
+          <h2>Give it the authority. Go to bed.</h2>
+          <div className="actions">
+            <Button href="/sign-in">Get sandbox access</Button>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="wrap footer-grid">
         <p className="footer-meaning">
@@ -64,10 +67,7 @@ export function Footer() {
                 const external = item.href.startsWith("http");
                 return (
                   <li key={item.label}>
-                    <a
-                      href={item.href}
-                      {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-                    >
+                    <a href={item.href} {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
                       {item.label}
                     </a>
                   </li>
@@ -79,15 +79,12 @@ export function Footer() {
       </div>
 
       <div className="wrap footer-bottom">
-        <span>Made in Nigeria. 2026.</span>
+        <span className="footer-legal">
+          Àṣẹ is software, not a bank. Live payments will move through licensed partners. The sandbox
+          moves no real money. Made in Nigeria, 2026.
+        </span>
         <span className="footer-tools">
-          <a
-            className="icon-button"
-            href={REPO}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Àṣẹ on GitHub"
-          >
+          <a className="icon-button" href={REPO} target="_blank" rel="noopener noreferrer" aria-label="Àṣẹ on GitHub">
             <GitHubIcon />
           </a>
           <ThemeToggle />
