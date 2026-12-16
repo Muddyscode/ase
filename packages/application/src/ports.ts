@@ -41,12 +41,28 @@ export interface KeyHasher {
   equal(a: string, b: string): boolean;
 }
 
-/** What the database knows about a key prefix (migration 0009). */
+/** What a key may do (ADR 0016 rule 41). Adding payees is never one. */
+export const KEY_SCOPES = ["payments:create", "receipts:read", "webhooks:manage"] as const;
+export type KeyScope = (typeof KEY_SCOPES)[number];
+
+/** One key's own grant (migration 0027). Its limits only make things stricter. */
+export interface KeyGrant {
+  readonly keyId: string;
+  readonly environment: "sandbox" | "live";
+  readonly scopes: readonly KeyScope[];
+  /** Null means no limit beyond the agent's mandates. */
+  readonly limitPerPaymentMinor: bigint | null;
+  readonly limitPerDayMinor: bigint | null;
+  readonly limitRequestsPerMinute: number | null;
+}
+
+/** What the database knows about a key prefix (migrations 0009 and 0027). */
 export interface AgentCredentials {
   readonly agentId: AgentId;
   readonly workspaceId: WorkspaceId;
   readonly apiKeyHash: string;
   readonly status: "active" | "paused";
+  readonly key: KeyGrant;
 }
 
 export interface AgentDirectory {

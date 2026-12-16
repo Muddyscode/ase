@@ -1,7 +1,7 @@
 import { AgentId, WorkspaceId } from "@ase/domain";
 import { describe, expect, it } from "vitest";
-import type { AgentCredentials, KeyHasher } from "../ports";
-import { authenticateAgent } from "./authenticate-agent";
+import type { AgentCredentials, KeyGrant, KeyHasher } from "../ports";
+import { authenticateAgent, keyHasScope } from "./authenticate-agent";
 
 // A stand-in hasher: the real SHA-256 one lives in adapters and is tested there.
 const hasher: KeyHasher = {
@@ -10,11 +10,20 @@ const hasher: KeyHasher = {
 };
 
 const KEY = "ase_sk_AbCdEf123456_0123456789abcdefghijABCDEFGHIJ01";
+const grant: KeyGrant = {
+  keyId: "key_1",
+  environment: "sandbox",
+  scopes: ["receipts:read"],
+  limitPerPaymentMinor: 5000n,
+  limitPerDayMinor: null,
+  limitRequestsPerMinute: 60,
+};
 const creds = (over: Partial<AgentCredentials> = {}): AgentCredentials => ({
   agentId: AgentId("agent_a"),
   workspaceId: WorkspaceId("ws_a"),
   apiKeyHash: hasher.sha256Hex(KEY),
   status: "active",
+  key: grant,
   ...over,
 });
 
@@ -32,7 +41,11 @@ const auth = (found: AgentCredentials | null, seen: string[] = []) =>
 describe("AuthenticateAgent", () => {
   it("accepts the right key, looking it up by its stored prefix", async () => {
     const seen: string[] = [];
-    expect(await auth(creds(), seen)(KEY)).toEqual({ agentId: "agent_a", workspaceId: "ws_a" });
+    expect(await auth(creds(), seen)(KEY)).toEqual({
+      agentId: "agent_a",
+      workspaceId: "ws_a",
+      key: grant,
+    });
     expect(seen).toEqual(["ase_AbCdEf123456"]);
   });
 
@@ -52,5 +65,13 @@ describe("AuthenticateAgent", () => {
 
   it("refuses an unknown prefix", async () => {
     expect(await auth(null)(KEY)).toBeNull();
+  });
+
+  it("carries the key's own scopes, so a route can refuse what the key may not do", async () => {
+    const agent = await auth(creds())(KEY);
+    expect(agent).not.toBeNull();
+    if (agent === null) return;
+    expect(keyHasScope(agent, "receipts:read")).toBe(true);
+    expect(keyHasScope(agent, "payments:create")).toBe(false);
   });
 });

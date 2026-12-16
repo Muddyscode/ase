@@ -7,7 +7,7 @@
  * tell an unknown prefix from a wrong secret.
  */
 import type { AgentId, WorkspaceId } from "@ase/domain";
-import type { AgentDirectory, KeyHasher } from "../ports";
+import type { AgentDirectory, KeyGrant, KeyHasher, KeyScope } from "../ports";
 
 export const KEY_PATTERN = /^ase_sk_([A-Za-z0-9]{12})_([A-Za-z0-9]{32})$/;
 
@@ -19,11 +19,19 @@ export interface AuthenticatedAgent {
   readonly workspaceId: WorkspaceId;
 }
 
+/** An agent signed in with one of its keys, and what that key may do. */
+export interface KeyedAgent extends AuthenticatedAgent {
+  readonly key: KeyGrant;
+}
+
+export const keyHasScope = (agent: KeyedAgent, scope: KeyScope): boolean =>
+  agent.key.scopes.includes(scope);
+
 /** A hash to compare against when the prefix is unknown, so both paths do the same work. */
 const DECOY_HASH = "0".repeat(64);
 
 export function authenticateAgent(directory: AgentDirectory, hasher: KeyHasher) {
-  return async (key: string | null): Promise<AuthenticatedAgent | null> => {
+  return async (key: string | null): Promise<KeyedAgent | null> => {
     if (key === null) return null;
     const match = KEY_PATTERN.exec(key);
     if (match === null) return null;
@@ -33,6 +41,6 @@ export function authenticateAgent(directory: AgentDirectory, hasher: KeyHasher) 
     if (found === null || !ok) return null;
     // A paused agent is still authenticated: its request is recorded and
     // blocked by hard rule 1, which is more useful to the owner than a 401.
-    return { agentId: found.agentId, workspaceId: found.workspaceId };
+    return { agentId: found.agentId, workspaceId: found.workspaceId, key: found.key };
   };
 }

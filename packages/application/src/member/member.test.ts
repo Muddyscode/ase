@@ -131,6 +131,47 @@ describe("authenticateMember", () => {
   });
 });
 
+describe("authenticateMember with a named workspace", () => {
+  const two = {
+    workspacesOf: () =>
+      Promise.resolve([
+        {
+          workspaceId: WorkspaceId("aaaaaaaa-0000-4000-8000-000000000001"),
+          role: "owner" as const,
+        },
+        {
+          workspaceId: WorkspaceId("bbbbbbbb-0000-4000-8000-000000000002"),
+          role: "payer" as const,
+        },
+      ]),
+  };
+  const verifier = { verify: (t: string) => Promise.resolve(t === "good" ? USER : null) };
+  const auth = authenticateMember({ verifier, directory: two });
+
+  it("picks the named workspace and its role, whatever the case", async () => {
+    expect(await auth("good", WorkspaceId("BBBBBBBB-0000-4000-8000-000000000002"))).toEqual({
+      kind: "ok",
+      member: {
+        userId: USER,
+        workspaceId: WorkspaceId("bbbbbbbb-0000-4000-8000-000000000002"),
+        role: "payer",
+      },
+    });
+  });
+
+  it("refuses a workspace the person is not in", async () => {
+    expect(await auth("good", WorkspaceId("cccccccc-0000-4000-8000-000000000003"))).toEqual({
+      kind: "not_in_workspace",
+    });
+  });
+
+  it("still needs a good token first", async () => {
+    expect(await auth("bad", WorkspaceId("aaaaaaaa-0000-4000-8000-000000000001"))).toEqual({
+      kind: "unauthenticated",
+    });
+  });
+});
+
 describe("listInbox", () => {
   const held = (n: number) =>
     intentOf({

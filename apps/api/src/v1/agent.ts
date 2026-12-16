@@ -5,7 +5,7 @@
 import type { AgentPayeesResponse, BudgetResponse } from "@ase/contracts";
 import type { Money } from "@ase/domain";
 import { Hono } from "hono";
-import { agentAuth, type AgentEnv } from "../auth.js";
+import { agentAuth, requireScope, type AgentEnv } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { fail } from "../http.js";
 
@@ -15,8 +15,8 @@ const money = (m: Money) => ({ minor: m.minor.toString(), currency: m.currency }
 export function agentRoutes(deps: ApiDeps): Hono<AgentEnv> {
   const app = new Hono<AgentEnv>();
   // Only these two paths: the router is mounted at /v1, beside other routes.
-  app.use("/budget", agentAuth(deps));
-  app.use("/payees", agentAuth(deps));
+  app.use("/budget", agentAuth(deps), requireScope("payments:create"));
+  app.use("/payees", agentAuth(deps), requireScope("payments:create"));
   app.use("*", async (c, next) => {
     await next();
     c.header("Cache-Control", "no-store");
