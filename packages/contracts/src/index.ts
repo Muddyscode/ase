@@ -9,22 +9,8 @@ export type HealthResponse = z.infer<typeof healthResponse>;
 // ---------------------------------------------------------------------------
 
 export const RAILS = ["card", "transfer", "bill"] as const;
-export const CURRENCIES = ["NGN", "USD"] as const;
-
-/**
- * Minor units as a string: "2000" is $20.00 or N20.00. JSON numbers lose
- * precision above 2^53, and money never passes through a float. Positive,
- * no leading zeros, at most 18 digits (always inside a signed 64-bit integer).
- */
-export const minorUnits = z
-  .string()
-  .regex(/^[1-9][0-9]{0,17}$/, "a positive whole number of minor units, as a string");
-
-export const amount = z.strictObject({
-  minor: minorUnits,
-  currency: z.enum(CURRENCIES),
-});
-export type WireAmount = z.infer<typeof amount>;
+export { CURRENCIES, minorUnits, amount, type WireAmount } from "./money";
+import { CURRENCIES, minorUnits, amount } from "./money";
 
 /**
  * Control characters other than tab, newline and carriage return, and lone
@@ -246,6 +232,9 @@ export const ERROR_CODES = [
   "internal",
   "unavailable",
   "rate_limited",
+  "key_limit_exceeded",
+  "invitation_invalid",
+  "fresh_sign_in_required",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -260,7 +249,7 @@ export type ErrorResponse = z.infer<typeof errorResponse>;
 
 // --- People: the dashboard's routes (ADR 0013) -----------------------------
 
-export const memberRole = z.enum(["owner", "approver"]);
+export const memberRole = z.enum(["owner", "approver", "payer", "finance_viewer", "developer"]);
 
 export const meResponse = z.object({
   userId: z.uuid(),
@@ -477,3 +466,7 @@ export const newKeyResponse = z.object({
   keyCreatedAt: z.iso.datetime(),
 });
 export type NewKeyResponse = z.infer<typeof newKeyResponse>;
+
+// --- The rebuild's API (ADR 0018) ------------------------------------------
+
+export * as v1 from "./v1";
