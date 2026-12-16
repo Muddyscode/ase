@@ -1,13 +1,58 @@
+/** A photograph for the band, with the credit its licence asks for. */
+export interface BandPhoto {
+  src: string;
+  srcSet?: string;
+  width: number;
+  height: number;
+  alt: string;
+  /** Where the photo lives, so a reader can see its author and licence. */
+  page: string;
+  author: string;
+  licence: { name: string; url: string };
+}
+
 /**
- * The full-bleed photo band: "Set it once. Sleep." Until a photograph is
- * chosen, an illustrated Lagos night stands in: a skyline, lit windows and the
- * third mainland bridge, drawn in SVG so it follows the theme.
+ * Third Mainland Bridge at night, seen over the Lagos mainland: the bridge's
+ * lights curve across the lagoon in the same gold the product uses for "paid".
+ * Photo by S.aderogba on Wikimedia Commons (Wiki Loves Monuments 2019),
+ * CC BY-SA 4.0. The credit shows on the band itself.
  */
-export function PhotoBand({ src }: { src?: string }) {
+export const THIRD_MAINLAND_BRIDGE: BandPhoto = {
+  src: "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e0/Third-mainland-bridge-at-night.jpg/1920px-Third-mainland-bridge-at-night.jpg",
+  srcSet: [960, 1920]
+    .map(
+      (w) =>
+        `https://upload.wikimedia.org/wikipedia/commons/thumb/e/e0/Third-mainland-bridge-at-night.jpg/${w}px-Third-mainland-bridge-at-night.jpg ${w}w`,
+    )
+    .join(", "),
+  width: 1920,
+  height: 1280,
+  alt: "Third Mainland Bridge in Lagos at night, its lights curving across the lagoon above the sleeping city",
+  page: "https://commons.wikimedia.org/wiki/File:Third-mainland-bridge-at-night.jpg",
+  author: "S.aderogba",
+  licence: { name: "CC BY-SA 4.0", url: "https://creativecommons.org/licenses/by-sa/4.0/" },
+};
+
+/**
+ * The full-bleed photo band: "Set it once. Sleep." With no photograph, an
+ * illustrated Lagos night stands in: a skyline, lit windows and a bridge,
+ * drawn in SVG.
+ */
+export function PhotoBand({ photo }: { photo?: BandPhoto }) {
   return (
     <section className="photo-band" aria-labelledby="photo-band-title">
-      {src !== undefined ? (
-        <img className="photo-band-img" src={src} alt="" />
+      {photo !== undefined ? (
+        <img
+          className="photo-band-img"
+          src={photo.src}
+          srcSet={photo.srcSet}
+          sizes="100vw"
+          width={photo.width}
+          height={photo.height}
+          alt={photo.alt}
+          loading="lazy"
+          decoding="async"
+        />
       ) : (
         <svg
           className="photo-band-art"
@@ -67,6 +112,12 @@ export function PhotoBand({ src }: { src?: string }) {
         <h2 id="photo-band-title">Set it once. Sleep.</h2>
         <p className="lede">The mandate keeps working at 2 am. You read one summary at 7.</p>
       </div>
+      {photo !== undefined ? (
+        <p className="photo-band-credit">
+          Photo: <a href={photo.page}>{photo.author}</a>, Wikimedia Commons,{" "}
+          <a href={photo.licence.url}>{photo.licence.name}</a>
+        </p>
+      ) : null}
     </section>
   );
 }

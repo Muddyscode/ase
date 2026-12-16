@@ -1,8 +1,16 @@
 import { expect, test } from "@playwright/test";
 
-test("the landing page tells its story in drawings, with no photographs", async ({ page }) => {
+test("the landing page tells its story in drawings and one photograph of Lagos at night", async ({
+  page,
+}) => {
   await page.goto("/");
-  await expect(page.locator("main img")).toHaveCount(0);
+  // The only photograph is Third Mainland Bridge, credited as its licence asks.
+  await expect(page.locator("main img")).toHaveCount(1);
+  await expect(page.locator("main img")).toHaveAttribute("alt", /Third Mainland Bridge/);
+  await expect(page.getByRole("link", { name: "CC BY-SA 4.0" })).toHaveAttribute(
+    "href",
+    "https://creativecommons.org/licenses/by-sa/4.0/",
+  );
   await expect(page.getByRole("img", { name: /globe of dots over Nigeria/ })).toBeVisible();
   // Log in goes to the workspace; the sign-in page sends people back there.
   await expect(page.getByRole("link", { name: "Log in", exact: true }).first()).toHaveAttribute(
