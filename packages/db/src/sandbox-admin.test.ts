@@ -142,7 +142,8 @@ describe("admin functions", () => {
     const m = await db.query("select user_id, role from members where workspace_id = $1", [ws]);
     expect(m.rows).toEqual([{ user_id: asker, role: "owner" }]);
     const mandate = await db.query(
-      "select currency, budget_minor, approval_threshold_minor, payee_rules from mandates where workspace_id = $1",
+      `select m.currency, m.budget_minor, m.approval_threshold_minor, m.payee_rules from mandates m
+       join agents a on a.id = m.agent_id and not a.is_desk where m.workspace_id = $1`,
       [ws],
     );
     expect(mandate.rows).toEqual([
@@ -216,8 +217,12 @@ describe("sandbox controls", () => {
     );
     ws = rows.rows[0]?.workspace_id ?? "";
     agentId =
-      (await db.query<{ id: string }>("select id from agents where workspace_id = $1", [ws]))
-        .rows[0]?.id ?? "";
+      (
+        await db.query<{ id: string }>(
+          "select id from agents where workspace_id = $1 and not is_desk",
+          [ws],
+        )
+      ).rows[0]?.id ?? "";
   });
 
   it("does not let ase_app change a key directly", async () => {
@@ -320,7 +325,7 @@ describe("sandbox controls", () => {
     );
     expect(
       (await db.query("select 1 from agents where workspace_id = $1", [ws])).rows,
-    ).toHaveLength(1);
+    ).toHaveLength(2);
     expect(
       await call("select app.admin_update_sandbox($1, $2, 'resume', null) as ok", [operator, ws]),
     ).toEqual([{ ok: false }]);
