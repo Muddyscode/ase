@@ -4,7 +4,7 @@ import { ConnectPanel } from "../_components/ConnectPanel";
 import { DotGlobe } from "../_components/DotGlobe";
 import { Footer } from "../_components/Footer";
 import { NightTimeline } from "../_components/NightTimeline";
-import { PhotoBand } from "../_components/PhotoBand";
+import { PhotoBand, THIRD_MAINLAND_BRIDGE } from "../_components/PhotoBand";
 import { ReceiptNotification } from "../_components/ReceiptNotification";
 import { ScenarioPlayer } from "../_components/ScenarioPlayer";
 import { ScrollCue } from "../_components/ScrollCue";
@@ -77,7 +77,7 @@ export default function Home() {
           </div>
         </section>
 
-        <PhotoBand />
+        <PhotoBand photo={THIRD_MAINLAND_BRIDGE} />
 
         <section className="section" id="connect" aria-labelledby="connect-title">
           <div className="wrap stack rise">
