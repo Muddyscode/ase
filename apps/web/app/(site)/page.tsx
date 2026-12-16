@@ -23,8 +23,8 @@ export default function Home() {
             <p className="caption hero-caption">Sandbox open. Mock money only.</p>
             <h1>Give it the authority. Go to bed.</h1>
             <p className="lede">
-              Àṣẹ is an agent that pays your business&rsquo;s bills inside a mandate you set, and wakes
-              you only when it should.
+              Àṣẹ is an agent that pays your business&rsquo;s bills inside a mandate you set, and
+              wakes you only when it should.
             </p>
             <div className="actions">
               <Button href="/sign-in">Get sandbox access</Button>
@@ -41,8 +41,8 @@ export default function Home() {
           <div className="wrap stack rise">
             <h2 id="night-title">Bills don&rsquo;t wait for morning.</h2>
             <p className="lede">
-              A restaurant in Port Harcourt, one night. The meter runs low, the diesel supplier calls,
-              and the owner is asleep.
+              A restaurant in Port Harcourt, one night. The meter runs low, the diesel supplier
+              calls, and the owner is asleep.
             </p>
           </div>
           <div className="wrap">
@@ -54,8 +54,8 @@ export default function Home() {
           <div className="wrap stack rise">
             <h2 id="how-title">How Nigerian businesses actually pay.</h2>
             <p className="lede">
-              Four businesses, one night each. Most payments go through on their own, some wait for a
-              tap, and a few are stopped by the rules you wrote.
+              Four businesses, one night each. Most payments go through on their own, some wait for
+              a tap, and a few are stopped by the rules you wrote.
             </p>
           </div>
           <div className="wrap">
@@ -95,7 +95,9 @@ export default function Home() {
         <section className="section" id="built-for" aria-labelledby="built-title">
           <div className="wrap stack rise">
             <h2 id="built-title">Built for the way you run things.</h2>
-            <p className="lede">Choose your business and what you pay for. This is where a mandate would start.</p>
+            <p className="lede">
+              Choose your business and what you pay for. This is where a mandate would start.
+            </p>
           </div>
           <div className="wrap">
             <BuiltFor />

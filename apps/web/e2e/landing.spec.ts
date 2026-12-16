@@ -5,8 +5,13 @@ test("the landing page tells its story in drawings, with no photographs", async 
   await expect(page.locator("main img")).toHaveCount(0);
   await expect(page.getByRole("img", { name: /globe of dots over Nigeria/ })).toBeVisible();
   // Log in goes to the workspace; the sign-in page sends people back there.
-  await expect(page.getByRole("link", { name: "Log in", exact: true }).first()).toHaveAttribute("href", "/app");
-  await expect(page.getByRole("heading", { level: 1, name: "Give it the authority. Go to bed." })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Log in", exact: true }).first()).toHaveAttribute(
+    "href",
+    "/app",
+  );
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Give it the authority. Go to bed." }),
+  ).toBeVisible();
   // The header links to real pages, not to anchors on this one.
   for (const path of ["/product", "/developers", "/pricing", "/security"]) {
     await expect(page.locator(`header a[href="${path}"]`).first()).toBeVisible();
@@ -14,7 +19,17 @@ test("the landing page tells its story in drawings, with no photographs", async 
 });
 
 test("every page the header and footer link to exists", async ({ request }) => {
-  for (const path of ["/product", "/developers", "/pricing", "/security", "/about", "/contact", "/terms", "/privacy", "/status"]) {
+  for (const path of [
+    "/product",
+    "/developers",
+    "/pricing",
+    "/security",
+    "/about",
+    "/contact",
+    "/terms",
+    "/privacy",
+    "/status",
+  ]) {
     const res = await request.get(path);
     expect(res.status(), path).toBe(200);
   }

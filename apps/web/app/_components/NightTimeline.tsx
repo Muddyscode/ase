@@ -3,7 +3,15 @@ import { StatusGlyph } from "./StatusGlyph";
 
 const HOURS = ["9 pm", "11 pm", "1 am", "3 am", "5 am", "7 am"];
 
-function Track({ title, events, failing }: { title: string; events: readonly NightEvent[]; failing: boolean }) {
+function Track({
+  title,
+  events,
+  failing,
+}: {
+  title: string;
+  events: readonly NightEvent[];
+  failing: boolean;
+}) {
   return (
     <div className={`night-track${failing ? " night-track--fail" : ""}`}>
       <p className="night-track-title">{title}</p>
@@ -26,7 +34,10 @@ function Track({ title, events, failing }: { title: string; events: readonly Nig
             <span className="mono night-at">{e.at}</span>
             <span className="night-what">
               <StatusGlyph outcome={e.outcome} />
-              <span className="visually-hidden">{failing ? (e.outcome === "blocked" ? "Lost" : "Missed") : OUTCOME_LABEL[e.outcome]}: </span>
+              <span className="visually-hidden">
+                {failing ? (e.outcome === "blocked" ? "Lost" : "Missed") : OUTCOME_LABEL[e.outcome]}
+                :{" "}
+              </span>
               {e.title}
             </span>
           </li>

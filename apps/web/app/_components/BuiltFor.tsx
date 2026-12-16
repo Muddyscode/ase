@@ -43,7 +43,12 @@ export function BuiltFor() {
           <div className="built-chips">
             {business.spends.map((sp, i) => (
               <label key={sp.id} className="chip">
-                <input type="radio" name="built-spend" checked={i === spend} onChange={() => setSpend(i)} />
+                <input
+                  type="radio"
+                  name="built-spend"
+                  checked={i === spend}
+                  onChange={() => setSpend(i)}
+                />
                 <span>{sp.label}</span>
               </label>
             ))}

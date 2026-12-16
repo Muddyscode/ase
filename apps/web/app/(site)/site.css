@@ -133,6 +133,34 @@
   }
 }
 
+/* On phones the four page links sit on their own row under the logo, so every page is one tap away. */
+@media (max-width: 759px) {
+  .nav-bar .nav {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .nav-bar .nav-links {
+    display: flex;
+    order: 3;
+    width: calc(100% + 28px);
+    margin-inline: -14px;
+    gap: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .nav-bar .nav-links::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nav-bar .nav-links a {
+    font-size: 15px;
+    padding: 6px 14px;
+    white-space: nowrap;
+  }
+}
+
 /* Hero */
 
 .hero {
@@ -1343,11 +1371,8 @@
   position: absolute;
   inset: 0;
   opacity: 0.12;
-  background-image: repeating-linear-gradient(
-      45deg,
-      var(--text) 0 1px,
-      transparent 1px 22px
-    ),
+  background-image:
+    repeating-linear-gradient(45deg, var(--text) 0 1px, transparent 1px 22px),
     repeating-linear-gradient(-45deg, var(--text) 0 1px, transparent 1px 22px);
   mask-image: radial-gradient(closest-side at 60% 60%, #000, transparent);
 }

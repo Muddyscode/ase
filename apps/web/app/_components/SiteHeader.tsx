@@ -21,7 +21,11 @@ export function SiteHeader({ current }: { current?: string }) {
         </a>
         <nav className="nav-links" aria-label="Pages">
           {SITE_NAV.map((n) => (
-            <a key={n.href} href={n.href} {...(current === n.href ? { "aria-current": "page" } : {})}>
+            <a
+              key={n.href}
+              href={n.href}
+              {...(current === n.href ? { "aria-current": "page" } : {})}
+            >
               {n.label}
             </a>
           ))}

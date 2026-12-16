@@ -67,7 +67,10 @@ export function Footer({ close = true }: { close?: boolean }) {
                 const external = item.href.startsWith("http");
                 return (
                   <li key={item.label}>
-                    <a href={item.href} {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
+                    <a
+                      href={item.href}
+                      {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                    >
                       {item.label}
                     </a>
                   </li>
@@ -80,11 +83,17 @@ export function Footer({ close = true }: { close?: boolean }) {
 
       <div className="wrap footer-bottom">
         <span className="footer-legal">
-          Àṣẹ is software, not a bank. Live payments will move through licensed partners. The sandbox
-          moves no real money. Made in Nigeria, 2026.
+          Àṣẹ is software, not a bank. Live payments will move through licensed partners. The
+          sandbox moves no real money. Made in Nigeria, 2026.
         </span>
         <span className="footer-tools">
-          <a className="icon-button" href={REPO} target="_blank" rel="noopener noreferrer" aria-label="Àṣẹ on GitHub">
+          <a
+            className="icon-button"
+            href={REPO}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Àṣẹ on GitHub"
+          >
             <GitHubIcon />
           </a>
           <ThemeToggle />

@@ -59,7 +59,12 @@ export function ScenarioPlayer() {
   }
 
   function onKeyDown(e: KeyboardEvent) {
-    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    const step =
+      e.key === "ArrowRight" || e.key === "ArrowDown"
+        ? 1
+        : e.key === "ArrowLeft" || e.key === "ArrowUp"
+          ? -1
+          : 0;
     if (step === 0) return;
     e.preventDefault();
     const next = (active + step + SCENARIOS.length) % SCENARIOS.length;
@@ -71,7 +76,13 @@ export function ScenarioPlayer() {
 
   return (
     <div className="player rise" ref={root}>
-      <div className="player-list" role="tablist" aria-label="Businesses" aria-orientation="vertical" onKeyDown={onKeyDown}>
+      <div
+        className="player-list"
+        role="tablist"
+        aria-label="Businesses"
+        aria-orientation="vertical"
+        onKeyDown={onKeyDown}
+      >
         {SCENARIOS.map((s, i) => (
           <button
             key={s.id}
@@ -98,22 +109,33 @@ export function ScenarioPlayer() {
             )}
           </button>
         ))}
-        <button type="button" className="link-button player-pause" onClick={() => setPaused(!paused)} hidden={still}>
+        <button
+          type="button"
+          className="link-button player-pause"
+          onClick={() => setPaused(!paused)}
+          hidden={still}
+        >
           {paused ? "Play" : "Pause"}
         </button>
       </div>
 
-      <div className="player-stage" role="tabpanel" id={`scene-${scene.id}`} aria-labelledby={`scene-tab-${scene.id}`}>
+      <div
+        className="player-stage"
+        role="tabpanel"
+        id={`scene-${scene.id}`}
+        aria-labelledby={`scene-tab-${scene.id}`}
+      >
         <div className="player-head">
           <p className="player-agent">{scene.agent}</p>
           <p className="player-line">{scene.line}</p>
-          <p className="mono player-budget">
-            Mandate: {amountOf(scene.budgetKobo, "NGN")} a month
-          </p>
+          <p className="mono player-budget">Mandate: {amountOf(scene.budgetKobo, "NGN")} a month</p>
         </div>
         <ol className="player-feed" aria-live="polite">
           {scene.payments.slice(0, visible).map((p) => (
-            <li key={`${scene.id}-${p.at}-${p.payee}`} className={`feed-row feed-row--${p.outcome}`}>
+            <li
+              key={`${scene.id}-${p.at}-${p.payee}`}
+              className={`feed-row feed-row--${p.outcome}`}
+            >
               <span className="mono feed-at">{p.at}</span>
               <span className="feed-payee">{p.payee}</span>
               <span className="mono feed-amount">{amountOf(p.minor, p.currency)}</span>
