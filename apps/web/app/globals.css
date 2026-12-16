@@ -1,13 +1,15 @@
 /*
  * Àṣẹ landing page. Colours mirror packages/ui/tokens.ts (a test checks they match).
  *
- * Type scale, and nothing else: 72 (hero) / 48 (sections) / 24 (cards, drawer)
- * / 18 (body) / 17 (card and button text) / 16 (code, small mono).
- * - Two families: Geist Sans for everything, Geist Mono for money and code.
- * - Weights: 400 body, 500 headings. Upright only.
- * - Bigger type, tighter tracking and tighter line height.
- * - One gap inside a group (--gap), one gap between groups (--space).
- * - Vermilion marks decisions only: the seal's dot, the underdots, "Àṣẹ granted."
+ * Type scale (redesign, 16 Dec 2026): 72 / 48 / 32 / 20 / 18 body / 13 captions.
+ * - Two families: Inter for everything, Geist Mono for money and code.
+ * - Tracking tightens as type grows: 72 at -0.04em, 48 at -0.03em,
+ *   32 at -0.02em, 20 at -0.01em. Captions are 13px, sentence case.
+ * - 8px spacing scale. Sections 128px apart on desktop, 80px on phones;
+ *   48px from a heading to its content; 24px between items.
+ * - Status is colour plus a shape plus a word, never a dot alone:
+ *   kola gold tick "Paid", indigo clock "Waited", clay bar "Blocked".
+ * - Vermilion still marks decisions only: the seal's dot, the underdots.
  */
 
 :root,
@@ -26,6 +28,13 @@
   /* Money moving, on indigo: the globe's route, the failover's payment. */
   --brass: #b98a3e;
   --vermilion: #d7391f;
+  /* Status colours. Waiting uses a lighter indigo on dark so it can be read;
+     the token itself (#2e3a8c) is the light-theme value. */
+  --paid: #e8b04a;
+  --wait: #8d9aff;
+  --blocked: #d9553f;
+  --dusk-a: #5b6cff;
+  --dusk-b: #f08a5d;
   --button-bg: #eee7d8;
   --button-text: #0d1230;
   --button-hover: #ffffff;
@@ -46,6 +55,9 @@
   --button-hover: #161d45;
   --scrim: rgb(13 18 48 / 0.35);
   --brass: var(--brass-ink);
+  --paid: #9a6a12;
+  --wait: #2e3a8c;
+  --blocked: #b53a26;
   color-scheme: light;
 }
 
@@ -64,15 +76,18 @@
     --button-hover: #161d45;
     --scrim: rgb(13 18 48 / 0.35);
     --brass: var(--brass-ink);
+    --paid: #9a6a12;
+    --wait: #2e3a8c;
+    --blocked: #b53a26;
     color-scheme: light;
   }
 }
 
 :root {
-  --sans: var(--font-geist-sans), system-ui, sans-serif;
+  --sans: var(--font-inter), system-ui, sans-serif;
   --mono: var(--font-geist-mono), ui-monospace, monospace;
   --gap: 24px;
-  --space: clamp(112px, 13vw, 176px);
+  --space: clamp(80px, 11vw, 128px);
   --gutter: clamp(20px, 4vw, 40px);
   --max: 1200px;
   /* Distance from the screen edge to the content column, for full-bleed rows. */
@@ -136,19 +151,25 @@ h3 {
 h1 {
   font-size: clamp(44px, 7vw, 72px);
   line-height: 1.02;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.04em;
 }
 
 h2 {
   font-size: clamp(34px, 4.6vw, 48px);
   line-height: 1.08;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.03em;
 }
 
 h3 {
   font-size: 24px;
   line-height: 1.2;
   letter-spacing: -0.02em;
+}
+
+.caption {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
 }
 
 strong {
@@ -343,6 +364,51 @@ button {
 
 .button:hover::before {
   transform: scaleX(1);
+}
+
+/* A soft light that follows the pointer (--px and --py come from ButtonGlow). */
+.button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: radial-gradient(
+    120px circle at var(--px, 50%) var(--py, 50%),
+    color-mix(in srgb, var(--dusk-a) 30%, transparent),
+    transparent 70%
+  );
+  opacity: 0;
+  transition: opacity 240ms var(--ease);
+  pointer-events: none;
+}
+
+.button:hover::after {
+  opacity: 1;
+}
+
+/* The label slides up and a copy slides in from below. */
+.button-label {
+  position: relative;
+  display: inline-grid;
+  overflow: hidden;
+}
+
+.button-label > span {
+  grid-area: 1 / 1;
+  transition: transform 360ms var(--ease);
+}
+
+.button-label > span + span {
+  transform: translateY(110%);
+}
+
+.button:hover .button-label > span:first-child {
+  transform: translateY(-110%);
+}
+
+.button:hover .button-label > span + span {
+  transform: none;
 }
 
 .button:active {
@@ -1029,7 +1095,7 @@ button {
   transform: translate(-50%, 0.06em);
 }
 
-/* Preloader: the seal closes once, then the curtain lifts. Under a second. */
+/* Preloader: the seal closes once, then the curtain lifts. Under 1.2 seconds. */
 
 .preloader {
   position: fixed;
@@ -1078,7 +1144,7 @@ button {
   }
 }
 
-/* Once per tab. */
+/* Once, on the first visit. */
 :root[data-seen] .preloader {
   display: none;
 }

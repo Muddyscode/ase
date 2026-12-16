@@ -1,7 +1,20 @@
 import type { ReactNode } from "react";
 import { ArrowIcon } from "./Icons";
 
-/** A link styled as a button. The hover fill and arrow nudge live in globals.css. */
+/**
+ * The label twice: on hover the first slides up and the copy slides in from
+ * below (globals.css). Screen readers hear it once.
+ */
+function Label({ children }: { children: ReactNode }) {
+  return (
+    <span className="button-label">
+      <span>{children}</span>
+      <span aria-hidden="true">{children}</span>
+    </span>
+  );
+}
+
+/** A link styled as a button. The hover fill, glow and arrow nudge live in globals.css. */
 export function Button({
   href,
   children,
@@ -19,7 +32,7 @@ export function Button({
       href={href}
       {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
     >
-      <span className="button-label">{children}</span>
+      <Label>{children}</Label>
       <ArrowIcon className="button-arrow" />
     </a>
   );
@@ -39,7 +52,7 @@ export function ActionButton({
 }) {
   return (
     <button type="button" className={`button button--${variant}`} onClick={onClick}>
-      <span className="button-label">{children}</span>
+      <Label>{children}</Label>
       {arrow && <ArrowIcon className="button-arrow" />}
     </button>
   );
