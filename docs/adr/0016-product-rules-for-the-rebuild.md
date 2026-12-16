@@ -1,7 +1,7 @@
 # ADR 0016: Product rules for the rebuild
 
-- Status: Proposed (2026-12-16). Waiting for your approval and your answers
-  in section 4. No code is written for this ADR until you approve it.
+- Status: Accepted (2026-12-16). You approved these rules and took option
+  (a) for all five questions in section 4.
 - Builds on: ADR 0003 (mandates and hard rules), ADR 0005 (schema, RLS,
   members), ADR 0007 (the intent check), ADR 0013 (sign-in and dashboard),
   ADR 0014 (developer access), ADR 0015 (the admin console)
@@ -273,7 +273,7 @@ is the new `apps/console`.
 Today's `/app/admin` page goes away once the console app is live. The
 business home (`/app` for a business) opens the payments desk.
 
-## 4. Questions for you (my pick first)
+## 4. Questions, with your answers (all five: option a)
 
 - **Q1. Changing a workspace's kind.** (a) The owner can change it until
   the first live payment, then only the Àṣẹ team. (b) Never, after
