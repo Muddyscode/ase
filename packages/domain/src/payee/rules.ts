@@ -15,6 +15,13 @@ import { MAX_SAVED_PAYEES_IN_RULE, MAX_TAGS, validTags, type Payee, type PayeeId
 export interface SavedPayeeRule {
   readonly payeeIds: readonly PayeeId[];
   readonly tags: readonly string[];
+  /**
+   * Every payee the workspace has saved. Only the payments desk's mandate
+   * may say this (ADR 0017, D1; the database refuses it on any other
+   * agent). The first payment to a new payee still needs a person (ADR 0016,
+   * rule 13).
+   */
+  readonly everySaved?: true;
 }
 
 export interface PayeeRules {
@@ -57,7 +64,14 @@ function validMerchantRule(value: unknown): MerchantRule {
 
 function validSavedRule(rail: string, value: unknown): SavedPayeeRule {
   if (typeof value !== "object" || value === null) problem(`${rail} must be a payee rule`);
-  const { payeeIds, tags } = value as { payeeIds?: unknown; tags?: unknown };
+  const { payeeIds, tags, everySaved } = value as {
+    payeeIds?: unknown;
+    tags?: unknown;
+    everySaved?: unknown;
+  };
+  if (everySaved !== undefined && everySaved !== true) {
+    problem(`${rail} everySaved can only be true`);
+  }
   if (!Array.isArray(payeeIds)) problem(`${rail} payeeIds must be a list`);
   const ids: unknown[] = payeeIds;
   if (ids.length > MAX_SAVED_PAYEES_IN_RULE) {
@@ -73,6 +87,12 @@ function validSavedRule(rail: string, value: unknown): SavedPayeeRule {
     outTags = validTags("tags", tags, MAX_TAGS);
   } catch (error) {
     return problem(`${rail} ${(error as Error).message}`);
+  }
+  if (everySaved === true) {
+    if (outIds.length > 0 || outTags.length > 0) {
+      problem(`${rail} names every saved payee, so it lists no payees or tags`);
+    }
+    return Object.freeze({ payeeIds: Object.freeze(outIds), tags: outTags, everySaved: true });
   }
   if (outIds.length === 0 && outTags.length === 0) {
     problem(`${rail} needs at least one payee or tag`);
@@ -105,7 +125,8 @@ export function validatePayeeRules(value: unknown, currency: Currency): PayeeRul
   return Object.freeze(out);
 }
 
-/** Whether a saved payee is named by the rule, by id or by one of its tags. */
+/** Whether a saved payee is named by the rule: every one, by id, or by one of its tags. */
 export function savedPayeeAllowed(rule: SavedPayeeRule, payee: Payee): boolean {
+  if (rule.everySaved === true) return true;
   return rule.payeeIds.includes(payee.id) || payee.tags.some((t) => rule.tags.includes(t));
 }
