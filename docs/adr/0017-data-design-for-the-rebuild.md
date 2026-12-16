@@ -1,6 +1,7 @@
 # ADR 0017: Data design for the rebuild
 
-- Status: Proposed (2026-12-16). Waiting for your approval.
+- Status: Accepted (2026-12-16). You took option (a) for all three
+  questions in section 4.
 - Builds on: ADR 0016 (product rules, accepted), ADR 0002 (money and
   ledger), ADR 0003 (mandates), ADR 0005 (schema, RLS, members), ADR 0015
   (the admin console)
@@ -208,7 +209,7 @@ Rules 24, 44 to 48.
   `created_at`. Pauses, role changes, invitations, ladder changes, key
   changes and uploads are written here. The app's activity screen reads it.
 
-## 4. Questions for you (my pick is first in each)
+## 4. Questions for you (you took option (a) for all three)
 
 - **D1. Payments that a person prepares on the desk.** Today every intent
   belongs to an agent and a mandate, and Units 1 to 12 rely on that.
