@@ -247,7 +247,9 @@ export function postgresAgentKeyStore(db: Database): AgentKeyStore {
     async agents(workspaceId) {
       const rows = await db.transaction(async (tx) => {
         await tx.query("select set_config('app.workspace_id', $1, true)", [workspaceId]);
-        // The payments desk (0028) has no key, so it is not listed here.
+        // The payments desk (0028) is the only agent without a key, so it is
+        // left out by its missing key. Reading is_desk instead would break on
+        // a database that does not have 0028 yet.
         return tx.query<{
           id: string;
           name: string;
@@ -256,7 +258,7 @@ export function postgresAgentKeyStore(db: Database): AgentKeyStore {
           key_created_at: string;
         }>(
           `select id, name, status, key_prefix, ${ms("key_created_at")} as key_created_at
-           from public.agents where workspace_id = $1::uuid and not is_desk
+           from public.agents where workspace_id = $1::uuid and key_prefix is not null
            order by created_at, id`,
           [workspaceId],
         );
