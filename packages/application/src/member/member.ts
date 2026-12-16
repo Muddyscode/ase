@@ -8,7 +8,7 @@
  *   memberAction        the first answer to an Idempotency-Key, kept
  *   expireHeldIntents   held intents older than 24 hours expire (Q4 a)
  */
-import { IntentId, instant, type Instant } from "@ase/domain";
+import { IntentId, instant, type Instant, type WorkspaceId } from "@ase/domain";
 import type { Clock } from "../ports";
 import type { ExecutionStore, StoredAttempt, StoredCard, StoredSettlement } from "../rails/ports";
 import type {
@@ -38,20 +38,37 @@ export type MemberAuthResult =
   | { readonly kind: "unauthenticated" }
   /** A good token for someone who is in no workspace. */
   | { readonly kind: "not_a_member" }
-  /** In two workspaces: not handled yet (ADR 0013, A3). */
+  /** The X-Workspace header names a workspace this person is not in. */
+  | { readonly kind: "not_in_workspace" }
+  /** In two or more workspaces and the request did not say which. */
   | { readonly kind: "ambiguous" };
 
+/**
+ * ADR 0018, Q3 (a): a person in more than one workspace names it in the
+ * X-Workspace header. With no header, someone in exactly one workspace gets
+ * that one, so a client that does not send the header keeps working.
+ */
 export function authenticateMember(deps: {
   readonly verifier: TokenVerifier;
   readonly directory: MemberDirectory;
 }) {
-  return async (token: string | null): Promise<MemberAuthResult> => {
+  return async (
+    token: string | null,
+    workspace: WorkspaceId | null = null,
+  ): Promise<MemberAuthResult> => {
     if (token === null || token.length === 0 || token.length > 8192) {
       return { kind: "unauthenticated" };
     }
     const userId = await deps.verifier.verify(token);
     if (userId === null) return { kind: "unauthenticated" };
     const rows = await deps.directory.workspacesOf(userId);
+    if (rows.length === 0) return { kind: "not_a_member" };
+    if (workspace !== null) {
+      const wanted = workspace.toLowerCase();
+      const row = rows.find((r) => r.workspaceId.toLowerCase() === wanted);
+      if (row === undefined) return { kind: "not_in_workspace" };
+      return { kind: "ok", member: { userId, workspaceId: row.workspaceId, role: row.role } };
+    }
     const [first, second] = rows;
     if (first === undefined) return { kind: "not_a_member" };
     if (second !== undefined) return { kind: "ambiguous" };
