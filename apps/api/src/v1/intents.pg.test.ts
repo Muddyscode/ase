@@ -40,7 +40,7 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("on real Postg
     await Promise.all([owner.end(), ...pools.map((p) => p.end())]);
   });
 
-  async function makeAgent(): Promise<{ key: string; agentId: string }> {
+  async function makeAgent(ws = workspaceId): Promise<{ key: string; agentId: string }> {
     const twelve = randomUUID().replaceAll("-", "").slice(0, 12);
     const key = `ase_sk_${twelve}_${randomUUID().replaceAll("-", "")}`;
     const agentId = randomUUID();
@@ -48,7 +48,7 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("on real Postg
       await tx.query(
         `insert into agents (id, workspace_id, name, api_key_hash, key_prefix)
          values ($1, $2, 'Race agent', $3, $4)`,
-        [agentId, workspaceId, createHash("sha256").update(key).digest("hex"), `ase_${twelve}`],
+        [agentId, ws, createHash("sha256").update(key).digest("hex"), `ase_${twelve}`],
       );
       // $400 a month, $200 cap, approval above $100.
       await tx.query(
@@ -58,7 +58,7 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("on real Postg
          values ($1, $2, 1, 'Keep our infrastructure paid', 'USD', 'month', 40000, 20000,
            10000, '{"card": {"mode": "allow", "merchants": ["vercel.com"]}}', 60,
            now() - interval '1 day')`,
-        [workspaceId, agentId],
+        [ws, agentId],
       );
       // Earlier payments 40 days ago, so the first-payment anomaly check
       // (ADR 0007) does not send every payment to a person.
@@ -69,7 +69,7 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("on real Postg
            select $1, $2, id, $3, $4, 'card', $5, 'USD', 'vercel.com', 'Earlier', 'Earlier',
              'approved', now() - interval '40 days'
            from mandates where agent_id = $2`,
-          [workspaceId, agentId, randomUUID(), "0".repeat(64), minor],
+          [ws, agentId, randomUUID(), "0".repeat(64), minor],
         );
       }
     });
@@ -255,5 +255,23 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("on real Postg
       [agentId],
     );
     expect(rows[0]?.n).toBe("1");
+  });
+
+  it("reads a pause inside the deciding transaction, under the app's row security (rule 21)", async () => {
+    // Its own workspace, so the pause reaches no other test.
+    const ws = randomUUID();
+    const userId = randomUUID();
+    await owner.query("insert into workspaces (id, name) values ($1, 'Pause test')", [ws]);
+    await owner.query("insert into auth.users (id) values ($1)", [userId]);
+    const { key } = await makeAgent(ws);
+    await owner.query(
+      "insert into pause_events (workspace_id, action, by_user) values ($1, 'pause', $2)",
+      [ws, userId],
+    );
+    const res = await post(0, key, "2000", randomUUID());
+    expect(res.status).toBe(201);
+    const body = intentResponse.parse(await res.json());
+    expect(body.status).toBe("awaiting_approval");
+    expect(body.decision?.checks.at(-1)?.rule).toBe("workspace_paused");
   });
 });

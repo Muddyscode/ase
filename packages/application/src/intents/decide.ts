@@ -22,6 +22,7 @@ import {
   periodWindow,
   skippedAnomalies,
   statusForOutcome,
+  withPause,
   type AgentState,
   type AnomalyResult,
   type FxQuote,
@@ -343,7 +344,11 @@ export async function finishEvaluation(
     hard.outcome === "block" ? skippedAnomalies() : await anomaliesFor(tx, request, now, intent.id);
   const fx = fxFor(request, hard.outcome, rate, now);
   if (fx.unavailable !== null && fx.unavailable !== "not_quoted") onFxUnavailable?.(fx.unavailable);
-  const decision = mergeDecision(hard, asked, anomaly, fx.check);
+  // A pause in force now, when the decision is written, counts (rule 21).
+  const decision = withPause(
+    mergeDecision(hard, asked, anomaly, fx.check),
+    await tx.pauseState(now),
+  );
   return tx.finishEvaluation(
     intent,
     statusForOutcome(decision.outcome),

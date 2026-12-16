@@ -229,6 +229,12 @@ export {
   type DecisionCheckName,
 } from "./policy/merge";
 export {
+  withPause,
+  workspacePausedCheck,
+  type PauseState,
+  type WorkspacePausedCheck,
+} from "./policy/pause-check";
+export {
   HEADROOM_FULL_MULTIPLE,
   InvalidProviderIdError,
   LATENCY_CEILING_MS,

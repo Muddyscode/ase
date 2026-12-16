@@ -21,6 +21,7 @@ import {
   type IntentMatchCheck,
 } from "./intent-check";
 import { fxOutcome, type FxRateCheck } from "./fx-check";
+import type { WorkspacePausedCheck } from "./pause-check";
 import { strictest, type Outcome } from "./outcome";
 
 /**
@@ -35,11 +36,16 @@ export const DECISION_CHECKS = [
 ] as const;
 export type DecisionCheckName = (typeof DECISION_CHECKS)[number];
 
-export type DecisionCheck = CheckResult | IntentMatchCheck | AnomalyCheck | FxRateCheck;
+/** The thirteen, plus `workspace_paused` after them while a workspace is paused. */
+export type DecisionCheck =
+  CheckResult | IntentMatchCheck | AnomalyCheck | FxRateCheck | WorkspacePausedCheck;
 
 export interface Decision {
   readonly outcome: Outcome;
-  /** All thirteen checks, in DECISION_CHECKS order. */
+  /**
+   * All thirteen checks, in DECISION_CHECKS order, then `workspace_paused`
+   * if the workspace was paused (see pause-check.ts).
+   */
   readonly checks: readonly DecisionCheck[];
 }
 
@@ -76,13 +82,29 @@ export function mergeDecision(
 
 /**
  * A later FX check on an existing decision (ADR 0008, 2.7): the `fx_rate`
- * entry is replaced (or added, for a decision stored before Unit 7) and the
- * outcome can only stay the same or become stricter.
+ * entry is replaced where it stands (or added after the twelve, for a
+ * decision stored before Unit 7) and the outcome can only stay the same or
+ * become stricter.
  */
 export function withFxCheck(decision: Decision, fx: FxRateCheck): Decision {
-  const others = decision.checks.filter((c) => c.rule !== "fx_rate");
+  const at = decision.checks.findIndex((c) => c.rule === "fx_rate");
+  const checks =
+    at >= 0
+      ? decision.checks.map((c, i) => (i === at ? fx : c))
+      : insertBeforePause(decision.checks, fx);
   return Object.freeze({
     outcome: strictest(decision.outcome, fxOutcome(fx)),
-    checks: Object.freeze([...others, fx]),
+    checks: Object.freeze(checks),
   });
+}
+
+/** Keep `workspace_paused` last, after anything added to an older decision. */
+function insertBeforePause(
+  checks: readonly DecisionCheck[],
+  added: DecisionCheck,
+): DecisionCheck[] {
+  const paused = checks.findIndex((c) => c.rule === "workspace_paused");
+  return paused < 0
+    ? [...checks, added]
+    : [...checks.slice(0, paused), added, ...checks.slice(paused)];
 }

@@ -20,6 +20,7 @@ import type {
   Payee,
   PayeeId,
   PayeeKind,
+  PauseState,
   PeriodWindow,
   Rail,
   WorkspaceId,
@@ -146,6 +147,8 @@ export interface CachedIntentCheck {
 export interface IntentTransaction {
   /** Lock the agent's row until commit; null if no such agent in this workspace. */
   lockAgent(agentId: AgentId): Promise<AgentState | null>;
+  /** The workspace's pause at `now` (app.pause_state, 0020); null when it is running. */
+  pauseState(now: Instant): Promise<PauseState | null>;
   findByIdempotencyKey(agentId: AgentId, key: string): Promise<StoredIntent | null>;
   /**
    * The mandate the policy should judge: the highest version that has
