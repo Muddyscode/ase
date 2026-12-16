@@ -30,6 +30,7 @@ import {
   type Rail,
   type SpendRequest,
   type WorkspaceId,
+  withPause,
 } from "@ase/domain";
 import type {
   ClaudeMeter,
@@ -39,6 +40,7 @@ import type {
   IntentChecker,
   IntentQuestion,
   IntentStore,
+  KeyGrant,
   KeyHasher,
   StoredIntent,
   Timer,
@@ -58,9 +60,12 @@ import {
   questionHash,
   quoteToStore,
 } from "./decide";
+import { overPerPaymentLimit } from "./key-limits";
 
 export interface SubmitCommand {
   readonly agent: AuthenticatedAgent;
+  /** The key the agent signed in with, for its limits (rule 41). None: no key limits. */
+  readonly key?: KeyGrant;
   readonly idempotencyKey: string;
   /** SHA-256 of the canonical request body, computed at the edge. */
   readonly requestHash: string;
@@ -82,7 +87,12 @@ export type SubmitResult =
   | { readonly kind: "evaluating"; readonly intent: StoredIntent }
   | { readonly kind: "key_reused" }
   /** A sandbox made its daily number of intents (ADR 0015, rule 14). A replay is still answered. */
-  | { readonly kind: "daily_limit"; readonly limit: number };
+  | { readonly kind: "daily_limit"; readonly limit: number }
+  /**
+   * Above the key's per-payment limit (ADR 0018, 4.1): refused before the
+   * engine and not recorded. Both amounts in kobo. A replay is still answered.
+   */
+  | { readonly kind: "key_limit"; readonly limitMinor: bigint; readonly amountMinor: bigint };
 
 /** A use-case input that cannot be judged (the API validated it, so this is a bug). */
 export class InvalidSubmitCommandError extends Error {}
@@ -168,6 +178,9 @@ export function submitSpendIntent(deps: SubmitDeps) {
       if (limit !== null) return { done: { kind: "daily_limit", limit } };
 
       const amount = Money.of(cmd.amountMinor, cmd.currency);
+      const over = overPerPaymentLimit(cmd.key?.limitPerPaymentMinor ?? null, amount, rate, now);
+      if (over !== null) return { done: { kind: "key_limit", ...over } };
+
       const request = toSpendRequest(cmd, amount);
       const { mandate, payee, hard } = await judge(tx, agent, request, now, null);
       const base = {
@@ -187,11 +200,9 @@ export function submitSpendIntent(deps: SubmitDeps) {
       // A hard block is final: Claude is not asked (A1).
       if (hard.outcome === "block" || mandate === null) {
         const fxStep = fxFor(request, "block", rate, now);
-        const decision = mergeDecision(
-          hard,
-          SKIPPED_INTENT_CHECK,
-          skippedAnomalies(),
-          fxStep.check,
+        const decision = withPause(
+          mergeDecision(hard, SKIPPED_INTENT_CHECK, skippedAnomalies(), fxStep.check),
+          await tx.pauseState(now),
         );
         const intent = await tx.record({
           ...base,
@@ -209,7 +220,10 @@ export function submitSpendIntent(deps: SubmitDeps) {
         const anomaly = await anomaliesFor(tx, request, now, null);
         const fxStep = fxFor(request, hard.outcome, rate, now);
         if (fxStep.unavailable !== null) onFxUnavailable?.(fxStep.unavailable);
-        const decision = mergeDecision(hard, check, anomaly, fxStep.check);
+        const decision = withPause(
+          mergeDecision(hard, check, anomaly, fxStep.check),
+          await tx.pauseState(now),
+        );
         const intent = await tx.record({
           ...base,
           path: decisionPath(decision.outcome),
