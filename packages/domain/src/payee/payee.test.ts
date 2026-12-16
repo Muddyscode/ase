@@ -93,9 +93,31 @@ describe("payee rules", () => {
     ["transfer rule with a deny mode", { transfer: { mode: "deny", merchants: [] } }, "NGN"],
     ["bad tag", { bill: { payeeIds: [], tags: ["Power Bills"] } }, "NGN"],
     ["blank payee id", { bill: { payeeIds: [" "], tags: [] } }, "NGN"],
+    [
+      "everySaved that is not true",
+      { transfer: { payeeIds: [], tags: [], everySaved: false } },
+      "NGN",
+    ],
+    [
+      "everySaved beside a list",
+      { transfer: { payeeIds: ["a"], tags: [], everySaved: true } },
+      "NGN",
+    ],
   ];
   it.each(problems)("refuses %s", (_name, rules, currency) => {
     expect(() => validatePayeeRules(rules, currency)).toThrow();
+  });
+
+  it("lets the payments desk name every saved payee", () => {
+    const rules = validatePayeeRules(
+      { transfer: { payeeIds: [], tags: [], everySaved: true } },
+      "NGN",
+    );
+    expect(rules.transfer?.everySaved).toBe(true);
+    if (rules.transfer === undefined) throw new Error("no transfer rule");
+    expect(savedPayeeAllowed(rules.transfer, rider({ id: PayeeId("payee_x"), tags: [] }))).toBe(
+      true,
+    );
   });
 
   it("keeps the payee and workspace fixtures consistent", () => {
