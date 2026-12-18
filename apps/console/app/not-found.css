@@ -1,0 +1,155 @@
+/*
+ * Not found (screen 12). An open seal that never quite closes: the ring
+ * drifts round with its gap, and the dot sits just off centre.
+ */
+
+.nf {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  padding: 24px var(--gutter, 24px) 48px;
+  background: var(--indigo);
+  color: var(--bone);
+}
+
+.nf-home {
+  justify-self: start;
+  color: var(--bone);
+  text-decoration: none;
+  border-radius: 8px;
+}
+
+.nf-home .wordmark {
+  font-size: 26px;
+}
+
+.nf-body {
+  place-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.nf-seal {
+  width: 96px;
+  height: 96px;
+  margin-bottom: 12px;
+  overflow: visible;
+}
+
+.nf-ring {
+  fill: none;
+  stroke: var(--brass);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 82 18;
+  transform-origin: 50px 50px;
+  animation: nf-drift 9s linear infinite;
+}
+
+.nf-dot {
+  fill: var(--seal);
+  transform: translate(6px, -4px);
+  animation: nf-settle 2.4s var(--ease, ease) infinite alternate;
+}
+
+.nf h1 {
+  font-size: clamp(32px, 4.4vw, 44px);
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+}
+
+.nf p {
+  color: var(--ash);
+}
+
+.nf-link {
+  margin-top: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--bone);
+  color: var(--indigo);
+  text-decoration: none;
+  font-weight: 500;
+  transition: background-color 160ms var(--ease, ease);
+}
+
+.nf-link:hover {
+  background: #ffffff;
+}
+
+.nf-link:focus-visible {
+  outline: 2px solid var(--bone);
+  outline-offset: 3px;
+}
+
+.nf-link svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 160ms var(--ease, ease);
+}
+
+.nf-link:hover svg {
+  transform: translateX(3px);
+}
+
+@keyframes nf-drift {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes nf-settle {
+  to {
+    transform: translate(2px, -1px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nf-ring,
+  .nf-dot {
+    animation: none;
+  }
+  .nf-link svg {
+    transition: none;
+  }
+}
+
+/* The wordmark, as the public site draws it. */
+
+.wordmark {
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.underdot {
+  position: relative;
+}
+
+.underdot::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -0.16em;
+  width: 0.15em;
+  height: 0.15em;
+  border-radius: 50%;
+  background: var(--seal);
+  transform: translateX(-50%);
+}
+
+.nf p {
+  font-size: 18px;
+}
