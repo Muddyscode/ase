@@ -84,6 +84,9 @@ async function keyWith(scopes: readonly string[]): Promise<string> {
 }
 
 async function notice(user: string, title: string, ws: SeededWorkspace = a): Promise<string> {
+  // 0025 stamps the time itself. A short wait keeps two notices from
+  // sharing a millisecond, which would leave their order to their ids.
+  await new Promise((resolve) => setTimeout(resolve, 3));
   const rows = await db.query<{ id: string }>(
     `insert into notifications (workspace_id, user_id, kind, title, body)
      values ($1, $2, 'product_news', $3, 'Something new in the app.') returning id`,

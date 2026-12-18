@@ -42,3 +42,10 @@
 
 - application 294 (+3), api 198 (+6 skipped) including 6 new PGlite
   tests. Typecheck and lint clean; prettier clean.
+
+## Fix after review
+
+- The notices list now orders and compares at millisecond precision, the
+  precision its cursor carries, as the approvals inbox already did. Before,
+  two notices made in the same millisecond could be skipped between pages.
+  Found by a test that failed now and then.
