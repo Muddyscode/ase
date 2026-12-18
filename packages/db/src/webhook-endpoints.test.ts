@@ -71,10 +71,10 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await db.exec(`
-    alter table webhook_deliveries disable trigger webhook_deliveries_guard;
+    alter table webhook_deliveries disable trigger webhook_deliveries_delete_rule;
     alter table webhook_endpoints disable trigger webhook_endpoints_guard;
     delete from webhook_deliveries; delete from webhook_endpoints;
-    alter table webhook_deliveries enable trigger webhook_deliveries_guard;
+    alter table webhook_deliveries enable trigger webhook_deliveries_delete_rule;
     alter table webhook_endpoints enable trigger webhook_endpoints_guard;`);
 });
 
