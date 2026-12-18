@@ -64,7 +64,7 @@ export const toInstant = (text: string): Instant => instant(Number(text));
 
 // ---------------------------------------------------------------------------
 
-interface MandateRow {
+export interface MandateRow {
   id: string;
   workspace_id: string;
   agent_id: string;
@@ -83,7 +83,7 @@ interface MandateRow {
 }
 
 /** Rows are checked again by the domain on the way in: a bad row fails loudly. */
-function toMandate(r: MandateRow): Mandate {
+export function toMandate(r: MandateRow): Mandate {
   return createMandate({
     id: MandateId(r.id),
     workspaceId: WorkspaceId(r.workspace_id),
