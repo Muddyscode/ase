@@ -106,6 +106,7 @@ export {
   type AgentPayee,
   type ApproveDeps,
   type ApproveOutcome,
+  type BudgetOutcome,
   type BudgetView,
   type CardView,
   type CheckoutDeps,
