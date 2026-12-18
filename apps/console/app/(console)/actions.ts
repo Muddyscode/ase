@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { consoleApi, requireSession, settle, isError } from "../_lib/console-api";
-import { centsFromUsd } from "../_lib/format";
+import { centsFromUsd, koboFromNaira, ngn } from "../_lib/format";
 import type { Done } from "./ActionForm";
 
 /**
@@ -118,4 +118,27 @@ export async function decideKeyRequest(_prev: Done, form: FormData): Promise<Don
     return done("Turned down.");
   }
   return fail("Choose approve or turn down.");
+}
+
+const AUDIENCES = ["household", "founder", "business"] as const;
+
+export async function changePlan(_prev: Done, form: FormData): Promise<Done> {
+  const audience = AUDIENCES.find((a) => a === text(form, "audience"));
+  if (audience === undefined) return fail("That plan is not in the list. Reload the page.");
+  const monthlyKobo = koboFromNaira(text(form, "monthlyPrice"));
+  const feeKobo = koboFromNaira(text(form, "perPaymentFee"));
+  const reason = text(form, "reason");
+  if (monthlyKobo === null || feeKobo === null) {
+    return fail("Enter each price in naira, from ₦0 to ₦10,000,000, like 15000 or 50.");
+  }
+  if (reason === "") return fail("Say why, in a line. It goes in the activity log.");
+  if (reason.length > 500) return fail("Keep the reason under 500 characters.");
+  const out = settle(
+    await consoleApi(await requireSession()).setPlan(audience, { monthlyKobo, feeKobo, reason }),
+  );
+  if (isError(out)) return fail(out.error);
+  revalidatePath("/plans");
+  return done(
+    `Saved: ${ngn(out.monthlyPrice.minor)} a month and ${ngn(out.perPaymentFee.minor)} a paid payment, from the next invoice.`,
+  );
 }

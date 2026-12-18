@@ -417,3 +417,113 @@ button.small {
     transition: none !important;
   }
 }
+
+/* --- Plans and fees ------------------------------------------------------- */
+.callout {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--brass) 45%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--brass) 8%, transparent);
+  font-size: 14px;
+}
+.plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin-top: 20px;
+  align-items: start;
+}
+.plan {
+  background: var(--night);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 18px;
+  transition: border-color 160ms var(--ease);
+}
+.plan:hover,
+.plan:focus-within {
+  border-color: color-mix(in srgb, var(--ash) 50%, transparent);
+}
+.plan-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.plan-head h2 {
+  margin: 0;
+}
+.plan-head .muted {
+  font-size: 13px;
+}
+.plan-price {
+  margin: 14px 0 6px;
+}
+.plan-price .money {
+  font-size: 28px;
+}
+.plan p.muted {
+  font-size: 14px;
+}
+.plan-edit {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.plan-edit summary {
+  cursor: pointer;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.plan-edit summary::-webkit-details-marker {
+  display: none;
+}
+.plan-edit summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 200ms var(--ease);
+}
+.plan-edit[open] summary::after {
+  transform: translateY(1px) rotate(225deg);
+}
+.plan-edit form {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+  animation: plan-open 220ms var(--ease);
+}
+.plan-edit form > label {
+  margin-top: 8px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+p.small {
+  font-size: 13px;
+  margin: 6px 0 8px;
+}
+@keyframes plan-open {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .plan-edit form {
+    animation: none;
+  }
+  .plan-edit summary::after {
+    transition: none;
+  }
+}

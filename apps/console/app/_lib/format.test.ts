@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { centsFromUsd, compact, percentUsed, usd, usdInput, when } from "./format";
+import {
+  centsFromUsd,
+  compact,
+  koboFromNaira,
+  monthCost,
+  ngn,
+  ngnInput,
+  percentUsed,
+  usd,
+  usdInput,
+  when,
+} from "./format";
 
 describe("usd", () => {
   it("reads cents as dollars", () => {
@@ -53,5 +64,38 @@ describe("when", () => {
   it("shows Lagos time", () => {
     expect(when("2026-12-18T13:05:00Z")).toBe("18 Dec 2026, 14:05");
     expect(when(null)).toBe("never");
+  });
+});
+
+describe("naira", () => {
+  it("reads kobo as naira and back", () => {
+    expect(ngn("0")).toBe("₦0");
+    expect(ngn("5000")).toBe("₦50");
+    expect(ngn("1500000")).toBe("₦15,000");
+    expect(ngn("5050")).toBe("₦50.50");
+    expect(ngn("x")).toBe("₦0");
+    expect(ngnInput("1500000")).toBe("15000");
+    expect(ngnInput("5050")).toBe("50.50");
+  });
+
+  it.each([
+    ["15,000", 1_500_000n],
+    ["₦50", 5_000n],
+    ["50.5", 5_050n],
+    ["0", 0n],
+    ["10000000", 1_000_000_000n],
+    ["10000000.01", null],
+    ["-5", null],
+    ["1e3", null],
+    ["", null],
+    ["50.555", null],
+  ])("reads %j as kobo", (text, kobo) => {
+    expect(koboFromNaira(text)).toBe(kobo);
+  });
+
+  it("adds the fee per paid payment to the monthly price", () => {
+    expect(monthCost("1500000", "5000", 100)).toBe("2000000");
+    expect(monthCost("0", "5000", 0)).toBe("0");
+    expect(monthCost("0", "5000", -3)).toBe("0");
   });
 });

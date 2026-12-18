@@ -59,3 +59,34 @@ export function when(iso: string | null): string {
     timeZone: "Africa/Lagos",
   }).format(d);
 }
+
+/** "₦0", "₦50", "₦15,000", "₦50.50" from a kobo string. */
+export function ngn(minor: string): string {
+  const kobo = /^\d+$/.test(minor) ? BigInt(minor) : 0n;
+  const rest = kobo % 100n;
+  const whole = `₦${(kobo / 100n).toLocaleString("en-US")}`;
+  return rest === 0n ? whole : `${whole}.${rest.toString().padStart(2, "0")}`;
+}
+
+/** The amount as typed back into its field: "15000" or "50.50". */
+export function ngnInput(minor: string): string {
+  return ngn(minor).replace(/^₦/, "").replace(/,/g, "");
+}
+
+/** Naira prices up to ₦10,000,000: a typo past that is refused, not saved. */
+export const MAX_PRICE_KOBO = 1_000_000_000n;
+
+/** "15,000", "₦50" or "50.5" to kobo; null if it is not a plain amount up to the cap. */
+export function koboFromNaira(text: string): bigint | null {
+  const m = /^₦?\s*(\d{1,8})(?:\.(\d{1,2}))?$/.exec(text.trim().replace(/,/g, ""));
+  if (m === null) return null;
+  const kobo = BigInt(m[1] as string) * 100n + BigInt((m[2] ?? "").padEnd(2, "0"));
+  return kobo > MAX_PRICE_KOBO ? null : kobo;
+}
+
+/** What a plan costs in a month with this many paid payments, in kobo. */
+export function monthCost(monthlyMinor: string, feeMinor: string, paid: number): string {
+  const m = /^\d+$/.test(monthlyMinor) ? BigInt(monthlyMinor) : 0n;
+  const f = /^\d+$/.test(feeMinor) ? BigInt(feeMinor) : 0n;
+  return (m + f * BigInt(Math.max(0, Math.trunc(paid)))).toString();
+}
