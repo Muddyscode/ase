@@ -70,6 +70,14 @@ each currency is in force), or the desk gets one agent per currency. The
 first matches what 0028 already wrote, so that is the plan unless Michael
 says otherwise.
 
+## Fixed after the first CI run
+
+The dashboard's end-to-end reject failed: a dollar card payment with no
+locked price was treated as above the ladder, so an approver was told the
+owner answers first. The 0023 trigger lets anyone answer step 1 when the
+size is unknown, and only a decline can pass then (an approve needs the
+price). The domain now does the same.
+
 ## Checks
 
 domain 492, application 277, adapters 89, contracts 48, api 171 (approvals
