@@ -3,7 +3,7 @@
  * 18 December).
  */
 import { randomUUID } from "node:crypto";
-import type { PGlite } from "@electric-sql/pglite";
+import type { PGlite, Transaction } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { as, freshDatabase } from "./test-support/pglite";
 import { seedWorkspace, type SeededWorkspace } from "./test-support/seed";
@@ -27,8 +27,8 @@ async function person(ws: SeededWorkspace, role: string) {
   return id;
 }
 
-const app = <T>(ws: SeededWorkspace, fn: (tx: PGlite) => Promise<T>) =>
-  as(db, { kind: "app", workspaceId: ws.workspaceId }, (tx) => fn(tx as PGlite), true);
+const app = <T>(ws: SeededWorkspace, fn: (tx: Transaction) => Promise<T>) =>
+  as(db, { kind: "app", workspaceId: ws.workspaceId }, (tx) => fn(tx), true);
 
 async function repeating(ws: SeededWorkspace, by: string, status = "awaiting_approval") {
   return app(ws, async (tx) => {
