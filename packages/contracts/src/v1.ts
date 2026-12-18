@@ -659,6 +659,21 @@ export type KeyItem = z.infer<typeof keyItem>;
 export const keysResponse = z.object({ items: z.array(keyItem) });
 export type KeysResponse = z.infer<typeof keysResponse>;
 
+/** GET /v1/agents (screen 27): never the payments desk, never a key. */
+export const agentItem = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  status: z.enum(["active", "paused"]),
+  /** Keys not yet revoked. None: the agent is disconnected. */
+  activeKeys: z.number().int().min(0),
+  /** The latest request from any of its keys in the last 30 days. */
+  lastUsedAt: isoTime.nullable(),
+  createdAt: isoTime,
+});
+export type AgentItem = z.infer<typeof agentItem>;
+export const agentsResponse = z.object({ items: z.array(agentItem) });
+export type AgentsResponse = z.infer<typeof agentsResponse>;
+
 /** The key itself, answered once, in the answer that makes it (rule 42). */
 export const newKeyResponse = z.object({ key: keyItem, secret: z.string().min(20) });
 export type NewKeyResponse = z.infer<typeof newKeyResponse>;

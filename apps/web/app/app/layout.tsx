@@ -19,6 +19,7 @@ function fixedSearch(
   isOperator: boolean,
   managesPayees: boolean,
   seesBilling: boolean,
+  seesAgents: boolean,
 ): SearchItem[] {
   const page = (id: string, title: string, detail: string, href: string, words = "") => ({
     id,
@@ -55,6 +56,19 @@ function fixedSearch(
       2,
       0,
       page("payees", "Payees", "Who you pay, checked with the bank", "/app/payees", "bank account"),
+    );
+  }
+  if (seesAgents) {
+    items.splice(
+      items.findIndex((i) => i.id === "rules"),
+      0,
+      page(
+        "agents",
+        "Agents",
+        "Connected agents and what each may use",
+        "/app/agents",
+        "agent connected disconnect key",
+      ),
     );
   }
   if (seesBilling) {
@@ -98,6 +112,8 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   const managesPayees = isOwner || current?.role === "payer";
   // Rule 5 again: owners and finance viewers see the plan and invoices.
   const seesBilling = isOwner || current?.role === "finance_viewer";
+  // Screen 27: everyone but developers, who see agents through their keys.
+  const seesAgents = current !== null && current.role !== "developer";
   // One notice is enough: the answer carries the unread count.
   const notices =
     current === null ? null : await workspaceApi.notifications(current.workspace.id, 1);
@@ -113,6 +129,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
           {member && <Link href="/app">Home</Link>}
           {member && <Link href="/app/receipts">Receipts</Link>}
           {managesPayees && <Link href="/app/payees">Payees</Link>}
+          {seesAgents && <Link href="/app/agents">Agents</Link>}
           {member && <Link href="/app/rules">Rules</Link>}
           {member && <Link href="/app/people">People</Link>}
           {member && <Link href="/app/developers">Developers</Link>}
@@ -128,7 +145,11 @@ export default async function DashboardLayout({ children }: { children: ReactNod
               nowMs={Date.now()}
             />
           )}
-          {member && <Search fixed={fixedSearch(isOwner, operator, managesPayees, seesBilling)} />}
+          {member && (
+            <Search
+              fixed={fixedSearch(isOwner, operator, managesPayees, seesBilling, seesAgents)}
+            />
+          )}
           {current !== null && (
             <Link
               href="/app/notifications"
