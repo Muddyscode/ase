@@ -5,6 +5,8 @@ import type { KeyMinter } from "../platform/ports";
 import {
   askForKey,
   askFromPublicPage,
+  disconnectAgent,
+  listAgents,
   listKeyRequests,
   listKeys,
   makeKey,
@@ -16,6 +18,7 @@ import type { DevelopersStore, KeyRecord, KeyRequestRecord, PublicKeyRequests } 
 const WS = WorkspaceId("00000000-0000-4000-8000-000000000001");
 const AGENT = "00000000-0000-4000-8000-0000000000a1";
 const DESK = "00000000-0000-4000-8000-0000000000d1";
+const OTHER = "00000000-0000-4000-8000-0000000000a2";
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const as = (role: MemberRole): Member => ({ userId: "u1", workspaceId: WS, role });
 const NO_LIMITS = { perPaymentMinor: null, perDayMinor: null, requestsPerMinute: null };
@@ -70,6 +73,11 @@ function world(kind: "sandbox" | "live" = "sandbox") {
       fn({
         workspaceKind: () => Promise.resolve(kind),
         keys: () => Promise.resolve([...keys].reverse()),
+        agents: () =>
+          Promise.resolve([
+            { id: AGENT, name: "Buyer", status: "active" as const, createdAt: instant(1) },
+            { id: OTHER, name: "Quiet one", status: "active" as const, createdAt: instant(2) },
+          ]),
         requests: (before, limit, sandboxOnly) =>
           Promise.resolve(
             [...requests]
@@ -232,5 +240,40 @@ describe("developers", () => {
       expect(await send("a".repeat(64), req)).toEqual({ kind: "received" });
     expect(await send("a".repeat(64), req)).toEqual({ kind: "rate_limited" });
     expect(asked).toHaveLength(5);
+  });
+
+  it("lists agents for everyone but developers, with their live keys and last use", async () => {
+    const w = world();
+    w.key("sandbox", { lastUsedAt: instant(50) });
+    w.key("sandbox", { lastUsedAt: instant(70), revokedAt: instant(80) });
+    expect(await listAgents(w.store)(as("developer"))).toEqual({ kind: "forbidden" });
+    for (const role of ["owner", "approver", "payer", "finance_viewer"] as const) {
+      const out = await listAgents(w.store)(as(role));
+      expect(
+        out.kind === "agents" && out.agents.map((a) => [a.agent.name, a.activeKeys, a.lastUsedAt]),
+      ).toEqual([
+        ["Buyer", 1, 70],
+        ["Quiet one", 0, null],
+      ]);
+    }
+  });
+
+  it("disconnects an agent by revoking all its keys, owners only, and twice changes nothing", async () => {
+    const w = world();
+    w.key("sandbox");
+    w.key("sandbox");
+    w.key("sandbox", { agentId: OTHER, agentName: "Quiet one" });
+    for (const role of ["approver", "payer", "finance_viewer", "developer"] as const) {
+      expect(await disconnectAgent(w.store)(as(role), AGENT)).toEqual({ kind: "forbidden" });
+    }
+    expect(await disconnectAgent(w.store)(as("owner"), "not-an-id")).toEqual({ kind: "not_found" });
+    expect(await disconnectAgent(w.store)(as("owner"), DESK)).toEqual({ kind: "not_found" });
+    const out = await disconnectAgent(w.store)(as("owner"), AGENT.toUpperCase());
+    expect(out).toMatchObject({ kind: "disconnected", agent: { activeKeys: 0 } });
+    expect(w.keys.filter((k) => k.revokedAt === null).map((k) => k.agentId)).toEqual([OTHER]);
+    expect(await disconnectAgent(w.store)(as("owner"), AGENT)).toMatchObject({
+      kind: "disconnected",
+      agent: { activeKeys: 0 },
+    });
   });
 });

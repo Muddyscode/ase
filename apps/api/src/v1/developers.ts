@@ -9,7 +9,7 @@
  * keys get 403 on all of it. The public form needs no sign-in and is
  * limited per address and hour.
  */
-import type { KeyRecord, KeyRequestRecord, NewKeyOutcome } from "@ase/application";
+import type { AgentView, KeyRecord, KeyRequestRecord, NewKeyOutcome } from "@ase/application";
 import { v1 } from "@ase/contracts";
 import { instant } from "@ase/domain";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
@@ -41,6 +41,15 @@ export const keyWire = (k: KeyRecord): v1.KeyItem => ({
   createdAt: new Date(k.createdAt).toISOString(),
   lastUsedAt: iso(k.lastUsedAt),
   revokedAt: iso(k.revokedAt),
+});
+
+export const agentWire = (a: AgentView): v1.AgentItem => ({
+  id: a.agent.id,
+  name: a.agent.name,
+  status: a.agent.status,
+  activeKeys: a.activeKeys,
+  lastUsedAt: iso(a.lastUsedAt),
+  createdAt: new Date(a.agent.createdAt).toISOString(),
 });
 
 export const keyRequestWire = (r: KeyRequestRecord): v1.KeyRequestItem => ({
@@ -100,7 +109,14 @@ export function developersRoutes(deps: ApiDeps): Hono<MemberEnv> {
     }
     return memberAuth(deps)(c, next);
   };
-  for (const path of ["/keys", "/keys/*", "/key-requests", "/key-requests/*"]) {
+  for (const path of [
+    "/keys",
+    "/keys/*",
+    "/key-requests",
+    "/key-requests/*",
+    "/agents",
+    "/agents/*",
+  ]) {
     app.use(path, people);
   }
 
@@ -108,6 +124,26 @@ export function developersRoutes(deps: ApiDeps): Hono<MemberEnv> {
     const out = await deps.developers.keys(c.get("member"));
     if (out.kind === "forbidden") return fail(c, 403, "forbidden", KEYS_ONLY);
     return c.json<v1.KeysResponse>({ items: out.keys.map(keyWire) });
+  });
+
+  app.get("/agents", async (c) => {
+    const out = await deps.developers.agents(c.get("member"));
+    if (out.kind === "forbidden") {
+      return fail(c, 403, "forbidden", "Developers see agents through their keys.");
+    }
+    return c.json<v1.AgentsResponse>({ items: out.agents.map(agentWire) });
+  });
+
+  app.post("/agents/:id/disconnect", async (c) => {
+    const out = await deps.developers.disconnect(c.get("member"), c.req.param("id"));
+    switch (out.kind) {
+      case "forbidden":
+        return fail(c, 403, "forbidden", "Only owners disconnect an agent.");
+      case "not_found":
+        return fail(c, 404, "not_found", "No such agent in this workspace.");
+      case "disconnected":
+        return c.json<v1.AgentItem>(agentWire(out.agent));
+    }
   });
 
   app.post("/keys/:id/rotate", async (c) =>

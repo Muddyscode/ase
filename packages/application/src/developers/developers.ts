@@ -10,7 +10,9 @@
  */
 import type { Member } from "../member/ports";
 import type { KeyMinter } from "../platform/ports";
+import type { Instant } from "@ase/domain";
 import type {
+  AgentRecord,
   DevelopersStore,
   KeyEnvironment,
   KeyLimits,
@@ -214,5 +216,68 @@ export function askFromPublicPage(requests: PublicKeyRequests) {
     }
     await requests.ask(request);
     return { kind: "received" };
+  };
+}
+
+/** One agent on screen 27: who it is and whether it can still reach Àṣẹ. */
+export interface AgentView {
+  readonly agent: AgentRecord;
+  /** Keys not yet revoked. An agent with none is disconnected. */
+  readonly activeKeys: number;
+  /** The latest use of any of its keys, revoked ones included. */
+  readonly lastUsedAt: Instant | null;
+}
+
+/** Everyone but developers, who work from Developers > Keys (rule 5). */
+const seesAgents = (m: Member) => m.role !== "developer";
+
+function viewsOf(agents: readonly AgentRecord[], keys: readonly KeyRecord[]): AgentView[] {
+  return agents.map((agent) => {
+    const own = keys.filter((k) => k.agentId === agent.id);
+    let lastUsedAt: Instant | null = null;
+    for (const k of own) {
+      if (k.lastUsedAt !== null && (lastUsedAt === null || k.lastUsedAt > lastUsedAt)) {
+        lastUsedAt = k.lastUsedAt;
+      }
+    }
+    return { agent, activeKeys: own.filter((k) => k.revokedAt === null).length, lastUsedAt };
+  });
+}
+
+/** Screen 27: the workspace's agents, oldest first. */
+export function listAgents(store: DevelopersStore) {
+  return async (member: Member): Promise<Forbidden | { kind: "agents"; agents: AgentView[] }> => {
+    if (!seesAgents(member)) return forbidden;
+    return store.inWorkspace(member.workspaceId, async (tx) => ({
+      kind: "agents",
+      agents: viewsOf(await tx.agents(), await tx.keys()),
+    }));
+  };
+}
+
+/**
+ * Screen 27's Disconnect: revokes every key the agent holds, in one
+ * transaction, so it can't ask for anything again until an owner makes it a
+ * new key from an approved request. Owners only. Disconnecting twice
+ * changes nothing.
+ */
+export function disconnectAgent(store: DevelopersStore) {
+  return async (
+    member: Member,
+    agentId: string,
+  ): Promise<Forbidden | NotFound | { kind: "disconnected"; agent: AgentView }> => {
+    if (member.role !== "owner") return forbidden;
+    if (!UUID.test(agentId)) return notFound;
+    const id = agentId.toLowerCase();
+    return store.inWorkspace(member.workspaceId, async (tx) => {
+      const agent = (await tx.agents()).find((a) => a.id === id);
+      if (agent === undefined) return notFound;
+      for (const key of await tx.keys()) {
+        if (key.agentId === id && key.revokedAt === null) await tx.revoke(member.userId, key.id);
+      }
+      const [view] = viewsOf([agent], await tx.keys());
+      if (view === undefined) throw new Error(`agent ${id} vanished`);
+      return { kind: "disconnected", agent: view } as const;
+    });
   };
 }

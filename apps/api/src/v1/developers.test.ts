@@ -388,3 +388,49 @@ describe("POST /v1/public/key-requests", () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe("agents (screen 27)", () => {
+  it("lists agents without the desk or any key, and lets only owners disconnect one", async () => {
+    const ws = await seedWorkspace(db, "Agents only");
+    const viewer = await join(ws, "finance_viewer", "agents-viewer@example.com");
+    const dev = await join(ws, "developer", "agents-dev@example.com");
+    await agentKey(ws);
+    const list = async (user: string) => {
+      const res = await call(user, "GET", "/v1/agents", undefined, ws);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      return v1.agentsResponse.parse(await res.json()).items;
+    };
+
+    const before = await list(ws.ownerId);
+    expect(before.map((a) => a.id)).toEqual([ws.agentId]);
+    expect(before[0]?.activeKeys).toBeGreaterThanOrEqual(2);
+    expect(JSON.stringify(before)).not.toContain("ase_");
+    expect(await list(viewer)).toEqual(before);
+    expect((await call(dev, "GET", "/v1/agents", undefined, ws)).status).toBe(403);
+
+    const path = `/v1/agents/${ws.agentId}/disconnect`;
+    expect((await call(viewer, "POST", path, undefined, ws)).status).toBe(403);
+    expect(
+      (await call(ws.ownerId, "POST", `/v1/agents/${randomUUID()}/disconnect`, undefined, ws))
+        .status,
+    ).toBe(404);
+    // Another workspace's agent is not this workspace's to disconnect.
+    expect(
+      (await call(ws.ownerId, "POST", `/v1/agents/${live.agentId}/disconnect`, undefined, ws))
+        .status,
+    ).toBe(404);
+
+    const res = await call(ws.ownerId, "POST", path, undefined, ws);
+    expect(res.status).toBe(200);
+    expect(v1.agentItem.parse(await res.json())).toMatchObject({ id: ws.agentId, activeKeys: 0 });
+    const left = await db.query<{ n: number }>(
+      "select count(*)::int as n from api_keys where agent_id = $1 and revoked_at is null",
+      [ws.agentId],
+    );
+    expect(left.rows[0]?.n).toBe(0);
+    const again = await call(ws.ownerId, "POST", path, undefined, ws);
+    expect(v1.agentItem.parse(await again.json()).activeKeys).toBe(0);
+    expect((await list(ws.ownerId))[0]?.activeKeys).toBe(0);
+  });
+});

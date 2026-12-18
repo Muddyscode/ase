@@ -72,10 +72,20 @@ export type KeyWrite =
   /** 0027 refused: the role, the request or the workspace's sandbox state. */
   | { readonly kind: "refused" };
 
+/** An agent of the workspace, never the payments desk (screen 27). */
+export interface AgentRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly status: "active" | "paused";
+  readonly createdAt: Instant;
+}
+
 export interface DevelopersTransaction {
   /** A live workspace holds live keys, a sandbox one sandbox keys (0027). */
   workspaceKind(): Promise<KeyEnvironment>;
   keys(): Promise<readonly KeyRecord[]>;
+  /** Oldest first, without the payments desk, which has no keys. */
+  agents(): Promise<readonly AgentRecord[]>;
   /** Newest first. `sandboxOnly` leaves out live requests (developers). */
   requests(
     before: KeyRequestCursor | null,
