@@ -59,6 +59,9 @@ const PREFERENCE_COLUMNS = "approvals_waiting, daily_summary, payment_problems, 
 function transaction(sql: Sql, workspaceId: string): NoticesTransaction {
   return {
     async list(userId, before, limit) {
+      // Ordered and compared at millisecond precision, the precision the
+      // cursor travels in, so a page never skips or repeats a notice.
+      const created = "date_trunc('milliseconds', n.created_at)";
       const rows = await sql.query<NoticeRow>(
         `select n.id, n.kind, n.title, n.body, n.intent_id,
                 ${ms("n.created_at")} as created_at,
@@ -66,8 +69,8 @@ function transaction(sql: Sql, workspaceId: string): NoticesTransaction {
          from public.notifications n
          where n.workspace_id = $1 and n.user_id = $2
            and ($3::text is null
-                or (n.created_at, n.id) < (${at("$3")}, $4::uuid))
-         order by n.created_at desc, n.id desc
+                or (${created}, n.id) < (${at("$3")}, $4::uuid))
+         order by ${created} desc, n.id desc
          limit $5`,
         [
           workspaceId,
