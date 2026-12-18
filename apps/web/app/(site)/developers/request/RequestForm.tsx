@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { requestApiAccess, type RequestField, type RequestState } from "./actions";
 
 const START: RequestState = { sent: false, error: null, field: null, email: null };
@@ -26,6 +26,19 @@ const FRAMEWORKS = [
 /** Screen 52, the form and the receipt that replaces it once sent. */
 export function RequestForm() {
   const [state, action, pending] = useActionState(requestApiAccess, START);
+  // Held here, not in the inputs, because React resets a form after its action
+  // returns, and an error must not wipe what the person typed.
+  const [v, setV] = useState({
+    name: "",
+    email: "",
+    company: "",
+    purpose: "",
+    framework: "",
+    band: "",
+    callbackUrl: "",
+  });
+  const set = (k: keyof typeof v) => (e: { target: { value: string } }) =>
+    setV((old) => ({ ...old, [k]: e.target.value }));
   const bad = (f: RequestField) => state.field === f;
 
   if (state.sent) {
@@ -54,6 +67,8 @@ export function RequestForm() {
         <div className="signin-field">
           <input
             id="rq-name"
+            value={v.name}
+            onChange={set("name")}
             name="name"
             autoComplete="name"
             required
@@ -66,6 +81,8 @@ export function RequestForm() {
         <div className="signin-field">
           <input
             id="rq-email"
+            value={v.email}
+            onChange={set("email")}
             name="email"
             type="email"
             autoComplete="email"
@@ -80,6 +97,8 @@ export function RequestForm() {
       <div className="signin-field">
         <input
           id="rq-company"
+          value={v.company}
+          onChange={set("company")}
           name="company"
           autoComplete="organization"
           maxLength={120}
@@ -91,6 +110,8 @@ export function RequestForm() {
       <div className="signin-field">
         <textarea
           id="rq-purpose"
+          value={v.purpose}
+          onChange={set("purpose")}
           name="purpose"
           required
           maxLength={1000}
@@ -107,6 +128,8 @@ export function RequestForm() {
       <div className="signin-field">
         <input
           id="rq-framework"
+          value={v.framework}
+          onChange={set("framework")}
           name="framework"
           list="rq-frameworks"
           required
@@ -128,7 +151,21 @@ export function RequestForm() {
         <div className="rq-band-row">
           {BANDS.map((b) => (
             <label key={b.value} className="rq-band">
-              <input type="radio" name="monthlyPayments" value={b.value} required />
+              <input
+                type="radio"
+                name="monthlyPayments"
+                value={b.value}
+                required
+                checked={v.band === b.value}
+                onChange={set("band")}
+                // A controlled radio keeps the default it had at mount, so the
+                // form reset would clear it; keep the default in step.
+                ref={(el) => {
+                  if (el === null) return;
+                  el.defaultChecked = v.band === b.value;
+                  el.checked = v.band === b.value;
+                }}
+              />
               <svg viewBox="0 0 24 16" aria-hidden="true" className="rq-bars">
                 {[0, 1, 2, 3].map((i) => (
                   <rect
@@ -152,6 +189,8 @@ export function RequestForm() {
       <div className="signin-field">
         <input
           id="rq-callback"
+          value={v.callbackUrl}
+          onChange={set("callbackUrl")}
           name="callbackUrl"
           type="url"
           inputMode="url"
