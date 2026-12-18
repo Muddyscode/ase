@@ -1,0 +1,117 @@
+/*
+ * Onboarding, screens 39 to 45. A working shell on the sign-in layout; the
+ * look follows the Figma frames once they can be read again.
+ */
+
+.welcome .signin-body {
+  max-width: 560px;
+}
+
+.welcome-progress {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+
+.welcome-choices {
+  border: 0;
+  padding: 0;
+  margin: 0 0 20px;
+  display: grid;
+  gap: 8px;
+}
+
+.welcome-choices legend {
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+
+.welcome-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    transform 160ms ease;
+}
+
+.welcome-choice:hover {
+  border-color: var(--brass);
+}
+
+.welcome-choice:has(input:checked) {
+  border-color: var(--paid);
+  background: color-mix(in srgb, var(--paid) 8%, transparent);
+}
+
+.welcome-choice:active {
+  transform: scale(0.99);
+}
+
+.welcome-choice input {
+  accent-color: var(--paid);
+}
+
+.welcome-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.welcome-actions .signin-submit {
+  margin-left: auto;
+}
+
+.welcome .link-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--muted);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.welcome-links {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.welcome-links li {
+  display: grid;
+  gap: 4px;
+}
+
+.welcome-links code {
+  font-family: var(--mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome-choice {
+    transition: none;
+  }
+}
