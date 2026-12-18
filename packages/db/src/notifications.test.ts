@@ -161,11 +161,20 @@ describe("notices", () => {
     );
     expect(new Date(String(after.rows[0]?.read_at)).getFullYear()).toBeGreaterThan(2000);
     await expect(
-      asPerson(a.ownerId, "update notifications set read_at = now() where id = $1", [id]),
+      // A later time than the first: two updates in one clock tick would set the same now().
+      asPerson(
+        a.ownerId,
+        "update notifications set read_at = now() + interval '1 second' where id = $1",
+        [id],
+      ),
     ).rejects.toThrow(/marked read once/);
     await inWs(a.workspaceId, "update notifications set emailed_at = now() where id = $1", [id]);
     await expect(
-      inWs(a.workspaceId, "update notifications set emailed_at = now() where id = $1", [id]),
+      inWs(
+        a.workspaceId,
+        "update notifications set emailed_at = now() + interval '1 second' where id = $1",
+        [id],
+      ),
     ).rejects.toThrow(/marked emailed once/);
     await expect(
       asPerson(a.ownerId, "update notifications set body = 'x' where id = $1", [id]),
