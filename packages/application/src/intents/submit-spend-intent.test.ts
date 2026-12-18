@@ -8,6 +8,7 @@ import {
   createMandate,
   createPayee,
   instant,
+  sellMinorFor,
   type Mandate,
 } from "@ase/domain";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -20,6 +21,7 @@ import {
   memoryWorld,
   type MemoryWorld,
 } from "../test-support/memory-store";
+import type { KeyGrant } from "../ports";
 import type { SubmitCommand } from "./submit-spend-intent";
 import { submitSpendIntent } from "./submit-spend-intent";
 
@@ -69,6 +71,7 @@ const RIDER = PayeeId("6f1c2a7e-4b1d-4c3e-9f2a-1b2c3d4e5f60");
 let world: MemoryWorld;
 let submit: ReturnType<typeof submitSpendIntent>;
 let checker: ReturnType<typeof fakeChecker>;
+let fx: ReturnType<typeof fakeFx>;
 
 const LAST_MONTH = instant(Date.UTC(2026, 10, 20));
 
@@ -105,13 +108,14 @@ beforeEach(() => {
   world.mandates.push(infra());
   history({ merchant: "vercel.com" }, [usd(2_000n), usd(9_000n), usd(9_000n)]);
   checker = fakeChecker();
+  fx = fakeFx(() => NOW);
   submit = submitSpendIntent({
     store: memoryStore(world),
     clock: { now: () => NOW },
     checker,
     hasher: fakeHasher,
     timer: manualTimer(),
-    fx: fakeFx(() => NOW),
+    fx,
   });
 });
 
@@ -301,5 +305,83 @@ describe("SubmitSpendIntent: idempotency", () => {
       card({ idempotencyKey: "shared", agent: { agentId: other, workspaceId: WS } }),
     );
     expect(r.kind).toBe("created");
+  });
+});
+
+describe("SubmitSpendIntent: the API key's per-payment limit (ADR 0018, 4.1)", () => {
+  const grant = (limitPerPaymentMinor: bigint | null): KeyGrant => ({
+    keyId: "key_a",
+    environment: "live",
+    scopes: ["payments:create"],
+    limitPerPaymentMinor,
+    limitPerDayMinor: null,
+    limitRequestsPerMinute: null,
+  });
+  const twentyDollarsInNaira = () => sellMinorFor(2_000n, fx.rateMicro);
+
+  it("refuses a USD payment above the limit at today's rate, and records nothing", async () => {
+    const before = world.intents.length;
+    const limit = twentyDollarsInNaira() - 1n;
+    const r = await submit(card({ key: grant(limit) }));
+    expect(r).toEqual({
+      kind: "key_limit",
+      limitMinor: limit,
+      amountMinor: twentyDollarsInNaira(),
+    });
+    expect(world.intents).toHaveLength(before);
+    expect(checker.calls).toBe(0);
+  });
+
+  it("lets a payment at the limit go on to the engine", async () => {
+    expect((await outcomeOf(card({ key: grant(twentyDollarsInNaira()) }))).status).toBe("approved");
+  });
+
+  it("has no say when the key sets no limit", async () => {
+    expect((await outcomeOf(card({ key: grant(null) }))).status).toBe("approved");
+  });
+
+  it("with no usable rate, sends a USD payment on, where fx_rate asks a person", async () => {
+    fx.answer = "throw";
+    const intent = await outcomeOf(card({ key: grant(1n) }));
+    expect(intent.status).toBe("awaiting_approval");
+    expect(intent.decision?.checks.find((c) => c.rule === "fx_rate")?.outcome).toBe("review");
+  });
+
+  it("still replays an intent made before the limit was lowered", async () => {
+    const first = await outcomeOf(card({ idempotencyKey: "before-limit", key: grant(null) }));
+    const again = await submit(card({ idempotencyKey: "before-limit", key: grant(1n) }));
+    expect(again).toEqual({ kind: "replayed", intent: first });
+  });
+});
+
+describe("SubmitSpendIntent: a paused workspace (rule 21)", () => {
+  const pausedCheck = (intent: { decision?: { checks: readonly { rule: string }[] } | null }) =>
+    intent.decision?.checks.at(-1)?.rule;
+
+  it("sends a payment the agent could make alone to a person, with the pause as the last check", async () => {
+    world.pauses.set(WS, { pausedUntil: null });
+    const intent = await outcomeOf(card());
+    expect(intent.status).toBe("awaiting_approval");
+    expect(intent.decision?.checks).toHaveLength(14);
+    expect(pausedCheck(intent)).toBe("workspace_paused");
+  });
+
+  it("keeps a block a block", async () => {
+    world.pauses.set(WS, { pausedUntil: null });
+    const intent = await outcomeOf(card({ merchant: "casino.example" }));
+    expect(intent.status).toBe("blocked");
+    expect(pausedCheck(intent)).toBe("workspace_paused");
+  });
+
+  it("ignores a timed pause that has ended", async () => {
+    world.pauses.set(WS, { pausedUntil: instant(NOW - 1) });
+    const intent = await outcomeOf(card());
+    expect(intent.status).toBe("approved");
+    expect(intent.decision?.checks).toHaveLength(13);
+  });
+
+  it("counts a timed pause still in force", async () => {
+    world.pauses.set(WS, { pausedUntil: instant(NOW + 60_000) });
+    expect((await outcomeOf(card())).status).toBe("awaiting_approval");
   });
 });

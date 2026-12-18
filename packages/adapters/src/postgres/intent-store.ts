@@ -331,6 +331,18 @@ function transaction(sql: Sql, workspaceId: string): AllTransactions {
       return row === undefined ? null : { id: AgentId(row.id), status: row.status };
     },
 
+    async pauseState(now) {
+      // The pause in force at the decision's own clock (0020, rule 21).
+      const rows = await sql.query<{ paused: boolean; paused_until: string | null }>(
+        `select paused, case when paused_until is null then null else ${ms("paused_until")} end as paused_until
+         from app.pause_state($1, ${at("$2")})`,
+        [workspaceId, String(now)],
+      );
+      const row = rows[0];
+      if (row === undefined || !row.paused) return null;
+      return { pausedUntil: row.paused_until === null ? null : instant(Number(row.paused_until)) };
+    },
+
     async findByIdempotencyKey(agentId, key) {
       const rows = await sql.query<IntentRow>(
         `${SELECT_INTENT} where i.agent_id = $1 and i.idempotency_key = $2`,

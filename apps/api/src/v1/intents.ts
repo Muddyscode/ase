@@ -82,8 +82,10 @@ export function intentRoutes(deps: ApiDeps): Hono<Env> {
       }
 
       const body = parsed.data;
+      const agent = c.get("agent");
       const result = await deps.submit({
-        agent: c.get("agent"),
+        agent,
+        key: agent.key,
         idempotencyKey: key.data,
         requestHash: createHash("sha256").update(canonicalJson(body), "utf8").digest("hex"),
         rail: body.rail,
@@ -116,6 +118,19 @@ export function intentRoutes(deps: ApiDeps): Hono<Env> {
             "rate_limited",
             `This sandbox has made its ${result.limit} intents for today. It can ask again after midnight UTC.`,
             { limit: result.limit },
+          );
+        case "key_limit":
+          // ADR 0018, 4.1: above the key's per-payment limit, the intent is
+          // refused before the engine and nothing is recorded.
+          return fail(
+            c,
+            422,
+            "key_limit_exceeded",
+            "This payment is above the per-payment limit set on this API key.",
+            {
+              limit: { minor: result.limitMinor.toString(), currency: "NGN" },
+              amount: { minor: result.amountMinor.toString(), currency: "NGN" },
+            },
           );
         case "key_reused":
           return fail(
