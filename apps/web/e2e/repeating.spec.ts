@@ -56,7 +56,9 @@ test("a missing amount is pointed out on its field", async ({ page, context }) =
   if ((await form.count()) === 0) return;
   await form.getByLabel("Name").fill("School fees");
   await form.getByRole("button", { name: "Set it up" }).click();
-  await expect(page.getByRole("alert")).toContainText("Type the amount in naira");
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Type the amount in naira" }),
+  ).toBeVisible();
   await expect(form.getByLabel("Name")).toHaveValue("School fees");
 });
 
