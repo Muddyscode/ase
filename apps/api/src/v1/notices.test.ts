@@ -21,14 +21,11 @@ import { pgliteDatabase } from "../test-support/pglite-database.js";
 
 const PROJECT = "https://abcdefghijklmnopqrst.supabase.co";
 const clock: Clock = { now: () => instant(Date.now()) };
-const HOUR = 3_600_000;
 
 let db: PGlite;
 let app: Hono;
 let a: SeededWorkspace;
-let b: SeededWorkspace;
 let payer: string;
-let viewer: string;
 let sign: (sub: string) => Promise<string>;
 
 async function call(
@@ -104,9 +101,7 @@ const listOf = async (user: string, query = "") => {
 beforeAll(async () => {
   db = await freshDatabase();
   a = await seedWorkspace(db, "Kola Foods");
-  b = await seedWorkspace(db, "Other Ltd");
   payer = await memberOfA("payer");
-  viewer = await memberOfA("finance_viewer");
   const keys = await generateKeyPair("ES256", { extractable: true });
   const jwk = { ...(await exportJWK(keys.publicKey)), kid: "t1", alg: "ES256" };
   sign = (sub) => {
@@ -154,12 +149,14 @@ describe("GET /v1/notifications", () => {
     const second = await listOf(reader, `?limit=2&before=${first.next ?? ""}`);
     expect(second.items.map((n) => n.title)).toEqual(["First"]);
     expect(second.next).toBeNull();
-    // Nobody else's notices, and none from another workspace.
+    // Nobody else's notices.
     expect((await listOf(payer)).items).toHaveLength(0);
   });
 
   it("refuses a bad cursor, agent keys and no sign-in", async () => {
-    expect((await call(payer, "GET", "/v1/notifications?before=nope")).status).toBe(400);
+    const bad = await call(payer, "GET", "/v1/notifications?before=nope");
+    expect(bad.status).toBe(400);
+    expect((await code(bad)).code).toBe("validation_failed");
     const key = await keyWith(["payments:create"]);
     const keyed = await app.request("/v1/notifications", {
       headers: { authorization: `Bearer ${key}`, [v1.WORKSPACE_HEADER]: a.workspaceId },
