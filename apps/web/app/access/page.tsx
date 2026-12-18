@@ -4,7 +4,7 @@ import "../sign-in/signin.css";
 import { AccessView, type AccessStage } from "./AccessView";
 
 export const metadata = {
-  title: "Sandbox access · àṣẹ",
+  title: "Sandbox access",
   robots: { index: false, follow: false },
 };
 

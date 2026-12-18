@@ -2,7 +2,7 @@ import { safeNext } from "../_lib/settings";
 import { SignInView } from "./SignInView";
 import "./signin.css";
 
-export const metadata = { title: "Sign in · àṣẹ" };
+export const metadata = { title: "Sign in" };
 
 const PROBLEMS: Record<string, string> = {
   link: "That sign-in link has expired or was already used. Ask for a new one.",

@@ -5,7 +5,7 @@ import { Wordmark } from "../_components/Wordmark";
 import "./docs.css";
 
 export const metadata: Metadata = {
-  title: "Docs · àṣẹ",
+  title: "Docs",
   description: "Connect an AI agent to Àṣẹ over MCP or REST, and read every answer it can get.",
 };
 
