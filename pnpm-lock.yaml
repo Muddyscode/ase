@@ -241,6 +241,49 @@ importers:
         specifier: ^4.23.15
         version: 4.23.15
 
+  apps/console:
+    dependencies:
+      '@ase/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@ase/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@supabase/ssr':
+        specifier: 0.12.7
+        version: 0.12.7(@supabase/supabase-js@2.119.2(@opentelemetry/api@1.10.0))
+      '@supabase/supabase-js':
+        specifier: 2.119.2
+        version: 2.119.2(@opentelemetry/api@1.10.0)
+      geist:
+        specifier: 1.9.2
+        version: 1.9.2(next@16.4.6(@opentelemetry/api@1.10.0)(@playwright/test@1.63.0)(@types/node@24.19.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
+      next:
+        specifier: ^16.4.6
+        version: 16.4.6(@opentelemetry/api@1.10.0)(@playwright/test@1.63.0)(@types/node@24.19.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@ase/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.4
+      '@types/react':
+        specifier: ^19.3.3
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.3)
+
   apps/mcp:
     dependencies:
       '@ase/contracts':
