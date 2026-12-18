@@ -16,6 +16,15 @@ const WORKSPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 export type AgentEnv = { Variables: { agent: KeyedAgent } };
 
+/**
+ * Whether the request carries an agent key rather than a person's sign-in
+ * token. Agent keys always start with "ase_" (ADR 0006); sign-in tokens are
+ * JWTs. Used only to send GET /v1/payees to the right route.
+ */
+export function bearsAgentKey(header: string | undefined): boolean {
+  return /^bearer +ase_\S+$/i.test(header ?? "");
+}
+
 export function agentAuth(
   deps: Pick<ApiDeps, "authenticate" | "keyRate"> & {
     readonly platform?: Pick<ApiDeps["platform"], "sandboxAccess">;
