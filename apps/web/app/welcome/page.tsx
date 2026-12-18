@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 import { accountApi, workspaceApi } from "../_lib/member-api";
-import "../sign-in/signin.css";
 import "./welcome.css";
 import { WelcomeFlow } from "./WelcomeFlow";
 
