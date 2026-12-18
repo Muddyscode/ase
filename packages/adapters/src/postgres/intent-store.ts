@@ -344,6 +344,42 @@ export function intentTransaction(sql: Sql, workspaceId: string): AllTransaction
       return { pausedUntil: row.paused_until === null ? null : instant(Number(row.paused_until)) };
     },
 
+    async personRuleFacts(mandateId, payeeId) {
+      // Rule 13 (ADR 0016, migration 0022). Every workspace has a ladder.
+      const rows = await sql.query<{
+        night_starts: string;
+        night_ends: string;
+        timezone: string;
+        bank_change_hold_hours: number;
+        allow_night: boolean;
+        settled: boolean | null;
+        changed_at: string | null;
+      }>(
+        `select to_char(l.night_starts, 'HH24:MI') as night_starts,
+                to_char(l.night_ends, 'HH24:MI') as night_ends,
+                l.timezone, l.bank_change_hold_hours,
+                coalesce((select m.allow_night from public.mandates m where m.id = $2::uuid), false)
+                  as allow_night,
+                case when $3::uuid is null then null
+                     else app.payee_has_settled($1, $3::uuid) end as settled,
+                (select ${ms("p.created_at")} from public.payees p
+                 where p.id = $3::uuid and p.replaces_payee_id is not null) as changed_at
+         from app.current_ladder($1) l`,
+        [workspaceId, mandateId, payeeId],
+      );
+      const row = rows[0];
+      if (row === undefined) throw new Error(`workspace ${workspaceId} has no approval ladder`);
+      return {
+        payeeHasSettled: payeeId === null ? null : row.settled === true,
+        bankChangedAt: row.changed_at === null ? null : toInstant(row.changed_at),
+        bankChangeHoldHours: row.bank_change_hold_hours,
+        nightStarts: row.night_starts,
+        nightEnds: row.night_ends,
+        timezone: row.timezone,
+        allowNight: row.allow_night,
+      };
+    },
+
     async findByIdempotencyKey(agentId, key) {
       const rows = await sql.query<IntentRow>(
         `${SELECT_INTENT} where i.agent_id = $1 and i.idempotency_key = $2`,

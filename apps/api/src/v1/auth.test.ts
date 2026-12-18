@@ -56,7 +56,7 @@ const asPerson = async (user: string, workspace?: string) => {
 };
 
 beforeAll(async () => {
-  db = await freshDatabase();
+  db = await freshDatabase({ nightPayments: true });
   a = await seedWorkspace(db, "Workspace A");
   b = await seedWorkspace(db, "Workspace B");
   // A's owner is also a payer in B.

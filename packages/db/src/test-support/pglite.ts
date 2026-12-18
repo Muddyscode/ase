@@ -32,10 +32,24 @@ function wrap(db: PGlite | Transaction): SqlTarget {
 
 export const pgliteTarget = (db: PGlite): SqlTarget => wrap(db);
 
-export async function freshDatabase(): Promise<PGlite> {
+export interface FreshDatabaseOptions {
+  /**
+   * Mandates that don't say otherwise may pay at night. Tests that run on
+   * the real clock ask for this, so a run between 22:00 and 06:00 Lagos
+   * doesn't send their payments to a person (ADR 0016 rule 13). Only the
+   * test database changes: in production a mandate may pay at night only
+   * when it says so.
+   */
+  readonly nightPayments?: boolean;
+}
+
+export async function freshDatabase(options: FreshDatabaseOptions = {}): Promise<PGlite> {
   const db = await PGlite.create();
   await db.exec(SUPABASE_STANDIN);
   await migrate(pgliteTarget(db), await loadMigrations(MIGRATIONS_DIR));
+  if (options.nightPayments === true) {
+    await db.exec("alter table public.mandates alter column allow_night set default true");
+  }
   return db;
 }
 

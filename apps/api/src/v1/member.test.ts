@@ -111,7 +111,7 @@ const decide = (
 const code = async (res: Response) => errorResponse.parse(await res.json()).error.code;
 
 beforeAll(async () => {
-  db = await freshDatabase();
+  db = await freshDatabase({ nightPayments: true });
   a = await seedWorkspace(db, "Workspace A");
   b = await seedWorkspace(db, "Workspace B");
   const keys = await generateKeyPair("ES256", { extractable: true });

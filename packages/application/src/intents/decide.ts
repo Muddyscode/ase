@@ -23,14 +23,17 @@ import {
   skippedAnomalies,
   statusForOutcome,
   withPause,
+  withPersonRules,
   type AgentState,
   type AnomalyResult,
   type FxQuote,
   type FxRate,
   type FxRateCheck,
   type FxUnavailableReason,
+  type Decision,
   type HardRuleDecision,
   type Instant,
+  type MandateId,
   type IntentCheck,
   type IntentId,
   type Mandate,
@@ -344,10 +347,12 @@ export async function finishEvaluation(
     hard.outcome === "block" ? skippedAnomalies() : await anomaliesFor(tx, request, now, intent.id);
   const fx = fxFor(request, hard.outcome, rate, now);
   if (fx.unavailable !== null && fx.unavailable !== "not_quoted") onFxUnavailable?.(fx.unavailable);
-  // A pause in force now, when the decision is written, counts (rule 21).
-  const decision = withPause(
+  const decision = await lastWord(
+    tx,
     mergeDecision(hard, asked, anomaly, fx.check),
-    await tx.pauseState(now),
+    mandate?.id ?? null,
+    request,
+    now,
   );
   return tx.finishEvaluation(
     intent,
@@ -355,6 +360,23 @@ export async function finishEvaluation(
     decision,
     quoteToStore(decision.outcome, fx.quote, now),
   );
+}
+
+/**
+ * What applies after the thirteen checks, read at the decision's own clock:
+ * the payments that always need a person (ADR 0016 rule 13), then a pause in
+ * force now (rule 21). Both can only make a decision stricter.
+ */
+export async function lastWord(
+  tx: IntentTransaction,
+  merged: Decision,
+  mandateId: MandateId | null,
+  request: SpendRequest,
+  now: Instant,
+): Promise<Decision> {
+  const payeeId = request.rail === "card" ? null : request.payeeId;
+  const facts = await tx.personRuleFacts(mandateId, payeeId);
+  return withPause(withPersonRules(merged, facts, now), await tx.pauseState(now));
 }
 
 /** A stored intent back into the request the rules judge. */

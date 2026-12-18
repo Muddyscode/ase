@@ -102,7 +102,7 @@ const list = async (user: string, query = "") => {
 };
 
 beforeAll(async () => {
-  db = await freshDatabase();
+  db = await freshDatabase({ nightPayments: true });
   a = await seedWorkspace(db, "Kola Foods");
   b = await seedWorkspace(db, "Other Ltd");
   mandateId = randomUUID();

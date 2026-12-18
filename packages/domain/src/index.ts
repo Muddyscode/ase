@@ -240,6 +240,16 @@ export {
   type WorkspacePausedCheck,
 } from "./policy/pause-check";
 export {
+  inNight,
+  localClock,
+  needsPersonCheck,
+  personReasons,
+  withPersonRules,
+  type NeedsPersonCheck,
+  type PersonReasons,
+  type PersonRuleFacts,
+} from "./policy/person-check";
+export {
   HEADROOM_FULL_MULTIPLE,
   InvalidProviderIdError,
   LATENCY_CEILING_MS,

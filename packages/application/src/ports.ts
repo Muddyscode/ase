@@ -22,6 +22,7 @@ import type {
   PayeeKind,
   PauseState,
   PeriodWindow,
+  PersonRuleFacts,
   Rail,
   WorkspaceId,
 } from "@ase/domain";
@@ -163,6 +164,12 @@ export interface IntentTransaction {
   lockAgent(agentId: AgentId): Promise<AgentState | null>;
   /** The workspace's pause at `now` (app.pause_state, 0020); null when it is running. */
   pauseState(now: Instant): Promise<PauseState | null>;
+  /**
+   * What rule 13 needs (ADR 0016): the newest approval ladder, the night
+   * flag of the mandate judged (false with none), and, for a saved payee,
+   * whether a payment to it has settled and when its bank details changed.
+   */
+  personRuleFacts(mandateId: MandateId | null, payeeId: PayeeId | null): Promise<PersonRuleFacts>;
   findByIdempotencyKey(agentId: AgentId, key: string): Promise<StoredIntent | null>;
   /**
    * The mandate the policy should judge: the highest version that has
