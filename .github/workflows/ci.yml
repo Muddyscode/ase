@@ -84,9 +84,9 @@ jobs:
           TEST_PG_APP_URL: postgres://ase_app:ci-only@localhost:5432/postgres
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "alter role ase_app password 'ci-only'"
-          # Skipped tests would pass silently, so require all five to have run.
+          # Skipped tests would pass silently, so require all six to have run.
           pnpm --filter @ase/api exec vitest run src/v1/intents.pg.test.ts | tee race.txt
-          grep -q "5 passed" race.txt
+          grep -q "6 passed" race.txt
       # Unit 8's done-when on a real server: 100 chaos runs, then 50 of Unit 9's
       # replay proof (ADR 0010, 2.9), the workers on
       # four connections racing for row locks (ADR 0009, section 2.11). The

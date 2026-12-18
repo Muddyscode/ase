@@ -14,6 +14,7 @@ import {
   type Instant,
   type Mandate,
   type Payee,
+  type PauseState,
   type IntentCheck,
   type IntentStatus,
   type WorkspaceId,
@@ -50,6 +51,8 @@ export interface MemoryWorld {
   quotes: (StoredQuote & { workspaceId: WorkspaceId; intentId: string })[];
   /** fx_tolerance_bps per workspace; 200 when not set (the column default). */
   toleranceBps: Map<WorkspaceId, number>;
+  /** Workspaces paused now, and until when (app.pause_state). Absent: running. */
+  pauses: Map<WorkspaceId, PauseState>;
 }
 
 export function memoryWorld(): MemoryWorld {
@@ -62,6 +65,7 @@ export function memoryWorld(): MemoryWorld {
     decisions: [],
     quotes: [],
     toleranceBps: new Map(),
+    pauses: new Map(),
   };
 }
 
@@ -130,6 +134,12 @@ export function memoryStore(world: MemoryWorld): IntentStore & FxStore {
             a !== undefined && a.workspaceId === workspaceId
               ? { id: a.id, status: a.status }
               : null,
+          );
+        },
+        pauseState: (now) => {
+          const p = world.pauses.get(workspaceId);
+          return Promise.resolve(
+            p === undefined || (p.pausedUntil !== null && p.pausedUntil <= now) ? null : p,
           );
         },
         findByIdempotencyKey: (agentId, key) =>
