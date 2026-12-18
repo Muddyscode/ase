@@ -4,8 +4,8 @@
  */
 import type { AgentPayeesResponse, BudgetResponse } from "@ase/contracts";
 import type { Money } from "@ase/domain";
-import { Hono } from "hono";
-import { agentAuth, requireScope, type AgentEnv } from "../auth.js";
+import { Hono, type MiddlewareHandler } from "hono";
+import { agentAuth, bearsAgentKey, requireScope, type AgentEnv } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { fail } from "../http.js";
 
@@ -16,7 +16,19 @@ export function agentRoutes(deps: ApiDeps): Hono<AgentEnv> {
   const app = new Hono<AgentEnv>();
   // Only these two paths: the router is mounted at /v1, beside other routes.
   app.use("/budget", agentAuth(deps), requireScope("payments:create"));
-  app.use("/payees", agentAuth(deps), requireScope("payments:create"));
+  // GET /v1/payees answers agents (4.1) and people (4.5). A request without
+  // an agent key, and every other method, goes on to the people's route.
+  const agentOnly = agentAuth(deps);
+  const paying = requireScope("payments:create");
+  const forAgents: MiddlewareHandler<AgentEnv> = async (c, next) => {
+    if (c.req.method !== "GET" || !bearsAgentKey(c.req.header("authorization"))) return next();
+    // Called by hand, so a refusal is set on the context as compose would.
+    return agentOnly(c, async () => {
+      const refused = await paying(c, next);
+      if (refused instanceof Response) c.res = refused;
+    });
+  };
+  app.use("/payees", forAgents);
   app.use("*", async (c, next) => {
     await next();
     c.header("Cache-Control", "no-store");
@@ -40,7 +52,8 @@ export function agentRoutes(deps: ApiDeps): Hono<AgentEnv> {
     });
   });
 
-  app.get("/payees", async (c) => {
+  app.get("/payees", async (c, next) => {
+    if (!bearsAgentKey(c.req.header("authorization"))) return next();
     const payees = await deps.listPayees(c.get("agent"));
     return c.json<AgentPayeesResponse>({
       payees: payees.map((p) => ({

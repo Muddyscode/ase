@@ -27,6 +27,7 @@ import {
   postgresRulesStore,
   postgresApprovalsStore,
   postgresPaymentsStore,
+  postgresPayeesStore,
   randomInvitationTokens,
 } from "@ase/adapters";
 import {
@@ -47,6 +48,9 @@ import {
   listApprovals,
   getPayment,
   listPayments,
+  listWorkspacePayees,
+  addWorkspacePayee,
+  changeWorkspacePayee,
   verifyIntentReceipt,
   authenticateAgent,
   dailyLimitFrom,
@@ -83,6 +87,7 @@ import {
   type MerchantCheckout,
   type Clock,
   type Member,
+  type AccountNameCheck,
   type ExecutionDeps,
   type FxProvider,
   type IntentChecker,
@@ -125,6 +130,7 @@ export interface ApiDeps {
   readonly rules: RulesDeps;
   readonly approvals: ApprovalsDeps;
   readonly payments: PaymentsDeps;
+  readonly payees: PayeesDeps;
   /** A key's requests a minute (ADR 0018, 4.1). None: not counted. */
   readonly keyRate?: ReturnType<typeof keyRequestRate>;
   /** The API request log (ADR 0018, section 5). None: nothing is logged. */
@@ -141,6 +147,12 @@ export interface PaymentsDeps {
   readonly list: ReturnType<typeof listPayments>;
   readonly get: ReturnType<typeof getPayment>;
   readonly verify: (member: Member, intentId: string) => ReturnType<typeof verifyIntentReceipt>;
+}
+
+export interface PayeesDeps {
+  readonly list: ReturnType<typeof listWorkspacePayees>;
+  readonly add: ReturnType<typeof addWorkspacePayee>;
+  readonly change: ReturnType<typeof changeWorkspacePayee>;
 }
 
 export interface RulesDeps {
@@ -333,6 +345,22 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         }),
         verify: (m: Member, id: string) =>
           verifyIntentReceipt(receipts, m.workspaceId, IntentId(id)),
+      };
+    })(),
+    payees: (() => {
+      const store = postgresPayeesStore(db);
+      // The bank's name check: the first transfer provider the worker uses.
+      const nameCheck: AccountNameCheck = {
+        resolve: async (bankCode, accountNumber) => {
+          const provider = execution.rails.transfers[0];
+          if (provider === undefined) throw new Error("no transfer provider for name checks");
+          return provider.resolveAccount(bankCode, accountNumber);
+        },
+      };
+      return {
+        list: listWorkspacePayees({ store, clock }),
+        add: addWorkspacePayee({ store, clock, nameCheck }),
+        change: changeWorkspacePayee({ store, clock, nameCheck }),
       };
     })(),
     keyRate: keyRequestRate({

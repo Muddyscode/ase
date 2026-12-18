@@ -401,20 +401,29 @@ export const payeeItem = z.object({
   name: z.string(),
   bankCode: z.string(),
   accountLast4: z.string().regex(/^[0-9]{4}$/),
+  /** The account holder's name as the bank's name check returned it, for the read-back. */
+  verifiedName: z.string(),
+  /** The cooling-off period ends here; an agent can't pay the payee before (ADR 0004). */
+  activeFrom: isoTime,
   /** Set while a bank detail change is on hold (rule 13). */
   holdUntil: isoTime.nullable(),
+  /** The payee these details replaced, when they are a bank detail change. */
+  replaces: z.uuid().nullable(),
   createdAt: isoTime,
 });
+export type PayeeItem = z.infer<typeof payeeItem>;
 export const payeesResponse = z.object({ items: z.array(payeeItem) });
+export type PayeesResponse = z.infer<typeof payeesResponse>;
 
 export const createPayeeRequest = z.strictObject({
-  name: line(120),
+  /** 100 characters, the database's limit (migration 0004). */
+  name: line(100),
   bankCode: z.string().regex(/^[0-9]{3,6}$/),
   accountNumber: z.string().regex(/^[0-9]{10}$/),
 });
 export const patchPayeeRequest = z
   .strictObject({
-    name: line(120).optional(),
+    name: line(100).optional(),
     bankCode: z
       .string()
       .regex(/^[0-9]{3,6}$/)
