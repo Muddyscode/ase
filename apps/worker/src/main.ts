@@ -4,8 +4,17 @@
  * (ADR 0009 Q2). Stop it with Ctrl+C; a job cut off mid-way runs again
  * when its lease ends, and every job is safe to run twice.
  */
-import { postgresDatabase, systemTimer } from "@ase/adapters";
-import { runWorker } from "@ase/application";
+import {
+  aesGcmSealer,
+  dnsAddressGuard,
+  fetchWebhookSender,
+  nodeWebhookCrypto,
+  postgresDatabase,
+  postgresWebhookOutbox,
+  systemTimer,
+} from "@ase/adapters";
+import { deliverWebhooks, runWorker } from "@ase/application";
+import { instant } from "@ase/domain";
 import { workerDeps } from "./wiring";
 
 const POLL_MS = 1_000;
@@ -27,6 +36,20 @@ if (deps.receiptKeyEphemeral) {
       "and will not verify after a restart. Fine for trying things out locally.",
   );
 }
+// Webhooks to agents (unit 29): only with WEBHOOK_SECRET_KEY, the same key the API seals with.
+const sealer = aesGcmSealer(process.env["WEBHOOK_SECRET_KEY"]);
+const sendWebhooks =
+  sealer === null
+    ? null
+    : () =>
+        deliverWebhooks({
+          outbox: postgresWebhookOutbox(db),
+          sender: fetchWebhookSender(),
+          sealer,
+          crypto: nodeWebhookCrypto,
+          guard: dnsAddressGuard(),
+          clock: { now: () => instant(Date.now()) },
+        });
 let stopping = false;
 process.on("SIGINT", () => (stopping = true));
 process.on("SIGTERM", () => (stopping = true));
@@ -53,6 +76,14 @@ while (!stopping) {
   } catch (error) {
     // The claim itself failed (database unreachable): wait and try again.
     console.error(`claim failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (sendWebhooks !== null) {
+    try {
+      const { delivered, failed } = await sendWebhooks();
+      if (delivered + failed > 0) console.log(`webhooks: ${delivered} sent, ${failed} to retry`);
+    } catch (error) {
+      console.error(`webhooks failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
   if (ran < BATCH) await systemTimer.after(POLL_MS).elapsed;
 }
