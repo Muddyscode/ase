@@ -66,12 +66,27 @@ describe("supabaseTokenVerifier", () => {
     expect(await verifier().identify(await signEs({ ...good, email: "ada@example.com" }))).toEqual({
       userId: USER,
       email: "ada@example.com",
+      signedInAt: null,
+      issuedAt: (nowS - 10) * 1000,
     });
-    expect(await verifier().identify(await signEs({ ...good, email: "not an email" }))).toEqual({
-      userId: USER,
-      email: null,
-    });
+    expect(
+      await verifier().identify(await signEs({ ...good, email: "not an email" })),
+    ).toMatchObject({ userId: USER, email: null });
     expect(await verifier().identify("rubbish")).toBeNull();
+  });
+
+  it("identify reads the newest sign-in time from amr, and ignores bad entries", async () => {
+    const amr = [
+      { method: "password", timestamp: nowS - 3000 },
+      { method: "otp", timestamp: nowS - 60 },
+      { method: "bad", timestamp: "soon" },
+    ];
+    expect(await verifier().identify(await signEs({ ...good, amr }))).toMatchObject({
+      signedInAt: (nowS - 60) * 1000,
+    });
+    expect(await verifier().identify(await signEs({ ...good, amr: "password" }))).toMatchObject({
+      signedInAt: null,
+    });
   });
 
   it("accepts HS256 only when the shared secret is configured", async () => {

@@ -43,7 +43,8 @@ describe("v1 contracts", () => {
 
   it("needs a reason to decline, not to approve", () => {
     expect(v1.approvalAnswerRequest.safeParse({ answer: "approve" }).success).toBe(true);
-    expect(v1.approvalAnswerRequest.safeParse({ answer: "decline" }).success).toBe(false);
+    // Rule 19: a decline needs no reason.
+    expect(v1.approvalAnswerRequest.safeParse({ answer: "decline" }).success).toBe(true);
     expect(
       v1.approvalAnswerRequest.safeParse({ answer: "decline", reason: "Wrong account" }).success,
     ).toBe(true);

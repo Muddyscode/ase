@@ -25,6 +25,7 @@ import {
   postgresInvitationAcceptor,
   postgresTeamStore,
   postgresRulesStore,
+  postgresApprovalsStore,
   randomInvitationTokens,
 } from "@ase/adapters";
 import {
@@ -41,7 +42,8 @@ import {
   revokeInvitation,
   adminConsole,
   agentKeys,
-  approveIntent,
+  answerPayment,
+  listApprovals,
   authenticateAgent,
   dailyLimitFrom,
   getAccount,
@@ -63,7 +65,6 @@ import {
   getIntentDetail,
   listInbox,
   memberAction,
-  rejectIntent,
   relockFxQuote,
   type ExpiryReport,
   type MemberStore,
@@ -117,10 +118,17 @@ export interface ApiDeps {
   readonly workspace: WorkspaceDeps;
   readonly team: TeamDeps;
   readonly rules: RulesDeps;
+  readonly approvals: ApprovalsDeps;
   /** A key's requests a minute (ADR 0018, 4.1). None: not counted. */
   readonly keyRate?: ReturnType<typeof keyRequestRate>;
   /** The API request log (ADR 0018, section 5). None: nothing is logged. */
   readonly requestLog?: RequestLog;
+}
+
+export interface ApprovalsDeps {
+  readonly list: ReturnType<typeof listApprovals>;
+  readonly answer: ReturnType<typeof answerPayment>;
+  readonly clock: Clock;
 }
 
 export interface RulesDeps {
@@ -156,8 +164,6 @@ export interface MemberDeps {
   readonly authenticate: ReturnType<typeof authenticateMember>;
   readonly inbox: ReturnType<typeof listInbox>;
   readonly detail: ReturnType<typeof getIntentDetail>;
-  readonly approve: ReturnType<typeof approveIntent>;
-  readonly reject: ReturnType<typeof rejectIntent>;
   readonly action: ReturnType<typeof memberAction>;
   /** Read by agents too: why an intent ended without paying. */
   readonly store: MemberStore;
@@ -260,8 +266,6 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
     authenticate: authenticateMember({ verifier: signIn, directory }),
     inbox: listInbox(members),
     detail: getIntentDetail({ members, execution: execution.store }),
-    approve: approveIntent({ store, clock, relock: (ws, id) => relock(ws, id) }),
-    reject: rejectIntent(members),
     action: memberAction(members),
     store: members,
     expireHeld: () => expireHeldIntents({ store: postgresExpiryStore(db), clock })(),
@@ -297,6 +301,14 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
     workspace: workspaceDeps(db, clock),
     team: teamDeps(db, env),
     rules: rulesDeps(db, clock),
+    approvals: (() => {
+      const approvals = postgresApprovalsStore(db);
+      return {
+        list: listApprovals({ store: approvals, clock }),
+        answer: answerPayment({ store: approvals, clock, relock: (ws, id) => relock(ws, id) }),
+        clock,
+      };
+    })(),
     keyRate: keyRequestRate({
       counter: postgresKeyRequestCounter(db),
       clock,
