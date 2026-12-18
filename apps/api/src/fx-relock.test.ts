@@ -27,7 +27,7 @@ const fx = mockFxProvider({ now: () => clock.now() });
 let relock: ReturnType<typeof relockFxQuote>;
 
 beforeAll(async () => {
-  db = await freshDatabase();
+  db = await freshDatabase({ nightPayments: true });
   ws = await seedWorkspace(db, "FX workspace");
   const database = pgliteDatabase(db);
   app = createApp(buildDeps(database, { clock, checker: fakeChecker(), fx }));

@@ -54,10 +54,10 @@ describe.skipIf(OWNER_URL === undefined || APP_URL === undefined)("on real Postg
       await tx.query(
         `insert into mandates (workspace_id, agent_id, version, purpose, currency, period,
            budget_minor, single_cap_minor, approval_threshold_minor, payee_rules,
-           max_requests_per_hour, active_from)
+           max_requests_per_hour, active_from, allow_night)
          values ($1, $2, 1, 'Keep our infrastructure paid', 'USD', 'month', 40000, 20000,
            10000, '{"card": {"mode": "allow", "merchants": ["vercel.com"]}}', 60,
-           now() - interval '1 day')`,
+           now() - interval '1 day', true)`,
         [ws, agentId],
       );
       // Earlier payments 40 days ago, so the first-payment anomaly check

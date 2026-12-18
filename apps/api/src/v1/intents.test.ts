@@ -54,16 +54,17 @@ async function makeAgent(opts: AgentOptions = {}): Promise<{ key: string; agentI
       ],
     );
     const mandate = opts.mandate ?? "usd-infra";
-    // Earlier approved payments, 40 days ago (outside every budget window),
-    // so the first-payment anomaly check (ADR 0007) does not send every
-    // test's payment to a person.
+    // Earlier payments, 40 days ago (outside every budget window), so the
+    // first-payment anomaly check (ADR 0007) does not send every test's
+    // payment to a person. Transfers settled, so the payee is known too
+    // (ADR 0016 rule 13).
     const history = async (rail: string, currency: string, minors: number[], target: string) => {
       for (const minor of minors) {
         await tx.query(
           `insert into spend_intents (workspace_id, agent_id, mandate_id, idempotency_key,
              request_hash, rail, amount_minor, currency, merchant, payee_id, task, reason,
              status, created_at)
-           select $1, $2, m.id, $3, $4, $5, $6, $7, $8, $9, 'Earlier', 'Earlier', 'approved',
+           select $1, $2, m.id, $3, $4, $5, $6, $7, $8, $9, 'Earlier', 'Earlier', $10,
              now() - interval '40 days'
            from mandates m where m.agent_id = $2`,
           [
@@ -76,6 +77,7 @@ async function makeAgent(opts: AgentOptions = {}): Promise<{ key: string; agentI
             currency,
             rail === "card" ? target : null,
             rail === "card" ? null : target,
+            rail === "card" ? "approved" : "settled",
           ],
         );
       }
@@ -153,7 +155,7 @@ async function errorCode(res: Response): Promise<string> {
 }
 
 beforeAll(async () => {
-  db = await freshDatabase();
+  db = await freshDatabase({ nightPayments: true });
   a = await seedWorkspace(db, "Workspace A");
   b = await seedWorkspace(db, "Workspace B");
   checker = fakeChecker();

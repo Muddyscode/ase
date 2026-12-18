@@ -21,6 +21,7 @@ import {
   type IntentMatchCheck,
 } from "./intent-check";
 import { fxOutcome, type FxRateCheck } from "./fx-check";
+import type { NeedsPersonCheck } from "./person-check";
 import type { WorkspacePausedCheck } from "./pause-check";
 import { strictest, type Outcome } from "./outcome";
 
@@ -36,15 +37,24 @@ export const DECISION_CHECKS = [
 ] as const;
 export type DecisionCheckName = (typeof DECISION_CHECKS)[number];
 
-/** The thirteen, plus `workspace_paused` after them while a workspace is paused. */
+/**
+ * The thirteen, plus `needs_person` when rule 13 applies (person-check.ts)
+ * and `workspace_paused` last while a workspace is paused.
+ */
 export type DecisionCheck =
-  CheckResult | IntentMatchCheck | AnomalyCheck | FxRateCheck | WorkspacePausedCheck;
+  | CheckResult
+  | IntentMatchCheck
+  | AnomalyCheck
+  | FxRateCheck
+  | NeedsPersonCheck
+  | WorkspacePausedCheck;
 
 export interface Decision {
   readonly outcome: Outcome;
   /**
-   * All thirteen checks, in DECISION_CHECKS order, then `workspace_paused`
-   * if the workspace was paused (see pause-check.ts).
+   * All thirteen checks, in DECISION_CHECKS order, then `needs_person` if
+   * rule 13 applies (see person-check.ts), then `workspace_paused` if the
+   * workspace was paused (see pause-check.ts).
    */
   readonly checks: readonly DecisionCheck[];
 }
