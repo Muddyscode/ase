@@ -350,6 +350,45 @@ describe("mandate versions (one active mandate per agent)", () => {
     expect(await insert(version, activeFrom)).toMatch(error);
   });
 
+  // 0039: the start time is compared inside one currency only.
+  it("lets a naira version start now beside a dollar version scheduled for later", async () => {
+    const add = (currency: "NGN" | "USD", activeFrom: string) =>
+      currency === "USD"
+        ? `insert into mandates (workspace_id, agent_id, version, purpose, currency, period,
+             budget_minor, single_cap_minor, approval_threshold_minor, payee_rules,
+             max_requests_per_hour, active_from)
+           select $1, $2, max(version) + 1, 'Cloud and AI tools', 'USD', 'month', 50000, 10000,
+             5000, '{"card": {"mode": "allow", "merchants": ["openai.com"]}}', 30,
+             '${activeFrom}'
+           from mandates where agent_id = $2`
+        : `insert into mandates (workspace_id, agent_id, version, purpose, currency, period,
+             budget_minor, single_cap_minor, approval_threshold_minor, payee_rules,
+             max_requests_per_hour, active_from)
+           select $1, $2, max(version) + 1, 'Rider payouts', 'NGN', 'week', 10000000, 250000,
+             200000, '{"transfer": {"payeeIds": [], "tags": ["riders"]}}', 60, '${activeFrom}'
+           from mandates where agent_id = $2`;
+    const ids = [a.workspaceId, a.agentId];
+    const rollback = new Error("rollback");
+    let earlier: string | null = null;
+    await db
+      .transaction(async (tx) => {
+        await tx.query(add("USD", "2999-06-01T00:00:00Z"), ids);
+        // Before 0039 this was refused: it starts before the dollar version.
+        await tx.query(add("NGN", "2999-01-02T00:00:00Z"), ids);
+        // Inside one currency the rule stands.
+        await tx.query("savepoint s");
+        earlier = await tx
+          .query(add("NGN", "2999-01-01T12:00:00Z"), ids)
+          .then(() => null)
+          .catch((error: Error) => error.message);
+        throw rollback;
+      })
+      .catch((error: unknown) => {
+        if (error !== rollback) throw error;
+      });
+    expect(earlier).toMatch(/cannot start before/);
+  });
+
   it("refuses a first mandate that is not version 1", async () => {
     const agent = randomUUID();
     const result = await attempt(
