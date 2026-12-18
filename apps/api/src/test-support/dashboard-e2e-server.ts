@@ -35,6 +35,11 @@ const port = Number(env["PORT"] ?? "3101");
 
 const pg = await freshDatabase({ nightPayments: true });
 const ws = await seedWorkspace(pg, "E2E workspace");
+// A second workspace that finished onboarding as a founder, for the home (unit 38).
+const founder = await seedWorkspace(pg, "Ledgerline");
+await pg.query("update workspaces set audience = 'founder', onboarded_at = now() where id = $1", [
+  founder.workspaceId,
+]);
 
 const twelve = randomUUID().replace(/-/g, "").slice(0, 12);
 const agentKey = `ase_sk_${twelve}_${randomUUID().replace(/-/g, "")}`;
@@ -93,6 +98,7 @@ writeFileSync(
   JSON.stringify({
     userId: ws.approverId,
     ownerId: ws.ownerId,
+    founderOwnerId: founder.ownerId,
     workspaceId: ws.workspaceId,
     approveId,
     rejectId,

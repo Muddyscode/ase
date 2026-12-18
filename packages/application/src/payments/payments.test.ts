@@ -2,8 +2,9 @@ import { AgentId, IntentId, MandateId, Money, WorkspaceId, instant } from "@ase/
 import { describe, expect, it } from "vitest";
 import type { HeldPaymentRecord } from "../approvals/ports";
 import type { InboxCursor, Member, MemberRole } from "../member/ports";
-import type { PaymentFilter, PaymentsStore } from "./ports";
-import { PAYMENTS_PAGE_MAX, listPayments } from "./payments";
+import type { PaymentFilter, PaymentsStore, StatusTotal, SummaryTotals } from "./ports";
+import { INTENT_STATUSES } from "@ase/domain";
+import { PAYMENTS_PAGE_MAX, STAGE_OF, listPayments, summarisePayments } from "./payments";
 
 const WS = WorkspaceId("ws_a");
 const as = (role: MemberRole): Member => ({ userId: "u", workspaceId: WS, role });
@@ -45,13 +46,20 @@ function store(count: number) {
           return Promise.resolve(all.slice(0, limit));
         },
         one: () => Promise.resolve(null),
+        totals: () => Promise.reject(new Error("not used")),
         desk: () => Promise.resolve(null),
       }),
   };
   return { s, calls };
 }
 
-const none: PaymentFilter = { state: null, payeeId: null, fromDay: null, toDay: null };
+const none: PaymentFilter = {
+  state: null,
+  payeeId: null,
+  currency: null,
+  fromDay: null,
+  toDay: null,
+};
 
 describe("listPayments", () => {
   it("asks for one extra row to know whether another page exists", async () => {
@@ -82,5 +90,96 @@ describe("listPayments", () => {
     const odd = { ...none, fromDay: "2 Dec" };
     expect(await listPayments(s)(as("owner"), odd, null, 10)).toEqual({ kind: "bad_range" });
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("summarisePayments", () => {
+  const NOW = instant(Date.UTC(2026, 11, 18, 12));
+  const line = (
+    status: StatusTotal["status"],
+    currency: "NGN" | "USD",
+    count: number,
+    amountMinor: bigint,
+    nairaMinor: bigint,
+    nairaMissing = 0,
+  ): StatusTotal => ({ status, currency, count, amountMinor, nairaMinor, nairaMissing });
+
+  function totalsStore(t: SummaryTotals) {
+    const asked: { period: string; open: readonly string[]; stopped: readonly string[] }[] = [];
+    const s: PaymentsStore = {
+      inWorkspace: (_ws, fn) =>
+        fn({
+          list: () => Promise.resolve([]),
+          one: () => Promise.resolve(null),
+          totals: (period, now, open, stopped) => {
+            expect(now).toBe(NOW);
+            asked.push({ period, open, stopped });
+            return Promise.resolve(t);
+          },
+          desk: () => Promise.resolve(null),
+        }),
+    };
+    return { s, asked };
+  }
+  const clock = { now: () => NOW };
+  const window = { fromDay: "2026-12-01", toDay: "2026-12-31", timezone: "Africa/Lagos" };
+
+  it("puts every status in one stage", () => {
+    expect(Object.keys(STAGE_OF).sort()).toEqual([...INTENT_STATUSES].sort());
+  });
+
+  it("adds by currency, naira first, and asks the store for the right statuses", async () => {
+    const { s, asked } = totalsStore({
+      ...window,
+      settled: [
+        line("settled", "USD", 2, 4_000n, 6_400_000n),
+        line("settled", "NGN", 3, 900_000n, 900_000n),
+      ],
+      open: [
+        line("awaiting_approval", "NGN", 1, 50_000n, 50_000n),
+        line("sending", "NGN", 1, 20_000n, 20_000n),
+        line("approved", "NGN", 2, 30_000n, 30_000n),
+        line("needs_attention", "USD", 1, 1_000n, 0n, 1),
+      ],
+      stoppedInWindow: 4,
+    });
+    const out = await summarisePayments(s, clock)(as("owner"), "month");
+    if (out.kind !== "summary") throw new Error(out.kind);
+    const sum = out.summary;
+    expect(sum.paid).toEqual([
+      { currency: "NGN", count: 3, totalMinor: 900_000n, nairaMinor: 900_000n },
+      { currency: "USD", count: 2, totalMinor: 4_000n, nairaMinor: 6_400_000n },
+    ]);
+    expect(sum.waiting).toEqual([{ currency: "NGN", count: 1, totalMinor: 50_000n }]);
+    expect(sum.moving).toEqual([{ currency: "NGN", count: 3, totalMinor: 50_000n }]);
+    expect(sum.attention).toEqual([{ currency: "USD", count: 1, totalMinor: 1_000n }]);
+    expect(sum.stopped).toBe(4);
+    expect(sum.fromDay).toBe("2026-12-01");
+    expect(asked[0]?.period).toBe("month");
+    expect(asked[0]?.open).toContain("awaiting_approval");
+    expect(asked[0]?.open).not.toContain("settled");
+    expect(asked[0]?.stopped).toEqual(["blocked", "rejected", "expired", "failed", "voided"]);
+  });
+
+  it("gives no naira value when a dollar payment has no locked price", async () => {
+    const { s } = totalsStore({
+      ...window,
+      settled: [
+        line("settled", "USD", 1, 2_000n, 3_000_000n),
+        line("settled", "USD", 1, 1_000n, 0n, 1),
+      ],
+      open: [],
+      stoppedInWindow: 0,
+    });
+    const out = await summarisePayments(s, clock)(as("finance_viewer"), "week");
+    if (out.kind !== "summary") throw new Error(out.kind);
+    expect(out.summary.paid).toEqual([
+      { currency: "USD", count: 2, totalMinor: 3_000n, nairaMinor: null },
+    ]);
+  });
+
+  it("refuses developers", async () => {
+    const { s } = totalsStore({ ...window, settled: [], open: [], stoppedInWindow: 0 });
+    expect((await summarisePayments(s, clock)(as("developer"), "month")).kind).toBe("forbidden");
   });
 });

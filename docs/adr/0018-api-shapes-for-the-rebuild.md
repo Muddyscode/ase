@@ -124,7 +124,8 @@ An expired, revoked, used or wrong token answers the same
 
 | Method and path                                              | Who        | What it does                                                                             |
 | ------------------------------------------------------------ | ---------- | ---------------------------------------------------------------------------------------- |
-| `GET /v1/payments`                                           | O, A, P, F | Every intent, newest first, filters for state, payee and date                            |
+| `GET /v1/payments`                                           | O, A, P, F | Every intent, newest first, filters for state, payee, currency (unit 38) and date        |
+| `GET /v1/payments/summary`                                   | O, A, P, F | Unit 38: paid this week or month, and what waits, moves or is stuck now, by currency     |
 | `GET /v1/payments/{id}`                                      | O, A, P, F | One intent with its approvals, decision and receipt                                      |
 | `POST /v1/payments`                                          | O, P       | A person prepares a payment on the desk (D1 a). Goes through the same engine as an agent |
 | `GET /v1/approvals`                                          | O, A       | The inbox: payments waiting for this person, with the step they would take               |

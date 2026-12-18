@@ -64,6 +64,7 @@ import {
   listApprovals,
   getPayment,
   listPayments,
+  summarisePayments,
   preparePayment,
   listWorkspacePayees,
   getWorkspaceInvoice,
@@ -223,6 +224,8 @@ export interface PaymentsDeps {
   /** The payments desk: a person prepares a payment (ADR 0018, 4.5). */
   readonly prepare: ReturnType<typeof preparePayment>;
   readonly get: ReturnType<typeof getPayment>;
+  /** The homes' figures (unit 38). */
+  readonly summary: ReturnType<typeof summarisePayments>;
   readonly verify: (member: Member, intentId: string) => ReturnType<typeof verifyIntentReceipt>;
 }
 
@@ -484,6 +487,7 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
       const payments = postgresPaymentsStore(db);
       return {
         list: listPayments(payments),
+        summary: summarisePayments(payments, clock),
         prepare: preparePayment({ payments, submit }),
         get: getPayment({
           payments,

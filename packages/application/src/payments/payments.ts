@@ -12,7 +12,8 @@ import type { IntentDetail } from "../member/member";
 import { getIntentDetail } from "../member/member";
 import type { InboxCursor, Member, MemberStore } from "../member/ports";
 import type { ExecutionStore } from "../rails/ports";
-import type { PaymentFilter, PaymentsStore } from "./ports";
+import type { Clock, StoredIntent } from "../ports";
+import type { PaymentFilter, PaymentsStore, StatusTotal } from "./ports";
 
 export const PAYMENTS_PAGE_MAX = 50;
 
@@ -109,5 +110,116 @@ export function getPayment(deps: GetPaymentDeps) {
             keyIds: [...new Set(entries.map((e) => e.keyId))],
           };
     return { kind: "found", payment: { ...story, record, receipt } };
+  };
+}
+
+// --- The homes' figures (unit 38) ---------------------------------------------
+
+type Status = StoredIntent["status"];
+
+/**
+ * Which stage each status belongs to. A home shows money in four places:
+ * paid, waiting for a person, on its way, and stuck. Everything else stopped.
+ */
+export const STAGE_OF: Readonly<
+  Record<Status, "paid" | "waiting" | "moving" | "attention" | "stopped">
+> = {
+  submitted: "moving",
+  evaluating: "moving",
+  awaiting_approval: "waiting",
+  approved: "moving",
+  funding: "moving",
+  card_issued: "moving",
+  sending: "moving",
+  confirming: "moving",
+  settled: "paid",
+  needs_attention: "attention",
+  blocked: "stopped",
+  rejected: "stopped",
+  expired: "stopped",
+  failed: "stopped",
+  voided: "stopped",
+};
+
+const statusesIn = (stage: string): Status[] =>
+  (Object.keys(STAGE_OF) as Status[]).filter((s) => STAGE_OF[s] === stage);
+
+export interface StageLine {
+  readonly currency: "NGN" | "USD";
+  readonly count: number;
+  readonly totalMinor: bigint;
+}
+export interface PaidLine extends StageLine {
+  /** Null when a dollar payment in the line has no locked price. */
+  readonly nairaMinor: bigint | null;
+}
+
+export interface PaymentsSummary {
+  readonly period: "week" | "month";
+  readonly fromDay: string;
+  readonly toDay: string;
+  readonly timezone: string;
+  readonly paid: readonly PaidLine[];
+  readonly waiting: readonly StageLine[];
+  readonly moving: readonly StageLine[];
+  readonly attention: readonly StageLine[];
+  readonly stopped: number;
+}
+
+export type SummarisePaymentsOutcome =
+  { readonly kind: "forbidden" } | { readonly kind: "summary"; readonly summary: PaymentsSummary };
+
+/** Adds lines of one stage by currency, naira first. */
+function byCurrency(lines: readonly StatusTotal[]): PaidLine[] {
+  const out = new Map<
+    "NGN" | "USD",
+    { count: number; total: bigint; naira: bigint; missing: number }
+  >();
+  for (const l of lines) {
+    const sum = out.get(l.currency) ?? { count: 0, total: 0n, naira: 0n, missing: 0 };
+    sum.count += l.count;
+    sum.total += l.amountMinor;
+    sum.naira += l.nairaMinor;
+    sum.missing += l.nairaMissing;
+    out.set(l.currency, sum);
+  }
+  return (["NGN", "USD"] as const)
+    .filter((c) => (out.get(c)?.count ?? 0) > 0)
+    .map((currency) => {
+      const s = out.get(currency)!;
+      return {
+        currency,
+        count: s.count,
+        totalMinor: s.total,
+        nairaMinor: s.missing > 0 ? null : s.naira,
+      };
+    });
+}
+
+const plain = (lines: PaidLine[]): StageLine[] =>
+  lines.map(({ currency, count, totalMinor }) => ({ currency, count, totalMinor }));
+
+export function summarisePayments(store: PaymentsStore, clock: Clock) {
+  return async (member: Member, period: "week" | "month"): Promise<SummarisePaymentsOutcome> => {
+    if (!readsPayments(member)) return { kind: "forbidden" };
+    const open = [...statusesIn("waiting"), ...statusesIn("moving"), ...statusesIn("attention")];
+    const t = await store.inWorkspace(member.workspaceId, (tx) =>
+      tx.totals(period, clock.now(), open, statusesIn("stopped")),
+    );
+    const of = (stage: string) => t.open.filter((l) => STAGE_OF[l.status] === stage);
+    return {
+      kind: "summary",
+      summary: {
+        period,
+        fromDay: t.fromDay,
+        toDay: t.toDay,
+        timezone: t.timezone,
+        paid: byCurrency(t.settled),
+        waiting: plain(byCurrency(of("waiting"))),
+        moving: plain(byCurrency(of("moving"))),
+        attention: plain(byCurrency(of("attention"))),
+        stopped: t.stoppedInWindow,
+      },
+    };
   };
 }
