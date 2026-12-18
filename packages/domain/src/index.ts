@@ -337,3 +337,17 @@ export {
   type ApprovalLadder,
   type LadderSettings,
 } from "./policy/ladder";
+export {
+  FRESH_SIGN_IN_ABOVE_MINOR,
+  FRESH_SIGN_IN_WINDOW_MS,
+  checkAnswer,
+  nextStep,
+  stepsNeeded,
+  type AnswerCheck,
+  type AnswerRefusal,
+  type Answerer,
+  type ApprovalAnswer,
+  type GivenAnswer,
+  type HeldPayment,
+  type NextStep,
+} from "./policy/approval";
