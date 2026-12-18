@@ -86,7 +86,7 @@ export function paymentsRoutes(deps: ApiDeps): Hono<MemberEnv> {
         c,
         400,
         "validation_failed",
-        "Filters are state, payeeId, from and to (YYYY-MM-DD), before (a cursor) and limit 1 to 50.",
+        "Filters are state, payeeId, currency (NGN or USD), from and to (YYYY-MM-DD), before (a cursor) and limit 1 to 50.",
       );
     }
     const before =
@@ -103,6 +103,7 @@ export function paymentsRoutes(deps: ApiDeps): Hono<MemberEnv> {
         payeeId: q.data.payeeId?.toLowerCase() ?? null,
         fromDay: q.data.from ?? null,
         toDay: q.data.to ?? null,
+        currency: q.data.currency ?? null,
       },
       before,
       q.data.limit,
@@ -222,6 +223,37 @@ export function paymentsRoutes(deps: ApiDeps): Hono<MemberEnv> {
       }
     },
   );
+
+  // Before /payments/:id, which would take "summary" for an id.
+  app.get("/payments/summary", async (c) => {
+    const q = v1.paymentsSummaryQuery.safeParse(c.req.query());
+    if (!q.success) return fail(c, 400, "validation_failed", "period is week or month.");
+    const out = await deps.payments.summary(c.get("member"), q.data.period);
+    if (out.kind === "forbidden") return fail(c, 403, "forbidden", NOT_FOR_DEVELOPERS);
+    const s = out.summary;
+    const line = (l: { currency: "NGN" | "USD"; count: number; totalMinor: bigint }) => ({
+      currency: l.currency,
+      count: l.count,
+      total: { minor: l.totalMinor.toString(), currency: l.currency },
+    });
+    return c.json<v1.PaymentsSummaryResponse>({
+      period: s.period,
+      from: s.fromDay,
+      to: s.toDay,
+      timezone: s.timezone,
+      paid: s.paid.map((l) => ({
+        ...line(l),
+        nairaValue:
+          l.nairaMinor === null ? null : { minor: l.nairaMinor.toString(), currency: "NGN" },
+      })),
+      now: {
+        waiting: s.waiting.map(line),
+        moving: s.moving.map(line),
+        attention: s.attention.map(line),
+      },
+      stopped: s.stopped,
+    });
+  });
 
   app.get("/payments/:id", async (c) => {
     const id = c.req.param("id");

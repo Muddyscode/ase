@@ -89,6 +89,7 @@ beforeEach(() => {
       fn({
         list: () => Promise.resolve([]),
         one: () => Promise.resolve(null),
+        totals: () => Promise.reject(new Error("not used")),
         desk: () => Promise.resolve(desk),
       }),
   };

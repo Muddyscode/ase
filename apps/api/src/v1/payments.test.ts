@@ -365,3 +365,77 @@ describe("POST /v1/payments (the payments desk)", () => {
     expect((await prepare(a.ownerId, wrongCurrency)).status).toBe(400);
   });
 });
+
+describe("GET /v1/payments/summary (unit 38)", () => {
+  const summary = async (user: string, query = "", ws: SeededWorkspace = a) => {
+    const res = await call(user, `/v1/payments/summary${query}`, ws);
+    expect(res.status).toBe(200);
+    return v1.paymentsSummaryResponse.parse(await res.json());
+  };
+  const naira = (lines: { currency: string; count: number; total: { minor: string } }[]) => {
+    const l = lines.find((x) => x.currency === "NGN");
+    return { count: l?.count ?? 0, minor: BigInt(l?.total.minor ?? "0") };
+  };
+  async function move(id: string, ...steps: string[]) {
+    for (const status of steps) {
+      await db.query("update spend_intents set status = $1 where id = $2", [status, id]);
+    }
+  }
+
+  it("adds this month's paid, what waits, what moves and what stopped, for this workspace only", async () => {
+    const before = await summary(a.ownerId);
+    const theirsBefore = await summary(b.ownerId, "", b);
+
+    await move(await held(300_000n), "approved", "funding", "sending", "settled");
+    await move(await held(200_000n), "approved", "funding", "sending", "confirming", "settled");
+    await held(70_000n); // waits for a person
+    await move(await held(40_000n), "approved", "funding", "sending"); // on its way
+    await move(await held(10_000n), "rejected");
+
+    const after = await summary(a.ownerId);
+    expect(after.period).toBe("month");
+    expect(after.timezone).toBe("Africa/Lagos");
+    expect(after.from.endsWith("-01")).toBe(true);
+
+    const paid = naira(after.paid);
+    const paidBefore = naira(before.paid);
+    expect(paid.count - paidBefore.count).toBe(2);
+    expect(paid.minor - paidBefore.minor).toBe(500_000n);
+    // Naira payments cost their own amount in naira.
+    const line = after.paid.find((l) => l.currency === "NGN");
+    expect(line?.nairaValue?.minor).toBe(line?.total.minor);
+
+    expect(naira(after.now.waiting).count - naira(before.now.waiting).count).toBe(1);
+    expect(naira(after.now.waiting).minor - naira(before.now.waiting).minor).toBe(70_000n);
+    expect(naira(after.now.moving).count - naira(before.now.moving).count).toBe(1);
+    expect(after.stopped - before.stopped).toBe(1);
+
+    // The other workspace's figures did not move.
+    expect(await summary(b.ownerId, "", b)).toEqual(theirsBefore);
+  });
+
+  it("gives this week from Monday to Sunday", async () => {
+    const week = await summary(a.ownerId, "?period=week");
+    expect(week.period).toBe("week");
+    const from = new Date(`${week.from}T00:00:00Z`);
+    expect(from.getUTCDay()).toBe(1);
+    expect((Date.parse(week.to) - from.getTime()) / 86_400_000).toBe(6);
+  });
+
+  it("refuses developers and an unknown period", async () => {
+    const dev = await memberOfA("developer");
+    expect((await call(dev, "/v1/payments/summary")).status).toBe(403);
+    expect((await call(a.ownerId, "/v1/payments/summary?period=year")).status).toBe(400);
+  });
+});
+
+describe("GET /v1/payments?currency= (unit 38)", () => {
+  it("keeps only payments in that currency", async () => {
+    const usd = await list(a.ownerId, "?currency=USD");
+    expect(usd.items.every((i) => i.amount.currency === "USD")).toBe(true);
+    const ngn = await list(a.ownerId, "?currency=NGN");
+    expect(ngn.items.length).toBeGreaterThan(0);
+    expect(ngn.items.every((i) => i.amount.currency === "NGN")).toBe(true);
+    expect((await call(a.ownerId, "/v1/payments?currency=EUR")).status).toBe(400);
+  });
+});

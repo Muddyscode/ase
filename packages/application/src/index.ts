@@ -251,13 +251,25 @@ export {
   PAYMENTS_PAGE_MAX,
   getPayment,
   listPayments,
+  STAGE_OF,
+  summarisePayments,
+  type PaidLine,
+  type PaymentsSummary,
+  type StageLine,
+  type SummarisePaymentsOutcome,
   type GetPaymentDeps,
   type GetPaymentOutcome,
   type ListPaymentsOutcome,
   type PaymentDetail,
   type ReceiptSummary,
 } from "./payments/payments";
-export type { PaymentFilter, PaymentsStore, PaymentsTransaction } from "./payments/ports";
+export type {
+  PaymentFilter,
+  PaymentsStore,
+  PaymentsTransaction,
+  StatusTotal,
+  SummaryTotals,
+} from "./payments/ports";
 export {
   DESK_KEY_MAX,
   DESK_TASK,
