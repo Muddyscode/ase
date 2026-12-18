@@ -34,6 +34,12 @@ import {
   postgresPublicKeyRequests,
   postgresNoticesStore,
   postgresPayeesStore,
+  postgresWebhookOutbox,
+  postgresWebhooksStore,
+  aesGcmSealer,
+  dnsAddressGuard,
+  fetchWebhookSender,
+  nodeWebhookCrypto,
   randomInvitationTokens,
 } from "@ase/adapters";
 import {
@@ -130,6 +136,15 @@ import {
   type FxProvider,
   type IntentChecker,
   type VerifyDeps,
+  addWebhookEndpoint,
+  deliverWebhooks,
+  disableWebhookEndpoint,
+  listWebhookDeliveries,
+  listWebhookEndpoints,
+  type AddressGuard,
+  type DeliveryReport,
+  type SecretSealer,
+  type WebhookSender,
 } from "@ase/application";
 import { IntentId, instant, type FxUnavailableReason } from "@ase/domain";
 import { receiptKeyring, sha256Hex, workerDeps } from "@ase/worker/wiring";
@@ -173,6 +188,8 @@ export interface ApiDeps {
   readonly billing: BillingDeps;
   readonly developers: DevelopersRouteDeps;
   readonly documents: DocumentsDeps;
+  /** Webhooks to agents (Q2 a; unit 29). */
+  readonly webhooks: WebhooksDeps;
   /** The console API (ADR 0018, 4.10): operators only. */
   readonly console: ConsoleDeps;
   /** A key's requests a minute (ADR 0018, 4.1). None: not counted. */
@@ -230,6 +247,15 @@ export interface ConsoleDeps {
   readonly setPlan: ReturnType<typeof setConsolePlan>;
   readonly apiRequests: ReturnType<typeof consoleApiRequests>;
   readonly actions: ReturnType<typeof consoleActions>;
+}
+
+export interface WebhooksDeps {
+  readonly list: ReturnType<typeof listWebhookEndpoints>;
+  readonly add: ReturnType<typeof addWebhookEndpoint>;
+  readonly disable: ReturnType<typeof disableWebhookEndpoint>;
+  readonly deliveries: ReturnType<typeof listWebhookDeliveries>;
+  /** One round of sending; null when no sealing key is set (nothing to open secrets with). */
+  readonly deliver: (() => Promise<DeliveryReport>) | null;
 }
 
 export interface DocumentsDeps {
@@ -328,6 +354,12 @@ export interface BuildOptions {
   readonly merchants?: MerchantCheckout;
   /** Checks people's sign-in tokens; defaults to tokenVerifierFromEnv(env). */
   readonly tokens?: TokenVerifier & Partial<IdentityVerifier>;
+  /** Webhook sending, for tests: defaults to DNS, fetch and WEBHOOK_SECRET_KEY. */
+  readonly webhooks?: {
+    readonly guard?: AddressGuard;
+    readonly sender?: WebhookSender;
+    readonly sealer?: SecretSealer | null;
+  };
 }
 
 /** One JSON line per card with no usable rate; no request content (ADR 0008, 2.4). */
@@ -492,6 +524,33 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         list: listDocuments(store),
         review: reviewDocument(store),
         storageUrl: storageUrl(env),
+      };
+    })(),
+    webhooks: (() => {
+      const store = postgresWebhooksStore(db);
+      const guard = options.webhooks?.guard ?? dnsAddressGuard();
+      const sealer =
+        options.webhooks?.sealer === undefined
+          ? aesGcmSealer(env["WEBHOOK_SECRET_KEY"])
+          : options.webhooks.sealer;
+      const sender = options.webhooks?.sender ?? fetchWebhookSender();
+      return {
+        list: listWebhookEndpoints(store),
+        add: addWebhookEndpoint({ store, sealer, crypto: nodeWebhookCrypto, guard }),
+        disable: disableWebhookEndpoint(store),
+        deliveries: listWebhookDeliveries(store),
+        deliver:
+          sealer === null
+            ? null
+            : () =>
+                deliverWebhooks({
+                  outbox: postgresWebhookOutbox(db),
+                  sender,
+                  sealer,
+                  crypto: nodeWebhookCrypto,
+                  guard,
+                  clock,
+                }),
       };
     })(),
     console: (() => {

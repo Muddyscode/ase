@@ -699,6 +699,8 @@ export const webhookEndpoint = z.object({
   events: z.array(z.enum(WEBHOOK_EVENTS)).min(1),
   createdAt: isoTime,
   disabledAt: isoTime.nullable(),
+  /** Who turned it off: a person, a key, or Àṣẹ after five deliveries in a row gave up. */
+  disabledReason: z.enum(["by_person", "by_key", "failing"]).nullable(),
 });
 export const webhookEndpointsResponse = z.object({ items: z.array(webhookEndpoint) });
 
@@ -724,6 +726,30 @@ export const webhookPayload = z.object({
   status: z.string(),
 });
 export const WEBHOOK_SIGNATURE_HEADER = "Ase-Signature";
+/** The delivery's id, the same on every try, so an agent can drop repeats. */
+export const WEBHOOK_DELIVERY_HEADER = "Ase-Delivery";
+
+/** One try history per event and payment. Retries: 1m, 5m, 30m, 2h, 6h, 12h, 24h. */
+export const webhookDeliveryItem = z.object({
+  id: z.uuid(),
+  event: z.enum(WEBHOOK_EVENTS),
+  intentId: z.uuid(),
+  state: z.enum(["pending", "delivered", "dead"]),
+  attempts: z.int().min(0).max(8),
+  lastStatus: z.int().min(100).max(599).nullable(),
+  lastError: z.string().nullable(),
+  nextAttemptAt: isoTime.nullable(),
+  createdAt: isoTime,
+  deliveredAt: isoTime.nullable(),
+});
+export const webhookDeliveriesResponse = page(webhookDeliveryItem);
+
+export type WebhookEndpoint = z.infer<typeof webhookEndpoint>;
+export type WebhookEndpointsResponse = z.infer<typeof webhookEndpointsResponse>;
+export type CreateWebhookEndpointResponse = z.infer<typeof createWebhookEndpointResponse>;
+export type WebhookDeliveryItem = z.infer<typeof webhookDeliveryItem>;
+export type WebhookDeliveriesResponse = z.infer<typeof webhookDeliveriesResponse>;
+export type WebhookPayload = z.infer<typeof webhookPayload>;
 
 // --- 4.10 Console (operators only) ------------------------------------------------------
 
