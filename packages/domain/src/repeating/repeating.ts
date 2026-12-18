@@ -380,8 +380,7 @@ export function resumeNeedsConfirmation(reason: PauseReason | null): boolean {
 export type FailureKind = "transient" | "refused";
 
 export type AfterFailure =
-  | { readonly kind: "retry"; readonly at: Instant }
-  | { readonly kind: "give_up" };
+  { readonly kind: "retry"; readonly at: Instant } | { readonly kind: "give_up" };
 
 /**
  * After attempt `attempt` (1, 2 or 3) of a date fails. The first attempt's

@@ -100,7 +100,11 @@ describe("dueOn", () => {
   it("every date is on or after the one before, for any start and step", () => {
     fc.assert(
       fc.property(
-        fc.date({ min: new Date(Date.UTC(2026, 0, 1)), max: new Date(Date.UTC(2030, 11, 31)), noInvalidDate: true }),
+        fc.date({
+          min: new Date(Date.UTC(2026, 0, 1)),
+          max: new Date(Date.UTC(2030, 11, 31)),
+          noInvalidDate: true,
+        }),
         fc.constantFrom("week", "month", "year"),
         fc.integer({ min: 0, max: 60 }),
         (d, every, n) => {
@@ -115,7 +119,11 @@ describe("dueOn", () => {
   it("firstIndexOnOrAfter finds the first date not before a day", () => {
     fc.assert(
       fc.property(
-        fc.date({ min: new Date(Date.UTC(2026, 0, 1)), max: new Date(Date.UTC(2028, 11, 31)), noInvalidDate: true }),
+        fc.date({
+          min: new Date(Date.UTC(2026, 0, 1)),
+          max: new Date(Date.UTC(2028, 11, 31)),
+          noInvalidDate: true,
+        }),
         fc.constantFrom("week", "month", "year"),
         fc.integer({ min: -40, max: 2000 }),
         (d, every, offset) => {
@@ -160,7 +168,12 @@ describe("repeatingTerms", () => {
   });
 
   it("accepts an up-to bill with a ceiling", () => {
-    const t = terms({ rail: "bill", amountKind: "up_to", ceilingMinor: 2_000_000n, amountMinor: 1_500_000n });
+    const t = terms({
+      rail: "bill",
+      amountKind: "up_to",
+      ceilingMinor: 2_000_000n,
+      amountMinor: 1_500_000n,
+    });
     expect(repeatingTerms(t, TODAY).ceilingMinor).toBe(2_000_000n);
   });
 
@@ -205,10 +218,16 @@ describe("amounts and setup approval", () => {
   });
 
   it("the owner alone approves up to the desk's threshold; above it, someone else does", () => {
-    expect(needsSetupApproval({ amountMinor: 60_000_000n, ceilingMinor: null }, 60_000_000n)).toBe(false);
-    expect(needsSetupApproval({ amountMinor: 60_000_001n, ceilingMinor: null }, 60_000_000n)).toBe(true);
+    expect(needsSetupApproval({ amountMinor: 60_000_000n, ceilingMinor: null }, 60_000_000n)).toBe(
+      false,
+    );
+    expect(needsSetupApproval({ amountMinor: 60_000_001n, ceilingMinor: null }, 60_000_000n)).toBe(
+      true,
+    );
     // An up-to bill is judged by its ceiling.
-    expect(needsSetupApproval({ amountMinor: 1n, ceilingMinor: 60_000_001n }, 60_000_000n)).toBe(true);
+    expect(needsSetupApproval({ amountMinor: 1n, ceilingMinor: 60_000_001n }, 60_000_000n)).toBe(
+      true,
+    );
   });
 });
 

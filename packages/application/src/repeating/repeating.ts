@@ -45,12 +45,7 @@ import {
 import type { SessionTimes } from "../approvals/approvals";
 import type { Member } from "../member/ports";
 import type { Clock } from "../ports";
-import type {
-  DateAmount,
-  RepeatingRecord,
-  RepeatingStore,
-  RepeatingTransaction,
-} from "./ports";
+import type { DateAmount, RepeatingRecord, RepeatingStore, RepeatingTransaction } from "./ports";
 
 export interface RepeatingDeps {
   readonly store: RepeatingStore;
@@ -164,7 +159,10 @@ export type SetUpOutcome =
   | { readonly kind: "created"; readonly item: RepeatingView; readonly approved: boolean };
 
 export function setUpRepeating(deps: RepeatingDeps) {
-  return async (member: Member, input: { label: string; terms: RepeatingTerms }): Promise<SetUpOutcome> => {
+  return async (
+    member: Member,
+    input: { label: string; terms: RepeatingTerms },
+  ): Promise<SetUpOutcome> => {
     if (!isOwner(member)) return { kind: "forbidden" };
     const label = input.label.trim();
     if (label.length < 1 || label.length > REPEATING_LABEL_MAX) return { kind: "bad_label" };

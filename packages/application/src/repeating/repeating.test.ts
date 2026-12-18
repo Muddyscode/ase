@@ -84,7 +84,9 @@ interface Row {
 /** An in-memory store with the same rules the 0042 triggers enforce. */
 function world() {
   const rows: Row[] = [];
-  const terms: ({ -readonly [K in keyof StoredTerms]: StoredTerms[K] } & { repeatingId: string })[] = [];
+  const terms: ({ -readonly [K in keyof StoredTerms]: StoredTerms[K] } & {
+    repeatingId: string;
+  })[] = [];
   const amounts: (DateAmount & { repeatingId: string })[] = [];
   const payees = new Map<string, RepeatingPayee>([
     [BANK, { id: BANK, label: "Landlord", kind: "bank_account", status: "active" }],
@@ -109,7 +111,13 @@ function world() {
       payee: payees.get(mine.at(-1)?.payeeId ?? "") ?? null,
     };
   };
-  const addTerms = (repeatingId: string, version: number, t: RepeatingTerms, by: string, ok: boolean) => {
+  const addTerms = (
+    repeatingId: string,
+    version: number,
+    t: RepeatingTerms,
+    by: string,
+    ok: boolean,
+  ) => {
     n += 1;
     const id = `t-${n}`;
     terms.push({
@@ -152,11 +160,15 @@ function world() {
           addTerms(id, 1, t, createdBy, approved);
           return Promise.resolve(id);
         },
-        addTerms: (i) => Promise.resolve(addTerms(i.repeatingId, i.version, i.terms, i.proposedBy, i.approved)),
+        addTerms: (i) =>
+          Promise.resolve(addTerms(i.repeatingId, i.version, i.terms, i.proposedBy, i.approved)),
         setTermsState: (id: string, state: TermsState) => {
           const t = terms.find((x) => x.id === id);
           if (t === undefined) throw new Error("no terms");
-          if (state === "approved" && terms.some((x) => x.repeatingId === t.repeatingId && x.state === "approved")) {
+          if (
+            state === "approved" &&
+            terms.some((x) => x.repeatingId === t.repeatingId && x.state === "approved")
+          ) {
             throw new Error("two approved versions");
           }
           t.state = state;
@@ -201,7 +213,9 @@ async function created(terms: RepeatingTerms, label = "Rent") {
 describe("setting up", () => {
   it("is for owners only (rule 12)", async () => {
     for (const m of [approver, payer, developer]) {
-      expect((await setUpRepeating(deps)(m, { label: "Rent", terms: rent() })).kind).toBe("forbidden");
+      expect((await setUpRepeating(deps)(m, { label: "Rent", terms: rent() })).kind).toBe(
+        "forbidden",
+      );
     }
   });
 
@@ -225,7 +239,8 @@ describe("setting up", () => {
   });
 
   it("refuses a disabled payee, the wrong kind of payee, or a bad name", async () => {
-    const set = (terms: RepeatingTerms, label = "Rent") => setUpRepeating(deps)(owner, { label, terms });
+    const set = (terms: RepeatingTerms, label = "Rent") =>
+      setUpRepeating(deps)(owner, { label, terms });
     expect((await set(rent({ payeeId: OLD_BANK }))).kind).toBe("payee_disabled");
     expect((await set(rent({ payeeId: BILLER }))).kind).toBe("payee_wrong_kind");
     expect((await set(rent({ payeeId: "10000000-0000-4000-8000-00000000000f" }))).kind).toBe(
@@ -235,9 +250,9 @@ describe("setting up", () => {
   });
 
   it("throws for terms the rules don't allow", async () => {
-    await expect(setUpRepeating(deps)(owner, { label: "x", terms: rent({ startsOn: "2026-12-17" }) })).rejects.toThrow(
-      InvalidRepeatingError,
-    );
+    await expect(
+      setUpRepeating(deps)(owner, { label: "x", terms: rent({ startsOn: "2026-12-17" }) }),
+    ).rejects.toThrow(InvalidRepeatingError);
   });
 });
 
@@ -262,7 +277,9 @@ describe("approving", () => {
       kind: "refused",
       why: "owner_first",
     });
-    expect((await answerRepeating(deps)(owner2, id, "approve", fresh)).kind).toBe("awaiting_second");
+    expect((await answerRepeating(deps)(owner2, id, "approve", fresh)).kind).toBe(
+      "awaiting_second",
+    );
     // The approver's ₦5m limit is below ₦6m.
     expect(await answerRepeating(deps)(approver, id, "approve", fresh)).toEqual({
       kind: "refused",
@@ -279,7 +296,9 @@ describe("approving", () => {
 
   it("payers and developers can't answer", async () => {
     const { item } = await created(rent({ amountMinor: 90_000_000n }));
-    expect((await answerRepeating(deps)(payer, item.record.id, "approve", fresh)).kind).toBe("forbidden");
+    expect((await answerRepeating(deps)(payer, item.record.id, "approve", fresh)).kind).toBe(
+      "forbidden",
+    );
   });
 
   it("there is nothing to answer once it runs", async () => {
@@ -293,7 +312,11 @@ describe("approving", () => {
 describe("changing (rule 3)", () => {
   it("takes over at once under the owner's line, replacing the old terms", async () => {
     const { item } = await created(rent());
-    const out = await changeRepeating(deps)(owner, item.record.id, rent({ amountMinor: 16_000_000n }));
+    const out = await changeRepeating(deps)(
+      owner,
+      item.record.id,
+      rent({ amountMinor: 16_000_000n }),
+    );
     expect(out.kind).toBe("changed");
     if (out.kind === "changed") {
       expect(out.approved).toBe(true);
@@ -312,7 +335,9 @@ describe("changing (rule 3)", () => {
       expect(out.item.record.pending?.amountMinor).toBe(70_000_000n);
       expect(out.item.nextDueOn).toBe("2027-01-31");
     }
-    expect((await changeRepeating(deps)(owner, id, rent({ amountMinor: 1n }))).kind).toBe("already_waiting");
+    expect((await changeRepeating(deps)(owner, id, rent({ amountMinor: 1n }))).kind).toBe(
+      "already_waiting",
+    );
     // A declined change leaves the old terms running, and the next version is 3.
     await answerRepeating(deps)(approver, id, "decline", fresh);
     const after = await getRepeating(deps)(owner, id);
@@ -325,14 +350,16 @@ describe("changing (rule 3)", () => {
     const { item } = await created(rent());
     expect((await changeRepeating(deps)(owner, item.record.id, rent())).kind).toBe("no_change");
     await stopRepeating(deps)(owner, item.record.id);
-    expect((await changeRepeating(deps)(owner, item.record.id, rent({ amountMinor: 1n }))).kind).toBe("ended");
+    expect(
+      (await changeRepeating(deps)(owner, item.record.id, rent({ amountMinor: 1n }))).kind,
+    ).toBe("ended");
   });
 
   it("is for owners only", async () => {
     const { item } = await created(rent());
-    expect((await changeRepeating(deps)(approver, item.record.id, rent({ amountMinor: 1n }))).kind).toBe(
-      "forbidden",
-    );
+    expect(
+      (await changeRepeating(deps)(approver, item.record.id, rent({ amountMinor: 1n }))).kind,
+    ).toBe("forbidden");
   });
 });
 
@@ -342,24 +369,36 @@ describe("a bill's amount for one date (rule 5)", () => {
     const id = item.record.id;
     expect(item.nextDueOn).toBe("2026-12-20");
     expect(item.nextAmountMinor).toBe(1_500_000n);
-    const within = await setDateAmount(deps)(approver, id, { dueOn: "2026-12-20", amountMinor: 1_800_000n });
+    const within = await setDateAmount(deps)(approver, id, {
+      dueOn: "2026-12-20",
+      amountMinor: 1_800_000n,
+    });
     expect(within.kind === "set" && within.overCeiling).toBe(false);
     if (within.kind === "set") expect(within.item.nextAmountMinor).toBe(1_800_000n);
-    const above = await setDateAmount(deps)(owner, id, { dueOn: "2026-12-20", amountMinor: 2_500_000n });
+    const above = await setDateAmount(deps)(owner, id, {
+      dueOn: "2026-12-20",
+      amountMinor: 2_500_000n,
+    });
     expect(above.kind === "set" && above.overCeiling).toBe(true);
     if (above.kind === "set") expect(above.item.nextOverCeiling).toBe(true);
   });
 
   it("only on a real coming date of a bill that varies", async () => {
     const bill = await created(power());
-    const set = (id: string, dueOn: string) => setDateAmount(deps)(owner, id, { dueOn, amountMinor: 1n });
+    const set = (id: string, dueOn: string) =>
+      setDateAmount(deps)(owner, id, { dueOn, amountMinor: 1n });
     expect((await set(bill.item.record.id, "2026-12-21")).kind).toBe("not_a_due_date");
     expect((await set(bill.item.record.id, "2026-11-20")).kind).toBe("not_a_due_date");
     const fixed = await created(rent());
     expect((await set(fixed.item.record.id, "2027-01-31")).kind).toBe("not_variable");
-    expect((await setDateAmount(deps)(payer, bill.item.record.id, { dueOn: "2027-01-20", amountMinor: 1n })).kind).toBe(
-      "forbidden",
-    );
+    expect(
+      (
+        await setDateAmount(deps)(payer, bill.item.record.id, {
+          dueOn: "2027-01-20",
+          amountMinor: 1n,
+        })
+      ).kind,
+    ).toBe("forbidden");
   });
 });
 
