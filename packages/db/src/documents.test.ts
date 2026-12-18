@@ -175,7 +175,7 @@ describe("reading a paper", () => {
     await expect(
       db.query("update documents set kind = 'receipt' where id = $1", [id]),
     ).rejects.toThrow(
-      /only extraction_status, suggestion, reviewed_by, reviewed_at, uploaded_at, confirmed may/,
+      /only extraction_status, suggestion, reviewed_by, reviewed_at, uploaded_at, confirmed, read_attempts, read_leased_until may/,
     );
     await expect(db.query("delete from documents where id = $1", [id])).rejects.toThrow(
       /DELETE on documents is not allowed/,

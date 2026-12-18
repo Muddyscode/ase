@@ -21,10 +21,16 @@ describe("nodeKeyMinter", () => {
 
 describe("claudeCostMicroUsd", () => {
   it("prices Haiku 5.5 at $0.10 in and $0.50 out per million tokens, rounded up", () => {
-    expect(claudeCostMicroUsd("claude-haiku-5-5", 1_000_000, 0)).toBe(100_000);
+    expect(claudeCostMicroUsd("claude-haiku-5-5", 100_000, 0)).toBe(10_000);
     expect(claudeCostMicroUsd("claude-haiku-5-5", 0, 1_000_000)).toBe(500_000);
     expect(claudeCostMicroUsd("claude-haiku-5-5", 412, 31)).toBe(57); // 41.2 + 15.5
     expect(claudeCostMicroUsd("claude-haiku-5-5", 0, 0)).toBe(0);
+  });
+
+  it("prices a prompt over 100K tokens at $0.50 in and $2.50 out, for the whole call", () => {
+    expect(claudeCostMicroUsd("claude-haiku-5-5", 100_001, 0)).toBe(50_001);
+    expect(claudeCostMicroUsd("claude-haiku-5-5", 200_000, 1_000)).toBe(102_500);
+    expect(claudeCostMicroUsd("unknown-model", 200_000, 0)).toBe(100_000);
   });
 
   it("$10 pays for about 140,000 checks of 400 tokens in and 60 out", () => {

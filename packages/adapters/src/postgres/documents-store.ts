@@ -16,7 +16,11 @@ import {
   type DocumentsTransaction,
   type ExtractionStatus,
   type JsonObject,
+  type PaperReadOutbox,
+  type PaperToRead,
 } from "@ase/application";
+import { WorkspaceId } from "@ase/domain";
+import { claudeCostMicroUsd } from "../claude/pricing";
 import { approvalsScope } from "./approvals-store";
 import { at, ms, toInstant } from "./intent-store";
 import type { Database, Sql } from "./sql";
@@ -165,6 +169,78 @@ export function postgresDocumentsStore(db: Database): DocumentsStore {
         await approvalsScope(sql, workspaceId);
         return fn(transaction(sql, workspaceId));
       });
+    },
+  };
+}
+
+interface ToReadRow {
+  id: string;
+  workspace_id: string;
+  kind: string;
+  mime: string;
+  size_bytes: number;
+  sha256: string;
+  storage_path: string;
+  attempts: number;
+}
+
+/**
+ * The worker's side of reading papers (migration 0037). Claiming and
+ * finishing go through security-definer functions that serve every
+ * workspace; ase_app can't set tries or leases itself.
+ */
+export function postgresPaperReadOutbox(db: Sql): PaperReadOutbox {
+  return {
+    async claim(limit, leaseMs, now) {
+      const rows = await db.query<ToReadRow>(
+        `select * from app.claim_paper_reads($1, $2, ${at("$3")})`,
+        [limit, leaseMs, String(now)],
+      );
+      return rows.map((r): PaperToRead => {
+        if (!isKind(r.kind) || !isType(r.mime)) {
+          throw new Error(`document ${r.id} has an unknown kind or type`);
+        }
+        return {
+          id: r.id,
+          workspaceId: WorkspaceId(r.workspace_id),
+          kind: r.kind,
+          mime: r.mime,
+          sizeBytes: Number(r.size_bytes),
+          sha256: r.sha256,
+          path: r.storage_path,
+          attempts: Number(r.attempts),
+        };
+      });
+    },
+    async finished(id, outcome) {
+      const suggestion = outcome.kind === "done" ? JSON.stringify(outcome.suggestion) : null;
+      const retryAt = outcome.kind === "retry" ? String(outcome.at) : null;
+      await db.query(`select app.paper_read_finished($1::uuid, $2, $3::jsonb, ${at("$4")})`, [
+        id,
+        outcome.kind,
+        suggestion,
+        retryAt,
+      ]);
+    },
+    async readAllowed(monthStart) {
+      const rows = await db.query<{ ok: boolean }>(
+        `select app.document_read_allowed(${at("$1")}) as ok`,
+        [String(monthStart)],
+      );
+      return rows[0]?.ok === true;
+    },
+    async recordCall(workspaceId, usage, ok) {
+      await db.query(
+        "select app.record_claude_call($1::uuid, $2, $3::integer, $4::integer, $5::bigint, $6, 'document_read')",
+        [
+          workspaceId,
+          usage.model,
+          usage.inputTokens,
+          usage.outputTokens,
+          String(claudeCostMicroUsd(usage.model, usage.inputTokens, usage.outputTokens)),
+          ok,
+        ],
+      );
     },
   };
 }
