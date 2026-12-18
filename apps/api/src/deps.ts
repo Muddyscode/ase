@@ -41,6 +41,10 @@ import {
   fetchWebhookSender,
   nodeWebhookCrypto,
   randomInvitationTokens,
+  claudePaperReader,
+  nodeBytesHasher,
+  postgresPaperReadOutbox,
+  supabaseFileFetcher,
 } from "@ase/adapters";
 import {
   acceptInvitation,
@@ -145,6 +149,10 @@ import {
   type DeliveryReport,
   type SecretSealer,
   type WebhookSender,
+  readPapers,
+  type FileFetcher,
+  type PaperReadReport,
+  type PaperReader,
 } from "@ase/application";
 import { IntentId, instant, type FxUnavailableReason } from "@ase/domain";
 import { receiptKeyring, sha256Hex, workerDeps } from "@ase/worker/wiring";
@@ -190,6 +198,11 @@ export interface ApiDeps {
   readonly documents: DocumentsDeps;
   /** Webhooks to agents (Q2 a; unit 29). */
   readonly webhooks: WebhooksDeps;
+  /**
+   * Reading uploaded papers in the worker tick (unit 30). Null without
+   * ANTHROPIC_API_KEY or SUPABASE_SECRET_KEY: papers wait, unread.
+   */
+  readonly papers: { readonly read: ((deadlineMs: number) => Promise<PaperReadReport>) | null };
   /** The console API (ADR 0018, 4.10): operators only. */
   readonly console: ConsoleDeps;
   /** A key's requests a minute (ADR 0018, 4.1). None: not counted. */
@@ -359,6 +372,11 @@ export interface BuildOptions {
     readonly guard?: AddressGuard;
     readonly sender?: WebhookSender;
     readonly sealer?: SecretSealer | null;
+  };
+  /** Paper reading, for tests: defaults to Claude and Supabase Storage from env. */
+  readonly papers?: {
+    readonly reader?: PaperReader;
+    readonly files?: FileFetcher;
   };
 }
 
@@ -552,6 +570,24 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
                   clock,
                 }),
       };
+    })(),
+    papers: (() => {
+      const apiKey = env["ANTHROPIC_API_KEY"] ?? "";
+      const secretKey = env["SUPABASE_SECRET_KEY"] ?? "";
+      const reader =
+        options.papers?.reader ?? (apiKey === "" ? null : claudePaperReader({ apiKey }));
+      const files =
+        options.papers?.files ??
+        (secretKey === "" ? null : supabaseFileFetcher({ url: storageUrl(env), secretKey }));
+      if (reader === null || files === null) return { read: null };
+      const deps = {
+        outbox: postgresPaperReadOutbox(db),
+        files,
+        reader,
+        hasher: nodeBytesHasher,
+        clock,
+      };
+      return { read: (deadlineMs: number) => readPapers(deps, deadlineMs) };
     })(),
     console: (() => {
       const store = postgresConsoleStore(db);

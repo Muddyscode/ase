@@ -90,6 +90,18 @@ export { supabaseTokenVerifier, type SupabaseTokenOptions } from "./auth/supabas
 export { nodeKeyMinter } from "./crypto/node-key-minter";
 export { claudeCostMicroUsd } from "./claude/pricing";
 export {
+  MAX_CSV_CHARS,
+  MAX_CSV_ROWS,
+  MAX_IMAGE_BYTES,
+  MAX_PAYEES,
+  PAPER_MODEL,
+  PAPER_SCHEMAS,
+  claudePaperReader,
+  csvForClaude,
+} from "./claude/paper-reader";
+export { DOCUMENTS_BUCKET, supabaseFileFetcher } from "./storage/supabase-file-fetcher";
+export { nodeBytesHasher } from "./crypto/node-bytes-hasher";
+export {
   postgresAccountStore,
   postgresAdminStore,
   postgresAgentKeyStore,
@@ -110,7 +122,7 @@ export {
   postgresTeamStore,
   randomInvitationTokens,
 } from "./postgres/team-store";
-export { postgresDocumentsStore } from "./postgres/documents-store";
+export { postgresDocumentsStore, postgresPaperReadOutbox } from "./postgres/documents-store";
 export { postgresConsoleStore } from "./postgres/console-store";
 export { postgresWebhookOutbox, postgresWebhooksStore } from "./postgres/webhooks-store";
 export { aesGcmSealer, nodeWebhookCrypto } from "./crypto/webhook-crypto";
