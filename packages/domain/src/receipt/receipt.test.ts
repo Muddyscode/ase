@@ -7,6 +7,7 @@ import {
   planEntry,
   receiptHashInput,
   verifyChain,
+  verifyIntentEntries,
   type ChainCrypto,
   type ChainResult,
   type ReceiptFacts,
@@ -236,6 +237,65 @@ describe("verifyChain", () => {
     const chain = buildChain(3, [2]);
     const result = verifyChain(WS, chain.slice(0, -1), crypto(), currentOf(chain));
     expect(result).toMatchObject({ ok: false, code: "stale_receipt", intentId: "intent-2" });
+  });
+});
+
+describe("verifyIntentEntries", () => {
+  const of = (chain: readonly SealedEntry[], id: string) => chain.filter((e) => e.intentId === id);
+
+  it("accepts one intent's receipt and its addenda, signed with a known key", () => {
+    const chain = buildChain(3, [1]);
+    const mine = of(chain, "intent-1");
+    expect(verifyIntentEntries(WS, "intent-1", mine, crypto())).toEqual({
+      ok: true,
+      entries: 2,
+      head: mine.at(-1)?.hash,
+    });
+  });
+
+  it("says nothing is sealed when there are no entries", () => {
+    expect(verifyIntentEntries(WS, "intent-9", [], crypto())).toMatchObject({
+      ok: false,
+      code: "missing_receipt",
+      seq: null,
+    });
+  });
+
+  it("finds a changed body, a forged signature and an unknown key", () => {
+    const mine = of(buildChain(2, [0]), "intent-0");
+    const [receipt, addendum] = mine as [SealedEntry, SealedEntry];
+    const edited = { ...addendum, canonical: addendum.canonical.replace("USD", "NGN") };
+    expect(verifyIntentEntries(WS, "intent-0", [receipt, edited], crypto())).toMatchObject({
+      ok: false,
+      code: "hash_mismatch",
+      seq: addendum.seq,
+    });
+    const forged = { ...receipt, signature: sign("k2", receipt.hash) };
+    expect(verifyIntentEntries(WS, "intent-0", [forged], crypto())).toMatchObject({
+      code: "bad_signature",
+    });
+    const unknown = { ...receipt, keyId: "k9" };
+    expect(verifyIntentEntries(WS, "intent-0", [unknown], crypto())).toMatchObject({
+      code: "unknown_key",
+    });
+  });
+
+  it("refuses another intent's or workspace's entry, and an addendum with no receipt", () => {
+    const chain = buildChain(2, [0]);
+    const [r0, a0] = of(chain, "intent-0") as [SealedEntry, SealedEntry];
+    const [r1] = of(chain, "intent-1") as [SealedEntry];
+    expect(verifyIntentEntries(WS, "intent-0", [r0, r1], crypto())).toMatchObject({
+      code: "body_mismatch",
+    });
+    expect(verifyIntentEntries(OTHER_WS, "intent-0", [r0], crypto())).toMatchObject({
+      code: "wrong_workspace",
+    });
+    expect(verifyIntentEntries(WS, "intent-0", [a0], crypto())).toMatchObject({
+      code: "orphan_addendum",
+    });
+    expect(verifyIntentEntries(WS, "intent-0", [r0, r0], crypto())).toMatchObject({
+      code: "seq_gap",
+    });
   });
 });
 

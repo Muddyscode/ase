@@ -349,6 +349,56 @@ function bodyProblem(e: SealedEntry): string | null {
   return null;
 }
 
+/** What is wrong with one entry on its own: its hash, signature and body. */
+function entryProblem(
+  e: SealedEntry,
+  crypto: ChainCrypto,
+): readonly [ChainFailureCode, string] | null {
+  if (crypto.sha256Hex(receiptHashInput(e)) !== e.hash) {
+    return ["hash_mismatch", "hash does not match the entry"];
+  }
+  const sig = crypto.verifySignature(e.keyId, e.hash, e.signature);
+  if (sig === "unknown_key") return ["unknown_key", `no public key ${e.keyId}`];
+  if (sig === "bad") return ["bad_signature", "signature does not match the hash"];
+  const problem = bodyProblem(e);
+  return problem === null ? null : ["body_mismatch", problem];
+}
+
+/**
+ * Check one intent's entries (GET /v1/receipts/{intentId}/verify, ADR 0018
+ * 4.5): each entry's hash, signature and body, and that its addenda follow
+ * its one receipt. It cannot see the links to other intents' entries, so a
+ * break between them is found only by the whole-chain check (verifyChain).
+ * `entries` in chain order; none is a failure (nothing sealed to check).
+ */
+export function verifyIntentEntries(
+  workspaceId: string,
+  intentId: string,
+  entries: readonly SealedEntry[],
+  crypto: ChainCrypto,
+): ChainResult {
+  let receiptSeq: bigint | null = null;
+  let lastSeq = 0n;
+  for (const e of entries) {
+    const at = (code: ChainFailureCode, detail: string) => fail(code, e.seq, e.intentId, detail);
+    if (e.workspaceId !== workspaceId) return at("wrong_workspace", "entry from another workspace");
+    if (e.intentId !== intentId) return at("body_mismatch", "entry for another intent");
+    if (e.seq <= lastSeq) return at("seq_gap", "entries are out of order");
+    lastSeq = e.seq;
+    const own = entryProblem(e, crypto);
+    if (own !== null) return at(own[0], own[1]);
+    if (e.kind === "receipt") {
+      if (receiptSeq !== null) return at("duplicate_receipt", "a second receipt");
+      receiptSeq = e.seq;
+    } else if (e.receiptSeq === null || e.receiptSeq !== receiptSeq) {
+      return at("orphan_addendum", "addendum without its earlier receipt");
+    }
+  }
+  if (receiptSeq === null) return fail("missing_receipt", null, intentId, "nothing is sealed yet");
+  const last = entries.at(-1);
+  return { ok: true, entries: entries.length, head: last === undefined ? null : last.hash };
+}
+
 /**
  * Check a workspace's whole chain from the rows alone (ADR 0011, 2.7).
  * `entries` in stored order. `current` holds the facts of every intent
@@ -372,14 +422,8 @@ export function verifyChain(
     if (e.prevHash !== (prev === null ? null : prev.hash)) {
       return at("link_broken", "prev_hash is not the previous entry's hash");
     }
-    if (crypto.sha256Hex(receiptHashInput(e)) !== e.hash) {
-      return at("hash_mismatch", "hash does not match the entry");
-    }
-    const sig = crypto.verifySignature(e.keyId, e.hash, e.signature);
-    if (sig === "unknown_key") return at("unknown_key", `no public key ${e.keyId}`);
-    if (sig === "bad") return at("bad_signature", "signature does not match the hash");
-    const problem = bodyProblem(e);
-    if (problem !== null) return at("body_mismatch", problem);
+    const own = entryProblem(e, crypto);
+    if (own !== null) return at(own[0], own[1]);
     if (e.kind === "receipt") {
       if (receipts.has(e.intentId)) return at("duplicate_receipt", "a second receipt");
       receipts.set(e.intentId, e.seq);

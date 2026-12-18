@@ -27,7 +27,7 @@ import type { Database, Sql } from "./sql";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type HeldRow = IntentRow & {
+export type HeldRow = IntentRow & {
   agent_name: string | null;
   prepared_by: string | null;
   naira_minor: string | null;
@@ -35,7 +35,7 @@ type HeldRow = IntentRow & {
 };
 
 /** The intent, who prepared it, its agent and what it is worth in kobo. */
-const SELECT_HELD = SELECT_INTENT.replace(
+export const SELECT_HELD = SELECT_INTENT.replace(
   "select i.id,",
   `select a.name as agent_name, i.prepared_by::text as prepared_by,
           (case when i.currency = 'NGN' then i.amount_minor
@@ -61,43 +61,50 @@ interface AnswerRow {
   created_at: string;
 }
 
-function transaction(sql: Sql, workspaceId: string): ApprovalsTransaction {
-  const base = intentTransaction(sql, workspaceId);
-
-  const answersFor = async (ids: readonly string[]) => {
-    const byIntent = new Map<string, StoredAnswer[]>();
-    if (ids.length === 0) return byIntent;
-    const rows = await sql.query<AnswerRow>(
-      `select intent_id::text, user_id::text, step, answer, reason, ${ms("created_at")} as created_at
+async function answersFor(sql: Sql, ids: readonly string[]) {
+  const byIntent = new Map<string, StoredAnswer[]>();
+  if (ids.length === 0) return byIntent;
+  const rows = await sql.query<AnswerRow>(
+    `select intent_id::text, user_id::text, step, answer, reason, ${ms("created_at")} as created_at
        from public.approvals where intent_id = any($1::uuid[])
        order by created_at, step`,
-      [ids],
-    );
-    for (const r of rows) {
-      const list = byIntent.get(r.intent_id) ?? [];
-      list.push({
-        userId: r.user_id,
-        step: r.step,
-        answer: r.answer,
-        reason: r.reason,
-        createdAt: toInstant(r.created_at),
-      });
-      byIntent.set(r.intent_id, list);
-    }
-    return byIntent;
-  };
+    [ids],
+  );
+  for (const r of rows) {
+    const list = byIntent.get(r.intent_id) ?? [];
+    list.push({
+      userId: r.user_id,
+      step: r.step,
+      answer: r.answer,
+      reason: r.reason,
+      createdAt: toInstant(r.created_at),
+    });
+    byIntent.set(r.intent_id, list);
+  }
+  return byIntent;
+}
 
-  const records = async (rows: readonly HeldRow[]): Promise<HeldPaymentRecord[]> => {
-    const answers = await answersFor(rows.map((r) => r.id));
-    return rows.map((r) => ({
-      intent: toIntent(r),
-      agentName: r.agent_name ?? "Unknown agent",
-      preparedBy: r.prepared_by,
-      nairaMinor: r.naira_minor === null ? null : BigInt(r.naira_minor),
-      quotedNairaMinor: r.quoted_minor === null ? null : BigInt(r.quoted_minor),
-      answers: answers.get(r.id) ?? [],
-    }));
-  };
+/** Rows of SELECT_HELD, with each payment's answers, in one more query. */
+export async function heldRecords(
+  sql: Sql,
+  rows: readonly HeldRow[],
+): Promise<HeldPaymentRecord[]> {
+  const answers = await answersFor(
+    sql,
+    rows.map((r) => r.id),
+  );
+  return rows.map((r) => ({
+    intent: toIntent(r),
+    agentName: r.agent_name ?? "Unknown agent",
+    preparedBy: r.prepared_by,
+    nairaMinor: r.naira_minor === null ? null : BigInt(r.naira_minor),
+    quotedNairaMinor: r.quoted_minor === null ? null : BigInt(r.quoted_minor),
+    answers: answers.get(r.id) ?? [],
+  }));
+}
+
+function transaction(sql: Sql, workspaceId: string): ApprovalsTransaction {
+  const base = intentTransaction(sql, workspaceId);
 
   return {
     ...base,
@@ -132,7 +139,7 @@ function transaction(sql: Sql, workspaceId: string): ApprovalsTransaction {
     async held(id) {
       if (!UUID.test(id)) return null;
       const rows = await sql.query<HeldRow>(`${SELECT_HELD} where i.id = $1`, [id]);
-      return (await records(rows))[0] ?? null;
+      return (await heldRecords(sql, rows))[0] ?? null;
     },
 
     async waiting(limit) {
@@ -141,7 +148,7 @@ function transaction(sql: Sql, workspaceId: string): ApprovalsTransaction {
          order by i.created_at desc, i.id desc limit $1`,
         [limit],
       );
-      return records(rows);
+      return heldRecords(sql, rows);
     },
 
     async addAnswer(input) {
@@ -167,16 +174,21 @@ function transaction(sql: Sql, workspaceId: string): ApprovalsTransaction {
   };
 }
 
+/** Every transaction sets the workspace first, so RLS shows one workspace. */
+export async function approvalsScope(sql: Sql, workspaceId: string): Promise<void> {
+  await sql.query(
+    `select set_config('app.workspace_id', $1, true),
+            set_config('lock_timeout', '${LOCK_TIMEOUT_MS}', true),
+            set_config('statement_timeout', '${STATEMENT_TIMEOUT_MS}', true)`,
+    [workspaceId],
+  );
+}
+
 export function postgresApprovalsStore(db: Database): ApprovalsStore {
   return {
     inWorkspace(workspaceId, fn) {
       return db.transaction(async (sql) => {
-        await sql.query(
-          `select set_config('app.workspace_id', $1, true),
-                  set_config('lock_timeout', '${LOCK_TIMEOUT_MS}', true),
-                  set_config('statement_timeout', '${STATEMENT_TIMEOUT_MS}', true)`,
-          [workspaceId],
-        );
+        await approvalsScope(sql, workspaceId);
         return fn(transaction(sql, workspaceId));
       });
     },
