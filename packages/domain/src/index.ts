@@ -314,6 +314,7 @@ export {
   planEntry,
   receiptHashInput,
   verifyChain,
+  verifyIntentEntries,
   type ChainCrypto,
   type ChainFailureCode,
   type ChainResult,
