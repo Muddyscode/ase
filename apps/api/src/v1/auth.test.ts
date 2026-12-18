@@ -112,6 +112,24 @@ describe("key scopes", () => {
     }
   });
 
+  it("the budget names a currency when the agent has a rule set in each", async () => {
+    const key = await keyWith(["payments:create"]);
+    const get = (q: string) =>
+      app.request(`/v1/budget${q}`, { headers: { authorization: `Bearer ${key}` } });
+    const unsaid = await get("");
+    expect(unsaid.status).toBe(400);
+    const body = errorResponse.parse(await unsaid.json());
+    expect(body.error.code).toBe("validation_failed");
+    expect(body.error.details).toEqual({ field: "currency", currencies: ["NGN", "USD"] });
+    for (const currency of ["NGN", "USD"]) {
+      const res = await get(`?currency=${currency}`);
+      expect(res.status).toBe(200);
+      const json = (await res.json()) as { budget: { currency: string } };
+      expect(json.budget.currency).toBe(currency);
+    }
+    expect((await get("?currency=EUR")).status).toBe(400);
+  });
+
   it("a key without receipts:read cannot read a receipt; one with it gets past the check", async () => {
     const id = randomUUID();
     const payOnly = await keyWith(["payments:create"]);

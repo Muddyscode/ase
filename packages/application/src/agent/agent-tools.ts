@@ -18,6 +18,7 @@ import {
   savedPayeeAllowed,
   type Currency,
   type Instant,
+  type Mandate,
   type Payee,
   type PayeeKind,
   type Period,
@@ -48,29 +49,58 @@ export interface BudgetView {
   readonly active: boolean;
 }
 
-/** Read at the moment of the request, never cached (blueprint section 5). */
+export type BudgetOutcome =
+  | { readonly kind: "budget"; readonly view: BudgetView }
+  | { readonly kind: "none" }
+  /** The agent has a rule set in each currency and the caller named none. */
+  | { readonly kind: "currency_required"; readonly currencies: readonly Currency[] };
+
+const CURRENCIES: readonly Currency[] = ["NGN", "USD"];
+
+/**
+ * Read at the moment of the request, never cached (blueprint section 5).
+ * One rule set per currency (unit 34): with `currency`, that rule set. Without
+ * it, the agent's only rule set; an agent with two must say which, rather
+ * than be shown the limits of the other currency.
+ */
 export function getBudget(store: AgentViewStore, clock: Clock) {
-  return (agent: AuthenticatedAgent): Promise<BudgetView | null> =>
+  return (agent: AuthenticatedAgent, currency?: Currency): Promise<BudgetOutcome> =>
     store.inWorkspace(agent.workspaceId, async (tx) => {
       const now = clock.now();
-      const mandate = await tx.mandateInForce(agent.agentId, now);
-      if (mandate === null) return null;
+      let mandate: Mandate | null;
+      if (currency !== undefined) {
+        mandate = await tx.mandateInForce(agent.agentId, now, currency);
+      } else {
+        const found: Mandate[] = [];
+        for (const c of CURRENCIES) {
+          const m = await tx.mandateInForce(agent.agentId, now, c);
+          if (m !== null) found.push(m);
+        }
+        if (found.length > 1) {
+          return { kind: "currency_required", currencies: found.map((m) => m.currency) } as const;
+        }
+        mandate = found[0] ?? null;
+      }
+      if (mandate === null) return { kind: "none" } as const;
       const window = periodWindow(mandate.period, now);
       const spend = await tx.spendInWindow(agent.agentId, mandate.currency, window);
       const left = mandate.periodBudget.minus(spend.committed);
       return {
-        mandateVersion: mandate.version,
-        currency: mandate.currency,
-        period: mandate.period,
-        window,
-        budget: mandate.periodBudget,
-        committed: spend.committed,
-        awaitingApproval: spend.awaitingApproval,
-        remaining: left.isNegative() ? Money.zero(mandate.currency) : left,
-        singlePaymentCap: mandate.singlePaymentCap,
-        approvalThreshold: mandate.approvalThreshold,
-        active: isMandateActive(mandate, now),
-      };
+        kind: "budget",
+        view: {
+          mandateVersion: mandate.version,
+          currency: mandate.currency,
+          period: mandate.period,
+          window,
+          budget: mandate.periodBudget,
+          committed: spend.committed,
+          awaitingApproval: spend.awaitingApproval,
+          remaining: left.isNegative() ? Money.zero(mandate.currency) : left,
+          singlePaymentCap: mandate.singlePaymentCap,
+          approvalThreshold: mandate.approvalThreshold,
+          active: isMandateActive(mandate, now),
+        },
+      } as const;
     });
 }
 
@@ -95,12 +125,16 @@ export interface AgentPayee {
 const last4 = (p: Payee): string =>
   maskAccountNumber(p.kind === "bank_account" ? p.accountNumber : p.customerRef).slice(-4);
 
-/** Only payees the mandate allows, never a disabled one (ADR 0012, Q5 a). */
+/**
+ * Only payees the mandate allows, never a disabled one (ADR 0012, Q5 a).
+ * Saved payees are paid by transfer or bill, which only a naira rule set
+ * can allow (migration 0004), so the naira rule set decides.
+ */
 export function listAgentPayees(store: AgentViewStore, clock: Clock) {
   return (agent: AuthenticatedAgent): Promise<readonly AgentPayee[]> =>
     store.inWorkspace(agent.workspaceId, async (tx) => {
       const now = clock.now();
-      const mandate = await tx.mandateInForce(agent.agentId, now);
+      const mandate = await tx.mandateInForce(agent.agentId, now, "NGN");
       if (mandate === null) return [];
       const out: AgentPayee[] = [];
       for (const p of await tx.payees()) {
