@@ -141,7 +141,14 @@ describe("GET /v1/payees for people", () => {
       holdUntil: null,
       replaces: null,
     });
-    expect(JSON.stringify(items)).not.toMatch(/[0-9]{10}/);
+    // The seeded full number never comes back. (A uuid can hold ten digits
+    // in a row, so look for the number itself.)
+    const full = await db.query<{ account_number: string }>(
+      "select account_number from payees where id = $1",
+      [a.payeeId],
+    );
+    expect(JSON.stringify(items)).not.toContain(full.rows[0]?.account_number);
+    expect(seeded).not.toHaveProperty("accountNumber");
     expect((await listOf(b.ownerId, b)).map((p) => p.id)).not.toContain(a.payeeId);
   });
 
