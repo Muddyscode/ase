@@ -379,6 +379,14 @@ export const workspaceApi = {
     call(v1.pauseState, "/workspace/pause", { method: "POST", body: { for: until }, workspaceId }),
   resume: (workspaceId: string): Promise<ApiResult<WorkspaceResponse["pause"]>> =>
     call(v1.pauseState, "/workspace/resume", { method: "POST", workspaceId }),
+  /** Runway: the newest typed balance per currency and how long it lasts (unit 45). */
+  balances: (workspaceId: string): Promise<ApiResult<v1.BalancesResponse>> =>
+    call(v1.balancesResponse, "/balances", { workspaceId }),
+  typeBalance: (
+    workspaceId: string,
+    body: v1.TypeBalanceRequest,
+  ): Promise<ApiResult<v1.BalanceItem>> =>
+    call(v1.balanceItem, "/balances", { method: "POST", body, workspaceId }),
   /** Screen 60: this person's notices, newest first, and how many are unread. */
   notifications: (workspaceId: string, limit = 50): Promise<ApiResult<v1.NotificationsResponse>> =>
     call(v1.notificationsResponse, `/notifications?limit=${limit}`, { workspaceId }),

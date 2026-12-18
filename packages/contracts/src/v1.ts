@@ -363,6 +363,38 @@ export const paymentsSummaryResponse = z.object({
 });
 export type PaymentsSummaryResponse = z.infer<typeof paymentsSummaryResponse>;
 
+/**
+ * GET and POST /v1/balances: a balance a person types in, for runway
+ * (unit 45, migration 0041). Àṣẹ can't read a bank balance yet, so the
+ * newest typed figure in each currency stands in for it.
+ */
+export const typeBalanceRequest = z.strictObject({
+  currency: amount.shape.currency,
+  /** Zero is allowed: an empty account is a real balance. */
+  amountMinor: minorOrZero,
+});
+export type TypeBalanceRequest = z.infer<typeof typeBalanceRequest>;
+
+export const balanceItem = z.object({
+  balance: z.strictObject({ minor: minorOrZero, currency: amount.shape.currency }),
+  typedBy: z.object({ userId: z.string(), name: z.string().nullable() }),
+  typedAt: isoTime,
+  /** Typed more than 30 days ago: show it as out of date. */
+  stale: z.boolean(),
+  runway: z.object({
+    /** What a month costs in this currency at the recent pace. */
+    monthly: z.strictObject({ minor: minorOrZero, currency: amount.shape.currency }),
+    /** Days the pace was read over: 90, or fewer for a young workspace. */
+    basisDays: z.number().int().min(1),
+    /** Months the balance lasts, rounded down to one decimal; null when nothing was paid. */
+    months: z.number().min(0).nullable(),
+  }),
+});
+export type BalanceItem = z.infer<typeof balanceItem>;
+
+export const balancesResponse = z.object({ items: z.array(balanceItem) });
+export type BalancesResponse = z.infer<typeof balancesResponse>;
+
 /** The receipt in short; the full text is GET /v1/member/receipts/{intentId}. */
 export const paymentReceipt = z.object({
   /** The receipt and its addenda. */

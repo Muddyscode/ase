@@ -353,3 +353,237 @@
     transition: none;
   }
 }
+
+/* Runway from a typed balance (unit 45). The arc fills once, as far as a
+   year; reduced motion shows it full at once. */
+
+.hm-runway-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.hm-runway {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+
+.hm-runway-gauge {
+  flex: none;
+  width: 96px;
+  height: 52px;
+  overflow: visible;
+}
+
+.hm-runway-track,
+.hm-runway-fill {
+  fill: none;
+  stroke-width: 8;
+  stroke-linecap: round;
+}
+
+.hm-runway-track {
+  stroke: var(--line);
+}
+
+.hm-runway-fill {
+  stroke: var(--paid);
+  animation: hm-runway-fill 900ms var(--ease) 200ms both;
+}
+
+@keyframes hm-runway-fill {
+  from {
+    stroke-dasharray: 0 100;
+  }
+}
+
+.hm-runway-words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.hm-runway-words p {
+  margin: 0;
+}
+
+.hm-runway-figure {
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.hm-runway-of,
+.hm-runway-none {
+  color: var(--muted);
+  font-size: 17px;
+  font-weight: 400;
+}
+
+.hm-runway-detail {
+  font-size: 15px;
+}
+
+.hm-runway-when {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.hm-runway-when--stale {
+  color: var(--vermilion);
+}
+
+.hm-runway-form {
+  margin-top: 16px;
+}
+
+.hm-runway-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: hm-rise 240ms var(--ease) both;
+}
+
+.hm-runway-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.hm-runway-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 140px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.hm-runway-field--grow {
+  flex: 3 1 220px;
+}
+
+.hm-runway-field input,
+.hm-runway-field select {
+  min-height: 48px;
+  font: inherit;
+  font-size: 17px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 14px;
+  outline: none;
+  transition:
+    border-color 160ms var(--ease),
+    box-shadow 160ms var(--ease);
+}
+
+.hm-runway-field input:focus-visible,
+.hm-runway-field select:focus-visible {
+  border-color: var(--text);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.hm-runway-field input[aria-invalid="true"] {
+  border-color: var(--vermilion);
+}
+
+.hm-runway-hint {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.hm-runway-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.hm-runway-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  font-size: 15px;
+  color: var(--brass, var(--text));
+  background: none;
+  border: 0;
+  padding: 8px 0;
+  cursor: pointer;
+}
+
+.hm-runway-open-icon {
+  width: 16px;
+  height: 16px;
+  transition: transform 200ms var(--spring, var(--ease));
+}
+
+.hm-runway-open:hover .hm-runway-open-icon {
+  transform: rotate(90deg);
+}
+
+.hm-runway-open:focus-visible {
+  outline: 2px solid var(--brass, var(--text));
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.hm-runway-saved {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+  font-size: 15px;
+  animation: hm-rise 240ms var(--ease) both;
+}
+
+.hm-runway-saved-mark {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--paid);
+  color: var(--bg);
+}
+
+.hm-runway-saved-mark svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.4;
+}
+
+.hm-runway-saved-mark path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: hm-runway-tick 320ms var(--ease) 120ms forwards;
+}
+
+@keyframes hm-runway-tick {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-runway-fill,
+  .hm-runway-fields,
+  .hm-runway-saved {
+    animation: none;
+  }
+  .hm-runway-saved-mark path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .hm-runway-open-icon {
+    transition: none;
+  }
+}
