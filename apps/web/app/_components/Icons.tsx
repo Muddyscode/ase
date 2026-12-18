@@ -189,3 +189,13 @@ export function InvoiceIcon({ className = "" }: { className?: string }) {
     </svg>
   );
 }
+
+export function PrintIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <path d="M7 9V3.5h10V9" />
+      <path d="M7 17H4.5V9h15v8H17" />
+      <path d="M7 14h10v6.5H7z" />
+    </svg>
+  );
+}

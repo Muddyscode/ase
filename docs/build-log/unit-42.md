@@ -31,7 +31,9 @@
 2. **Who the workspace is for can change only while the API allows it**
    (`audienceChangeable`). After that the page says it's fixed and doesn't
    offer the choice.
-3. **Invoices open in place.** There's no invoice detail page.
+3. **Invoices open in place.** There's no invoice detail page. Each one has
+   "Print or save as PDF" (rule 37), which uses the browser's own print
+   dialog and prints only that invoice. No PDF is made on a server.
 4. **Paying an invoice in the app waits on Bachs.** The page says invoices
    are settled outside àṣẹ until then.
 5. **The plan says failed payments cost nothing**, because an invoice's fees
