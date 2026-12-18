@@ -27,6 +27,7 @@ import {
   type MemberDecisionResponse,
   type ReceiptResponse,
   type VerifyResponse,
+  v1,
 } from "@ase/contracts";
 import { connection } from "next/server";
 import { cache } from "react";
@@ -66,7 +67,13 @@ async function accessToken(config: DashboardConfig): Promise<string | null> {
 async function call<S extends z.ZodType>(
   schema: S,
   path: string,
-  init: { method?: "GET" | "POST"; body?: unknown; idempotencyKey?: string } = {},
+  init: {
+    method?: "GET" | "POST" | "PATCH" | "DELETE";
+    body?: unknown;
+    idempotencyKey?: string;
+    /** Names the workspace for the rebuild's routes (ADR 0018). */
+    workspaceId?: string;
+  } = {},
 ): Promise<ApiResult<z.infer<S>>> {
   // Per person, per request: never prerendered or cached at build time.
   await connection();
@@ -93,6 +100,7 @@ async function call<S extends z.ZodType>(
   const headers: Record<string, string> = { authorization: `Bearer ${token}` };
   if (init.body !== undefined) headers["content-type"] = "application/json";
   if (init.idempotencyKey !== undefined) headers["idempotency-key"] = init.idempotencyKey;
+  if (init.workspaceId !== undefined) headers[v1.WORKSPACE_HEADER] = init.workspaceId;
 
   let res: Response;
   try {
@@ -233,4 +241,26 @@ export const adminApi = {
     }),
   settings: (body: { limitMicroUsd?: number; checksEnabled?: boolean }) =>
     call(adminSettingsResponse, "/admin/settings", { method: "POST", body }),
+};
+
+export type WorkspaceResponse = z.infer<typeof v1.workspaceResponse>;
+export type CreateInvitationResponse = z.infer<typeof v1.createInvitationResponse>;
+export type InvitationBody = z.input<typeof v1.createInvitationRequest>;
+
+/** The rebuild's workspace routes. Each call names the workspace it is for. */
+export const workspaceApi = {
+  get: (workspaceId: string): Promise<ApiResult<WorkspaceResponse>> =>
+    call(v1.workspaceResponse, "/workspace", { workspaceId }),
+  /** Screens 39 to 45, sent once at the end. The API refuses a second time. */
+  onboard: (
+    workspaceId: string,
+    body: z.input<typeof v1.onboardingRequest>,
+  ): Promise<ApiResult<WorkspaceResponse>> =>
+    call(v1.workspaceResponse, "/workspace/onboarding", { method: "POST", body, workspaceId }),
+  /** Owners only. The answer holds the join link once, because invitations are not emailed yet. */
+  invite: (
+    workspaceId: string,
+    body: InvitationBody,
+  ): Promise<ApiResult<CreateInvitationResponse>> =>
+    call(v1.createInvitationResponse, "/invitations", { method: "POST", body, workspaceId }),
 };
