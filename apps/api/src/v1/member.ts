@@ -58,7 +58,7 @@ function decisionWire(d: DecisionRecord) {
   };
 }
 
-function detailWire(d: IntentDetail): IntentDetailResponse {
+export function detailWire(d: IntentDetail): IntentDetailResponse {
   return {
     intent: { ...toWire(d.intent), failure: d.failure },
     agentName: d.agentName,

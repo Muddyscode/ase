@@ -11,6 +11,9 @@ export type HealthResponse = z.infer<typeof healthResponse>;
 export const RAILS = ["card", "transfer", "bill"] as const;
 export { CURRENCIES, minorUnits, amount, type WireAmount } from "./money";
 import { CURRENCIES, minorUnits, amount } from "./money";
+export { INTENT_STATUSES } from "./intent-status";
+import { INTENT_STATUSES } from "./intent-status";
+import { paymentItem, paymentReceipt } from "./v1";
 
 /**
  * Control characters other than tab, newline and carriage return, and lone
@@ -76,24 +79,6 @@ export const check = z.object({
   message: z.string(),
   details: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
 });
-
-export const INTENT_STATUSES = [
-  "submitted",
-  "evaluating",
-  "blocked",
-  "awaiting_approval",
-  "approved",
-  "rejected",
-  "expired",
-  "funding",
-  "card_issued",
-  "sending",
-  "confirming",
-  "needs_attention",
-  "settled",
-  "failed",
-  "voided",
-] as const;
 
 export const intentResponse = z.object({
   id: z.uuid(),
@@ -303,6 +288,17 @@ export const intentDetailResponse = z.object({
   settlements: z.array(z.object({ kind: z.string(), amount })),
 });
 export type IntentDetailResponse = z.infer<typeof intentDetailResponse>;
+
+/**
+ * GET /v1/payments/{id} (ADR 0018, 4.5): the intent's whole story, as the
+ * dashboard reads it, with who prepared it, the answers and the receipt.
+ */
+export const paymentDetailResponse = intentDetailResponse.extend({
+  payment: paymentItem,
+  /** Null until the payment is finished and sealed. */
+  receipt: paymentReceipt.nullable(),
+});
+export type PaymentDetailResponse = z.infer<typeof paymentDetailResponse>;
 
 export const approveRequest = z.strictObject({
   note: z.string().trim().max(500).optional(),

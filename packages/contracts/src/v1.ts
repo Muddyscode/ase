@@ -1,7 +1,8 @@
 // Wire shapes for the rebuild's API (ADR 0018, section 4). Imports only
-// ./money. A person prepares a payment on the desk with submitIntentRequest. Every list is newest first,
+// ./money and ./intent-status. A person prepares a payment on the desk with submitIntentRequest. Every list is newest first,
 // 50 a page, with a `before` cursor (ADR 0018, assumption 6).
 import { z } from "zod";
+import { INTENT_STATUSES } from "./intent-status";
 import { amount, minorUnits } from "./money";
 
 // --- Shared ----------------------------------------------------------------
@@ -289,11 +290,65 @@ export const approvalRecord = z.object({
 });
 
 export const paymentsQuery = pageQuery.extend({
-  state: z.string().max(40).optional(),
+  state: z.enum(INTENT_STATUSES).optional(),
   payeeId: z.uuid().optional(),
   from: isoDay.optional(),
   to: isoDay.optional(),
 });
+
+/** One payment in GET /v1/payments, any state. */
+export const paymentItem = z.object({
+  intentId: z.uuid(),
+  status: z.enum(INTENT_STATUSES),
+  rail: z.string(),
+  amount,
+  /** What it is worth in naira; null for a dollar payment with no quote. */
+  nairaValue: naira.nullable(),
+  /** False for a dollar payment whose price is only the newest quote. */
+  priceLocked: z.boolean(),
+  merchant: z.string().nullable(),
+  payeeId: z.uuid().nullable(),
+  task: z.string(),
+  reason: z.string(),
+  agentName: z.string(),
+  /** Null: the agent prepared it. */
+  preparedBy: z.uuid().nullable(),
+  answers: z.array(approvalRecord),
+  createdAt: isoTime,
+});
+export type PaymentItem = z.infer<typeof paymentItem>;
+export const paymentsResponse = page(paymentItem);
+export type PaymentsResponse = z.infer<typeof paymentsResponse>;
+
+/** The receipt in short; the full text is GET /v1/member/receipts/{intentId}. */
+export const paymentReceipt = z.object({
+  /** The receipt and its addenda. */
+  entries: z.number().int().min(1),
+  /** The newest entry's hash. */
+  head: z.string().regex(/^[0-9a-f]{64}$/),
+  keyIds: z.array(z.string()),
+});
+
+/** GET /v1/receipts/{intentId}/verify. */
+export const receiptVerifyResponse = z.object({
+  intentId: z.uuid(),
+  ok: z.boolean(),
+  /** Entries checked, when they all hold. */
+  entries: z.number().int().nullable(),
+  /** When not ok: the first entry that fails, and why in words. */
+  problem: z
+    .object({
+      code: z.string(),
+      /** The entry's place in the workspace chain; null when nothing is sealed. */
+      seq: z
+        .string()
+        .regex(/^[0-9]+$/)
+        .nullable(),
+      detail: z.string(),
+    })
+    .nullable(),
+});
+export type ReceiptVerifyResponse = z.infer<typeof receiptVerifyResponse>;
 
 /** Rule 19: declining needs no reason, but takes one. */
 export const approvalAnswerRequest = z.strictObject({

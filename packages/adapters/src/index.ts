@@ -100,6 +100,7 @@ export { postgresKeyRequestCounter, postgresRequestLog } from "./postgres/reques
 export { postgresPersonDirectory, postgresWorkspaceStore } from "./postgres/workspace-store";
 export { postgresRulesStore } from "./postgres/rules-store";
 export { postgresApprovalsStore } from "./postgres/approvals-store";
+export { postgresPaymentsStore } from "./postgres/payments-store";
 export {
   postgresInvitationAcceptor,
   postgresTeamStore,

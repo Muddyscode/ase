@@ -85,6 +85,7 @@ export {
   getReceipt,
   sealReceipt,
   verifyAllChains,
+  verifyIntentReceipt,
   verifyReceiptChain,
   type ReceiptView,
   type SealDeps,
@@ -245,3 +246,14 @@ export type {
   HeldPaymentRecord,
   StoredAnswer,
 } from "./approvals/ports";
+export {
+  PAYMENTS_PAGE_MAX,
+  getPayment,
+  listPayments,
+  type GetPaymentDeps,
+  type GetPaymentOutcome,
+  type ListPaymentsOutcome,
+  type PaymentDetail,
+  type ReceiptSummary,
+} from "./payments/payments";
+export type { PaymentFilter, PaymentsStore, PaymentsTransaction } from "./payments/ports";
