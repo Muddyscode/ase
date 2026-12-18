@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { consoleOrigin, readConfig, safeNext, sessionIdFrom, totpCode } from "./settings";
+import {
+  consoleOrigin,
+  publicSite,
+  readConfig,
+  safeNext,
+  sessionIdFrom,
+  totpCode,
+} from "./settings";
 
 describe("readConfig", () => {
   it("needs all three values", () => {
@@ -63,5 +70,18 @@ describe("totpCode", () => {
     expect(totpCode("12345")).toBeNull();
     expect(totpCode("12345a")).toBeNull();
     expect(totpCode("1234567")).toBeNull();
+  });
+});
+
+describe("publicSite", () => {
+  it("takes only an https origin", () => {
+    expect(publicSite({ ASE_SITE_URL: "https://ase.example/" })).toBe("https://ase.example");
+    expect(publicSite({ ASE_SITE_URL: "https://ase.example/a/b" })).toBe("https://ase.example");
+    expect(publicSite({})).toBeNull();
+    expect(publicSite({ ASE_SITE_URL: "  " })).toBeNull();
+    expect(publicSite({ ASE_SITE_URL: "http://ase.example" })).toBeNull();
+    expect(publicSite({ ASE_SITE_URL: "javascript:alert(1)" })).toBeNull();
+    expect(publicSite({ ASE_SITE_URL: "https://u:p@ase.example" })).toBeNull();
+    expect(publicSite({ ASE_SITE_URL: "not a url" })).toBeNull();
   });
 });

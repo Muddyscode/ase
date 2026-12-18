@@ -37,6 +37,24 @@ export function consoleOrigin(requestOrigin: string, env: Env = process.env): st
 }
 
 /**
+ * The public site's address, for the Not found page's way home (rule 48:
+ * the same page as the public site). Only an https address counts, so a
+ * typo can never turn into a link somewhere odd. Unset means no link,
+ * never a link to the console's own "/", which would show its sign-in.
+ */
+export function publicSite(env: Env = process.env): string | null {
+  const raw = (env["ASE_SITE_URL"] ?? "").trim().replace(/\/+$/, "");
+  if (raw === "") return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Where to go after signing in: a path inside the console, never the
  * sign-in pages themselves, and never another site (an open redirect).
  */
