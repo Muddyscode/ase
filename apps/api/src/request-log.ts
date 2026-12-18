@@ -31,6 +31,8 @@ type SeenEnv = {
     agent?: KeyedAgent;
     member?: Member;
     identity?: Identity;
+    /** Set once a console session is open (unit 28). */
+    operatorId?: string;
   };
 };
 
@@ -49,6 +51,7 @@ export function callerOf(
     };
   }
   if (vars.member !== undefined) return { caller: "person", workspaceId: vars.member.workspaceId };
+  if (vars.operatorId !== undefined) return { caller: "operator", workspaceId: null };
   if (vars.identity !== undefined) {
     return {
       caller: path === "/v1/admin" || path.startsWith("/v1/admin/") ? "operator" : "person",

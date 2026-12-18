@@ -28,6 +28,7 @@ import {
   postgresApprovalsStore,
   postgresPaymentsStore,
   postgresBillingStore,
+  postgresConsoleStore,
   postgresDevelopersStore,
   postgresDocumentsStore,
   postgresPublicKeyRequests,
@@ -61,6 +62,19 @@ import {
   listDocuments,
   reviewDocument,
   startUpload,
+  startConsoleSession,
+  openConsole,
+  endConsoleSession,
+  consoleOverview,
+  consoleWorkspaces,
+  consoleWorkspace,
+  setConsoleAudience,
+  consoleKeyRequests,
+  decideConsoleKeyRequest,
+  consolePlans,
+  setConsolePlan,
+  consoleApiRequests,
+  consoleActions,
   askForKey,
   askFromPublicPage,
   listKeyRequests,
@@ -159,6 +173,8 @@ export interface ApiDeps {
   readonly billing: BillingDeps;
   readonly developers: DevelopersRouteDeps;
   readonly documents: DocumentsDeps;
+  /** The console API (ADR 0018, 4.10): operators only. */
+  readonly console: ConsoleDeps;
   /** A key's requests a minute (ADR 0018, 4.1). None: not counted. */
   readonly keyRate?: ReturnType<typeof keyRequestRate>;
   /** The API request log (ADR 0018, section 5). None: nothing is logged. */
@@ -198,6 +214,22 @@ export interface DevelopersRouteDeps {
   readonly rotate: ReturnType<typeof rotateKey>;
   readonly revoke: ReturnType<typeof revokeKey>;
   readonly askPublic: ReturnType<typeof askFromPublicPage>;
+}
+
+export interface ConsoleDeps {
+  readonly start: ReturnType<typeof startConsoleSession>;
+  readonly open: ReturnType<typeof openConsole>;
+  readonly end: ReturnType<typeof endConsoleSession>;
+  readonly overview: ReturnType<typeof consoleOverview>;
+  readonly workspaces: ReturnType<typeof consoleWorkspaces>;
+  readonly workspace: ReturnType<typeof consoleWorkspace>;
+  readonly setAudience: ReturnType<typeof setConsoleAudience>;
+  readonly keyRequests: ReturnType<typeof consoleKeyRequests>;
+  readonly decide: ReturnType<typeof decideConsoleKeyRequest>;
+  readonly plans: ReturnType<typeof consolePlans>;
+  readonly setPlan: ReturnType<typeof setConsolePlan>;
+  readonly apiRequests: ReturnType<typeof consoleApiRequests>;
+  readonly actions: ReturnType<typeof consoleActions>;
 }
 
 export interface DocumentsDeps {
@@ -460,6 +492,24 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         list: listDocuments(store),
         review: reviewDocument(store),
         storageUrl: storageUrl(env),
+      };
+    })(),
+    console: (() => {
+      const store = postgresConsoleStore(db);
+      return {
+        start: startConsoleSession(store),
+        open: openConsole(store),
+        end: endConsoleSession(store),
+        overview: consoleOverview({ store, clock }),
+        workspaces: consoleWorkspaces(store),
+        workspace: consoleWorkspace(store),
+        setAudience: setConsoleAudience(store),
+        keyRequests: consoleKeyRequests(store),
+        decide: decideConsoleKeyRequest(store),
+        plans: consolePlans(store),
+        setPlan: setConsolePlan(store),
+        apiRequests: consoleApiRequests(store),
+        actions: consoleActions(store),
       };
     })(),
     keyRate: keyRequestRate({

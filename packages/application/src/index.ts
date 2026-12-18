@@ -372,3 +372,32 @@ export {
   type JsonObject,
   type NewDocument,
 } from "./documents/ports";
+export {
+  CONSOLE_IDLE_MINUTES,
+  CONSOLE_PAGE_MAX,
+  CONSOLE_SESSION_HOURS,
+  consoleActions,
+  consoleApiRequests,
+  consoleKeyRequests,
+  consoleOverview,
+  consolePlans,
+  consoleWorkspace,
+  consoleWorkspaces,
+  decideConsoleKeyRequest,
+  endConsoleSession,
+  openConsole,
+  setConsoleAudience,
+  setConsolePlan,
+  startConsoleSession,
+} from "./console/console";
+export type {
+  ConsoleAction,
+  ConsoleApiRequest,
+  ConsoleCursor,
+  ConsoleKeyRequest,
+  ConsoleOverview,
+  ConsolePlan,
+  ConsoleStore,
+  ConsoleWorkspace,
+  ConsoleWrite,
+} from "./console/ports";
