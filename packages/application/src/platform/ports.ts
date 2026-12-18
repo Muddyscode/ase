@@ -9,6 +9,13 @@ import type { AgentId, Instant, WorkspaceId } from "@ase/domain";
 export interface Identity {
   readonly userId: string;
   readonly email: string | null;
+  /**
+   * When the person last signed in, from the token's amr claim; null when
+   * the token doesn't say. Rule 18 reads it for large approvals.
+   */
+  readonly signedInAt?: Instant | null;
+  /** When the token was issued (iat). */
+  readonly issuedAt?: Instant;
 }
 
 /** Like TokenVerifier.verify, but keeps the email (ADR 0015, rule 12a). */

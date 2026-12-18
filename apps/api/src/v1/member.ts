@@ -2,25 +2,22 @@
  * /v1/member: the dashboard's routes (ADR 0013, 2.3). Every route needs a
  * person's sign-in token and sees only their workspace. Approve and reject
  * need an Idempotency-Key; a retry with the same key gets the first answer.
+ * They answer through the approvals use case, like POST /v1/approvals/{id},
+ * so the same rules hold (ADR 0016 rules 7, 8, 11, 18).
  */
 import {
   getMemberReceipt,
   verifyReceiptChain,
-  type ApproveOutcome,
   type DecisionRecord,
   type IntentDetail,
-  type RejectOutcome,
   type StoredAction,
 } from "@ase/application";
 import {
   approveRequest,
   rejectRequest,
-  type ErrorCode,
-  type ErrorResponse,
   type InboxResponse,
   type IntentDetailResponse,
   type MeResponse,
-  type MemberDecisionResponse,
   type VerifyResponse,
   type AgentsResponse,
   type NewKeyResponse,
@@ -33,6 +30,7 @@ import { memberAuth, type MemberEnv } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { fail } from "../http.js";
 import { entryWire, toWire } from "../wire.js";
+import { answerWire, sessionTimes } from "./approvals.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The same rule as member_actions.idempotency_key (migration 0018). */
@@ -43,10 +41,6 @@ const MAX_BODY = 2048;
 const iso = (ms: number) => new Date(ms).toISOString();
 
 type Env = MemberEnv;
-
-function error(code: ErrorCode, message: string, details: unknown = null): ErrorResponse {
-  return { error: { code, message, details } };
-}
 
 function decisionWire(d: DecisionRecord) {
   return {
@@ -90,81 +84,6 @@ function detailWire(d: IntentDetail): IntentDetailResponse {
       amount: { minor: s.amount.minor.toString(), currency: s.amount.currency },
     })),
   };
-}
-
-/** What a person is told when the money rules refuse an approval. */
-function approveAnswer(id: string, out: ApproveOutcome): Omit<StoredAction, "requestHash"> {
-  const refused = (reason: string, message: string, details: Record<string, unknown> = {}) => ({
-    httpStatus: 422,
-    response: error("decision_refused", message, { reason, ...details }),
-  });
-  switch (out.kind) {
-    case "approved":
-      return {
-        httpStatus: 200,
-        response: { intentId: id, status: "approved" } satisfies MemberDecisionResponse,
-      };
-    case "not_found":
-      return { httpStatus: 404, response: error("not_found", "No such intent.") };
-    case "not_awaiting_approval":
-      return {
-        httpStatus: 409,
-        response: error("conflict", `Nothing to approve: it is already ${out.status}.`, {
-          status: out.status,
-        }),
-      };
-    case "not_an_approver":
-      return {
-        httpStatus: 403,
-        response: error("forbidden", "Only an owner or approver can approve."),
-      };
-    case "no_mandate":
-      return refused("no_mandate", "The agent has no active mandate, so nothing can be approved.");
-    case "mandate_changed":
-      return refused(
-        "mandate_changed",
-        "The mandate changed after this was held. The agent must ask again.",
-      );
-    case "over_budget":
-      return refused("over_budget", "Approving would go over this period's budget.", {
-        remaining: { minor: out.remaining.minor.toString(), currency: out.remaining.currency },
-      });
-    case "price_changed":
-      return refused(
-        "price_changed",
-        "The dollar price moved since it was held. Look at the new amount and approve again.",
-        { relock: out.relock.kind },
-      );
-  }
-}
-
-function rejectAnswer(id: string, out: RejectOutcome): Omit<StoredAction, "requestHash"> {
-  switch (out.kind) {
-    case "rejected":
-      return {
-        httpStatus: 200,
-        response: { intentId: id, status: "rejected" } satisfies MemberDecisionResponse,
-      };
-    case "not_found":
-      return { httpStatus: 404, response: error("not_found", "No such intent.") };
-    case "not_awaiting_approval":
-      return {
-        httpStatus: 409,
-        response: error("conflict", `Nothing to reject: it is already ${out.status}.`, {
-          status: out.status,
-        }),
-      };
-    case "not_an_approver":
-      return {
-        httpStatus: 403,
-        response: error("forbidden", "Only an owner or approver can reject."),
-      };
-    case "bad_reason":
-      return {
-        httpStatus: 400,
-        response: error("validation_failed", "Give a reason of 1 to 500 characters."),
-      };
-  }
 }
 
 export function memberRoutes(deps: ApiDeps): Hono<Env> {
@@ -328,16 +247,16 @@ export function memberRoutes(deps: ApiDeps): Hono<Env> {
               issues: p.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
             };
       },
-      async (id, note) => {
-        const m = c.get("member");
-        const out = await deps.member.approve(
-          m.workspaceId,
+      async (id, note) =>
+        answerWire(
           id,
-          m.userId,
-          note === "" ? null : note,
-        );
-        return approveAnswer(id, out);
-      },
+          await deps.approvals.answer(
+            c.get("member"),
+            id,
+            { answer: "approve", reason: note === "" ? null : note },
+            await sessionTimes(c, deps),
+          ),
+        ),
     ),
   );
 
@@ -354,7 +273,16 @@ export function memberRoutes(deps: ApiDeps): Hono<Env> {
               issues: p.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
             };
       },
-      async (id, reason) => rejectAnswer(id, await deps.member.reject(c.get("member"), id, reason)),
+      async (id, reason) =>
+        answerWire(
+          id,
+          await deps.approvals.answer(
+            c.get("member"),
+            id,
+            { answer: "decline", reason },
+            await sessionTimes(c, deps),
+          ),
+        ),
     ),
   );
 

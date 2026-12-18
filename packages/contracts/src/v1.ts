@@ -295,12 +295,43 @@ export const paymentsQuery = pageQuery.extend({
   to: isoDay.optional(),
 });
 
-export const approvalAnswerRequest = z
-  .strictObject({ answer: z.enum(ANSWERS), reason: line(1000).optional() })
-  .refine((b) => b.answer === "approve" || b.reason !== undefined, {
-    message: "a decline needs a reason",
-    path: ["reason"],
-  });
+/** Rule 19: declining needs no reason, but takes one. */
+export const approvalAnswerRequest = z.strictObject({
+  answer: z.enum(ANSWERS),
+  reason: line(1000).optional(),
+});
+
+/** One payment in the approvals inbox. */
+export const approvalItem = z.object({
+  intentId: z.uuid(),
+  agentName: z.string(),
+  rail: z.string(),
+  amount,
+  /**
+   * What it is worth in naira: the amount, or a dollar payment's price. Null
+   * for a dollar payment with no quote yet.
+   */
+  nairaValue: naira.nullable(),
+  /** False: the dollar price is the newest quote, and approving locks a fresh one. */
+  priceLocked: z.boolean(),
+  merchant: z.string().nullable(),
+  payeeId: z.uuid().nullable(),
+  task: z.string(),
+  reason: z.string(),
+  /** Null: the agent prepared it. */
+  preparedBy: z.uuid().nullable(),
+  /** The step this person would take: 2 confirms the owner's yes. */
+  step: z.union([z.literal(1), z.literal(2)]),
+  /** Above ₦5,000,000: the app asks them to sign in again first (rule 18). */
+  needsFreshSignIn: z.boolean(),
+  answers: z.array(approvalRecord),
+  createdAt: isoTime,
+  /** When it expires if nobody answers (rule 15). */
+  expiresAt: isoTime,
+});
+export type ApprovalItem = z.infer<typeof approvalItem>;
+export const approvalsResponse = z.object({ items: z.array(approvalItem) });
+export type ApprovalsResponse = z.infer<typeof approvalsResponse>;
 
 export const approvalAnswerResponse = z.object({
   intentId: z.uuid(),
@@ -308,6 +339,7 @@ export const approvalAnswerResponse = z.object({
   status: z.string(),
   step: z.union([z.literal(1), z.literal(2)]),
 });
+export type ApprovalAnswerResponse = z.infer<typeof approvalAnswerResponse>;
 
 export const payeeItem = z.object({
   id: z.uuid(),

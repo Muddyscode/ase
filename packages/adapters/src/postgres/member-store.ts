@@ -12,6 +12,7 @@ import type {
   MemberStore,
   MemberTransaction,
   StoredAction,
+  StoredDecision,
 } from "@ase/application";
 import { IntentId, WorkspaceId, type DecisionCheck, type Outcome } from "@ase/domain";
 import {
@@ -52,6 +53,45 @@ export function postgresMemberDirectory(db: Database): MemberDirectory {
       return rows.map((r) => ({ workspaceId: WorkspaceId(r.workspace_id), role: r.role }));
     },
   };
+}
+
+/**
+ * awaiting_approval -> rejected, with the person's block decision and the
+ * reason kept as the failure the agent reads. False if it moved first.
+ */
+export async function rejectHeld(
+  sql: Sql,
+  workspaceId: string,
+  id: string,
+  decision: StoredDecision,
+  userId: string,
+  reason: string,
+): Promise<boolean> {
+  const rows = await sql.query<{ id: string }>(
+    `update public.spend_intents set status = 'rejected'
+     where id = $1 and status = 'awaiting_approval' returning id`,
+    [id],
+  );
+  if (rows[0] === undefined) return false;
+  await sql.query(
+    `insert into public.decisions (workspace_id, intent_id, outcome, checks, decided_by, reason)
+     values ($1, $2, $3, $4::text::jsonb, $5, $6)`,
+    [
+      workspaceId,
+      id,
+      decision.outcome,
+      JSON.stringify(decision.checks),
+      userId.toLowerCase(),
+      reason,
+    ],
+  );
+  // The agent reads why through GET /v1/intents/:id (Q5 a).
+  await sql.query(
+    `insert into public.intent_failures (workspace_id, intent_id, code, message)
+     values ($1, $2, 'rejected_by_person', $3)`,
+    [workspaceId, id, reason],
+  );
+  return true;
 }
 
 function transaction(sql: Sql, workspaceId: string): MemberTransaction {
@@ -138,32 +178,8 @@ function transaction(sql: Sql, workspaceId: string): MemberTransaction {
       return rows[0]?.ok === true;
     },
 
-    async reject(id, decision, userId, reason) {
-      const rows = await sql.query<{ id: string }>(
-        `update public.spend_intents set status = 'rejected'
-         where id = $1 and status = 'awaiting_approval' returning id`,
-        [id],
-      );
-      if (rows[0] === undefined) return false;
-      await sql.query(
-        `insert into public.decisions (workspace_id, intent_id, outcome, checks, decided_by, reason)
-         values ($1, $2, $3, $4::text::jsonb, $5, $6)`,
-        [
-          workspaceId,
-          id,
-          decision.outcome,
-          JSON.stringify(decision.checks),
-          userId.toLowerCase(),
-          reason,
-        ],
-      );
-      // The agent reads why through GET /v1/intents/:id (Q5 a).
-      await sql.query(
-        `insert into public.intent_failures (workspace_id, intent_id, code, message)
-         values ($1, $2, 'rejected_by_person', $3)`,
-        [workspaceId, id, reason],
-      );
-      return true;
+    reject(id, decision, userId, reason) {
+      return rejectHeld(sql, workspaceId, id, decision, userId, reason);
     },
 
     async findAction(userId, key) {

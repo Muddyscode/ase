@@ -110,6 +110,7 @@ export {
   type CheckoutDeps,
   type CheckoutOutcome,
 } from "./agent/agent-tools";
+export { approveHeld } from "./agent/agent-tools";
 export * from "./member/ports";
 export {
   APPROVAL_TTL_MS,
@@ -227,3 +228,20 @@ export {
   type PutMandateOutcome,
 } from "./rules/rules";
 export type { AgentMandates, MandateRecord, RulesStore, RulesTransaction } from "./rules/ports";
+export {
+  APPROVALS_PAGE_MAX,
+  DECLINE_REASON_MAX,
+  DEFAULT_DECLINE_MESSAGE,
+  answerPayment,
+  listApprovals,
+  type AnswerOutcome,
+  type ApprovalItem,
+  type ListApprovalsOutcome,
+  type SessionTimes,
+} from "./approvals/approvals";
+export type {
+  ApprovalsStore,
+  ApprovalsTransaction,
+  HeldPaymentRecord,
+  StoredAnswer,
+} from "./approvals/ports";

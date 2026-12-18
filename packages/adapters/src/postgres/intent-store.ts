@@ -316,12 +316,12 @@ async function insertQuote(
 
 // ---------------------------------------------------------------------------
 
-type AllTransactions = IntentTransaction &
+export type AllTransactions = IntentTransaction &
   FxTransaction &
   AgentViewTransaction &
   ApprovalTransaction;
 
-function transaction(sql: Sql, workspaceId: string): AllTransactions {
+export function intentTransaction(sql: Sql, workspaceId: string): AllTransactions {
   return {
     async lockAgent(agentId) {
       const rows = await sql.query<{ id: string; status: "active" | "paused" }>(
@@ -698,7 +698,7 @@ export function postgresIntentStore(
                   set_config('statement_timeout', '${STATEMENT_TIMEOUT_MS}', true)`,
           [workspaceId],
         );
-        return fn(transaction(sql, workspaceId));
+        return fn(intentTransaction(sql, workspaceId));
       });
     },
   };
