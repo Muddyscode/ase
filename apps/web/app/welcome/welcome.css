@@ -1179,6 +1179,90 @@
   margin-top: 16px;
 }
 
+/* Approved, welcome (19): the seal closes once, then the five steps ahead. */
+
+.wl--approved {
+  transition: opacity 240ms var(--ease);
+}
+
+/* Until the saved answers are read, so someone coming back mid-way never sees it flash. */
+.wl--approved[data-ready="false"] {
+  opacity: 0;
+}
+
+.wl-approved-seal {
+  width: 72px;
+  height: 72px;
+  margin-bottom: 24px;
+  color: var(--text);
+}
+
+.wl-approved-eyebrow {
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0.04em;
+  color: var(--brass);
+  animation: wl-rise 320ms var(--ease) both;
+  animation-delay: 360ms;
+}
+
+.wl-approved h1 {
+  animation: wl-rise 320ms var(--ease) both;
+  animation-delay: 420ms;
+}
+
+.wl-approved .wl-lede {
+  animation: wl-rise 320ms var(--ease) both;
+  animation-delay: 480ms;
+}
+
+.wl-approved-label {
+  margin: 8px 0 12px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--muted);
+}
+
+.wl-approved-steps {
+  display: grid;
+  gap: 0;
+  width: 100%;
+  margin: 0 0 24px;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.wl-approved-steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  animation: wl-slide 320ms var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 50ms + 540ms);
+}
+
+.wl-approved-n {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--muted);
+  transition: color 160ms var(--ease);
+}
+
+.wl-approved-steps li:hover .wl-approved-n {
+  color: var(--brass);
+}
+
+.wl-approved .wl-next {
+  margin-left: 0;
+  animation: wl-rise 320ms var(--ease) both;
+  animation-delay: 820ms;
+}
+
 /* Motion */
 
 @keyframes wl-in-forward {
