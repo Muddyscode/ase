@@ -8,13 +8,27 @@ const PRICES: Record<string, { readonly input: number; readonly output: number }
   "claude-haiku-5-5": { input: 0.1, output: 0.5 },
 };
 
+/**
+ * Haiku 5.5 costs more for a prompt over 100K tokens: $0.50 input and $2.50
+ * output per million (skill price table, 18 Dec 2026). A long paper can pass
+ * that. Whether the higher price covers the whole call or only the part over
+ * 100K is not confirmed, so the whole call is priced high: the cap is reached
+ * a little early rather than late (unit 30, decision 1).
+ */
+const LONG_PROMPT_TOKENS = 100_000;
+const LONG_PRICES: Record<string, { readonly input: number; readonly output: number }> = {
+  "claude-haiku-5-5": { input: 0.5, output: 2.5 },
+};
+
 /** Unknown models are priced as Haiku 5.5, the only model the check uses (ADR 0007, A3). */
 export function claudeCostMicroUsd(
   model: string,
   inputTokens: number,
   outputTokens: number,
 ): number {
-  const price = PRICES[model] ?? PRICES["claude-haiku-5-5"]!;
+  const known = PRICES[model] === undefined ? "claude-haiku-5-5" : model;
+  const long = inputTokens > LONG_PROMPT_TOKENS ? LONG_PRICES[known] : undefined;
+  const price = long ?? PRICES[known]!;
   const cost = Math.max(0, inputTokens) * price.input + Math.max(0, outputTokens) * price.output;
   return Math.max(0, Math.ceil(cost - 1e-9));
 }

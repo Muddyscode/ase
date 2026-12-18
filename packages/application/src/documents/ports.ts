@@ -68,3 +68,77 @@ export interface DocumentsStore {
     fn: (tx: DocumentsTransaction) => Promise<T>,
   ): Promise<T>;
 }
+
+/* Reading papers in the worker (ADR 0016 rules 27 and 28; ADR 0018, 4.11;
+ * migration 0037). */
+
+/** A paper the worker has claimed to read. */
+export interface PaperToRead {
+  readonly id: string;
+  readonly workspaceId: WorkspaceId;
+  readonly kind: DocumentKind;
+  readonly mime: DocumentType;
+  readonly sizeBytes: number;
+  readonly sha256: string;
+  readonly path: string;
+  /** This try's number, from 1 to 3. */
+  readonly attempts: number;
+}
+
+export type ReadOutcome =
+  | { readonly kind: "done"; readonly suggestion: JsonObject }
+  | { readonly kind: "failed" }
+  /** Claude reads are switched off or the month's cap is reached. */
+  | { readonly kind: "skipped_cap" }
+  /** Try again from this time; the third try that asks this ends as failed. */
+  | { readonly kind: "retry"; readonly at: Instant };
+
+export interface ReadUsage {
+  readonly model: string;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+}
+
+export interface PaperReadOutbox {
+  claim(limit: number, leaseMs: number, now: Instant): Promise<readonly PaperToRead[]>;
+  /** No change unless the paper is still waiting to be read. */
+  finished(id: string, outcome: ReadOutcome): Promise<void>;
+  /** Claude checks are on and the month's Claude cap is not reached. */
+  readAllowed(monthStart: Instant): Promise<boolean>;
+  /** Counts toward the monthly cap, as a document read. */
+  recordCall(workspaceId: WorkspaceId, usage: ReadUsage, ok: boolean): Promise<void>;
+}
+
+export type FetchedFile =
+  | { readonly kind: "file"; readonly bytes: Uint8Array }
+  | { readonly kind: "missing" }
+  /** Bigger than the size the paper was uploaded at. */
+  | { readonly kind: "too_big" }
+  | { readonly kind: "error"; readonly message: string };
+
+/** Downloads a paper from the private documents bucket. Never throws. */
+export interface FileFetcher {
+  fetch(path: string, maxBytes: number, deadlineMs: number): Promise<FetchedFile>;
+}
+
+export type PaperReading =
+  | { readonly kind: "read"; readonly fields: JsonObject }
+  /** Claude answered, but not with anything usable. */
+  | { readonly kind: "unreadable" }
+  | { readonly kind: "refused" }
+  /** transient: a timeout, an overload or a network error worth another try. */
+  | { readonly kind: "error"; readonly transient: boolean };
+
+/** Reads one paper. Never throws; reports billed tokens through onUsage. */
+export interface PaperReader {
+  read(
+    paper: { readonly kind: DocumentKind; readonly mime: DocumentType; readonly bytes: Uint8Array },
+    deadlineMs: number,
+    onUsage: (usage: ReadUsage) => void,
+  ): Promise<PaperReading>;
+}
+
+/** Hex SHA-256 of the bytes. Here because this layer cannot import node:crypto. */
+export interface BytesHasher {
+  sha256(bytes: Uint8Array): Promise<string>;
+}
