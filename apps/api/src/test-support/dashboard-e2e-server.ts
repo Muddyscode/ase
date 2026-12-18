@@ -88,7 +88,7 @@ const app = createApp(
     tokens: supabaseTokenVerifier({ projectUrl, jwtSecret: secret }),
     // Test addresses are never resolved, and each run seals with a key made now.
     webhooks: {
-      guard: { check: async () => "ok" },
+      guard: { check: () => Promise.resolve("ok" as const) },
       sealer: aesGcmSealer(randomBytes(32).toString("base64")),
     },
   }),

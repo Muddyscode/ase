@@ -72,7 +72,7 @@ test("an owner adds a webhook address, sees its secret once, and turns it off", 
   await context.addCookies([{ ...sessionCookie(seeded().ownerId), url: E2E.webUrl }]);
   await page.goto("/app/developers/webhooks");
 
-  await page.getByLabel("Address").fill(url);
+  await page.getByRole("textbox", { name: "Address" }).fill(url);
   await page.getByRole("button", { name: "Add the address" }).click();
   await expect(
     page.getByRole("status").filter({ hasText: `Signing secret for ${url}` }),
