@@ -32,6 +32,13 @@ function fixedSearch(
   const items: SearchItem[] = [
     page("home", "Home", "What needs you today", "/app", "inbox approvals"),
     page("receipts", "Receipts", "Every payment the agent made", "/app/receipts", "paid history"),
+    page(
+      "repeating",
+      "Repeating payments",
+      "Rent, fees and salaries on their own dates",
+      "/app/repeating",
+      "standing order schedule monthly weekly rent salary fees",
+    ),
     page("notifications", "Notifications", "Notices and what reaches you", "/app/notifications"),
     page(
       "rules",
@@ -112,6 +119,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
         <nav aria-label="Dashboard">
           {member && <Link href="/app">Home</Link>}
           {member && <Link href="/app/receipts">Receipts</Link>}
+          {member && current?.role !== "developer" && <Link href="/app/repeating">Repeating</Link>}
           {managesPayees && <Link href="/app/payees">Payees</Link>}
           {member && <Link href="/app/rules">Rules</Link>}
           {member && <Link href="/app/people">People</Link>}
