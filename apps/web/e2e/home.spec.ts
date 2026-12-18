@@ -50,7 +50,7 @@ test("a founder types a balance and sees how long it lasts", async ({ page, cont
   await expect(page.getByRole("heading", { name: "Runway" })).toBeVisible();
   await page.getByRole("textbox", { name: "Balance in the bank" }).fill("abc");
   await page.getByRole("button", { name: "Save balance" }).click();
-  await expect(page.getByRole("alert")).toContainText("as a number");
+  await expect(page.getByRole("alert").filter({ hasText: "as a number" })).toBeVisible();
 
   await page.getByRole("textbox", { name: "Balance in the bank" }).fill("1,500,000");
   await page.getByRole("button", { name: "Save balance" }).click();
