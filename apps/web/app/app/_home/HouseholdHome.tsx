@@ -1,17 +1,21 @@
+import type { v1 } from "@ase/contracts";
 import { workspaceApi } from "../../_lib/member-api";
 import { Problem } from "../_components/Problem";
 import { canApprove, canSeePayees, type HomeProps } from "./Home";
 import { count, payments, stageOf, totals, windowWords } from "./format";
 import { Quiet, Section, StageBar } from "./Parts";
-import { ApprovalRow, PayeeRow, PaymentRow } from "./rows";
+import { byNext, isLive } from "../repeating/words";
+import { ApprovalRow, PayeeRow, PaymentRow, RepeatingRow } from "./rows";
 
 /**
  * Screen 48: a household's week. What needs an answer, what is on its way,
  * what went out, and the people it pays. Plain words, no ledger talk.
  */
 export async function HouseholdHome({ workspace, role, nowMs }: HomeProps) {
-  const [summary, approvals, recent, payees] = await Promise.all([
+  const [summary, repeating, approvals, recent, payees] = await Promise.all([
     workspaceApi.summary(workspace.id, "week"),
+    // Rule 14: a household sees its repeating payments first. Not developers.
+    role === "developer" ? Promise.resolve(null) : workspaceApi.repeating(workspace.id),
     canApprove(role) ? workspaceApi.approvals(workspace.id) : Promise.resolve(null),
     workspaceApi.payments(workspace.id, { limit: 20 }),
     canSeePayees(role) ? workspaceApi.payees(workspace.id) : Promise.resolve(null),
@@ -54,8 +58,22 @@ export async function HouseholdHome({ workspace, role, nowMs }: HomeProps) {
         />
       </header>
 
+      {repeating !== null && (
+        <Section
+          title="Repeating payments"
+          index={0}
+          more={{ href: "/app/repeating", label: "All repeating" }}
+        >
+          {repeating.ok ? (
+            <RepeatingRows items={repeating.value.items} />
+          ) : (
+            <Quiet>{repeating.message}</Quiet>
+          )}
+        </Section>
+      )}
+
       {approvals !== null && (
-        <Section title="Waiting for you" index={0}>
+        <Section title="Waiting for you" index={1}>
           {approvals.ok ? (
             approvals.value.items.length === 0 ? (
               <Quiet>Nothing is waiting for your answer.</Quiet>
@@ -72,7 +90,7 @@ export async function HouseholdHome({ workspace, role, nowMs }: HomeProps) {
         </Section>
       )}
 
-      <Section title="On its way" index={1}>
+      <Section title="On its way" index={2}>
         {onItsWay.length === 0 ? (
           <Quiet>Nothing is on its way.</Quiet>
         ) : (
@@ -84,7 +102,7 @@ export async function HouseholdHome({ workspace, role, nowMs }: HomeProps) {
         )}
       </Section>
 
-      <Section title="Paid this week" index={2} more={{ href: "/app/receipts", label: "Receipts" }}>
+      <Section title="Paid this week" index={3} more={{ href: "/app/receipts", label: "Receipts" }}>
         {paidThisWeek.length === 0 ? (
           <Quiet>Nothing has been paid this week.</Quiet>
         ) : (
@@ -97,7 +115,7 @@ export async function HouseholdHome({ workspace, role, nowMs }: HomeProps) {
       </Section>
 
       {payees !== null && (
-        <Section title="People I pay" index={3}>
+        <Section title="People I pay" index={4}>
           {payees.ok ? (
             payees.value.items.length === 0 ? (
               <Quiet>No one yet.</Quiet>
@@ -114,5 +132,20 @@ export async function HouseholdHome({ workspace, role, nowMs }: HomeProps) {
         </Section>
       )}
     </div>
+  );
+}
+
+/** The live ones, soonest first; a quiet line until there are any. */
+function RepeatingRows({ items }: { items: readonly v1.RepeatingItem[] }) {
+  const live = items.filter(isLive).sort(byNext).slice(0, 5);
+  if (live.length === 0) {
+    return <Quiet>Nothing repeats yet. Rent, fees and salaries can pay on their own dates.</Quiet>;
+  }
+  return (
+    <ul className="hm-list">
+      {live.map((r) => (
+        <RepeatingRow key={r.id} item={r} />
+      ))}
+    </ul>
   );
 }
