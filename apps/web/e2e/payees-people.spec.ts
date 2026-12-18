@@ -62,9 +62,12 @@ test("an owner makes an invitation link, then revokes it", async ({ page, contex
   await page.goto("/app/people");
   await expect(page.getByText("You", { exact: true })).toBeVisible();
 
-  await page.getByLabel("Email").fill("kemi@example.com");
-  await page.getByLabel("Role").selectOption({ label: "Payer" });
-  await page.getByRole("button", { name: "Make invitation link" }).click();
+  const invite = page
+    .locator("form")
+    .filter({ has: page.getByRole("button", { name: "Make invitation link" }) });
+  await invite.getByLabel("Email", { exact: true }).fill("kemi@example.com");
+  await invite.getByLabel("Role", { exact: true }).selectOption({ label: "Payer" });
+  await invite.getByRole("button", { name: "Make invitation link" }).click();
 
   const ready = page.getByRole("status").filter({ hasText: "Invitation ready for" });
   await expect(ready).toContainText("kemi@example.com");
