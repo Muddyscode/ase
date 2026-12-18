@@ -38,6 +38,8 @@ interface Paper {
   size?: number;
   by?: string;
   path?: (id: string, ws: string) => string;
+  /** Mark the file as arrived in the bucket (0034), as the API does. */
+  arrived?: boolean;
 }
 
 async function upload({
@@ -46,6 +48,7 @@ async function upload({
   size = 2048,
   by = payer,
   path = (id, ws) => `${ws}/${id}`,
+  arrived = true,
 }: Paper = {}) {
   const id = randomUUID();
   await inA(
@@ -54,6 +57,7 @@ async function upload({
      values ($1, $2, $3, 'Invoice 4821.pdf', $4, $5, $6, $7, $8)`,
     [id, a.workspaceId, kind, mime, size, sha(id), path(id, a.workspaceId), by],
   );
+  if (arrived) await inA("update documents set uploaded_at = now() where id = $1", [id]);
   return id;
 }
 
@@ -170,7 +174,9 @@ describe("reading a paper", () => {
     );
     await expect(
       db.query("update documents set kind = 'receipt' where id = $1", [id]),
-    ).rejects.toThrow(/only extraction_status, suggestion, reviewed_by, reviewed_at may change/);
+    ).rejects.toThrow(
+      /only extraction_status, suggestion, reviewed_by, reviewed_at, uploaded_at, confirmed may/,
+    );
     await expect(db.query("delete from documents where id = $1", [id])).rejects.toThrow(
       /DELETE on documents is not allowed/,
     );
@@ -197,6 +203,60 @@ describe("checking a paper", () => {
     expect(row?.reviewed_by).toBe(a.approverId);
     expect(new Date(String(row?.reviewed_at)).getFullYear()).toBeGreaterThan(2000);
     await expect(check(id, a.ownerId)).rejects.toThrow(/already checked/);
+  });
+});
+
+describe("the file arriving (0034)", () => {
+  const arrival = async (id: string) =>
+    (
+      await db.query<{ uploaded_at: string | null }>(
+        "select uploaded_at from documents where id = $1",
+        [id],
+      )
+    ).rows[0]?.uploaded_at;
+
+  it("starts not arrived, whatever the API sends", async () => {
+    const id = randomUUID();
+    await inA(
+      `insert into documents (id, workspace_id, kind, file_name, mime, size_bytes, sha256,
+         storage_path, uploaded_by, uploaded_at, confirmed)
+       values ($1, $2, 'invoice', 'x.pdf', 'application/pdf', 1, $3, $4, $5, now(), '{}')`,
+      [id, a.workspaceId, sha(id), `${a.workspaceId}/${id}`, a.ownerId],
+    );
+    expect(await arrival(id)).toBeNull();
+  });
+
+  it("is read only once arrived, and arrives once by the database clock", async () => {
+    const id = await upload({ arrived: false });
+    await expect(
+      inA("update documents set extraction_status = 'failed' where id = $1", [id]),
+    ).rejects.toThrow(/only once it has arrived/);
+    await inA("update documents set uploaded_at = '2000-01-01' where id = $1", [id]);
+    expect(new Date(String(await arrival(id))).getFullYear()).toBeGreaterThan(2000);
+    await expect(
+      inA("update documents set uploaded_at = now() where id = $1", [id]),
+    ).rejects.toThrow(/already arrived/);
+  });
+
+  it("keeps the person's own version, written only when they check it", async () => {
+    const id = await upload();
+    await inA("update documents set extraction_status = 'failed' where id = $1", [id]);
+    await expect(
+      inA('update documents set confirmed = \'{"payee": "Ade"}\' where id = $1', [id]),
+    ).rejects.toThrow(/when a person checks/);
+    await inA(
+      `update documents set reviewed_by = $2, confirmed = '{"payee": "Ade"}' where id = $1`,
+      [id, payer],
+    );
+    await expect(inA("update documents set confirmed = '{}' where id = $1", [id])).rejects.toThrow(
+      /when a person checks/,
+    );
+  });
+
+  it("can't confirm the file without Supabase Storage", async () => {
+    const id = await upload({ arrived: false });
+    const rows = await inA<{ ok: boolean }>("select app.document_file_arrived($1) as ok", [id]);
+    expect(rows[0]?.ok).toBe(false);
   });
 });
 
