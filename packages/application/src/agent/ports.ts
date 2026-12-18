@@ -19,8 +19,8 @@ import type { CardDetails } from "../rails/ports";
 
 /** Read-only, inside one workspace transaction. */
 export interface AgentViewTransaction {
-  /** As IntentTransaction.mandateInForce; with no currency, the agent's newest rule set. */
-  mandateInForce(agentId: AgentId, now: Instant, currency?: Currency): Promise<Mandate | null>;
+  /** The agent's rule set in `currency` (one per currency, unit 34). Never "the newest". */
+  mandateInForce(agentId: AgentId, now: Instant, currency: Currency): Promise<Mandate | null>;
   /** Sums of this agent's intents in `currency` created inside `window`. */
   spendInWindow(
     agentId: AgentId,

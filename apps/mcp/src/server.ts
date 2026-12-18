@@ -325,12 +325,19 @@ export function createAseMcpServer(options: AseMcpOptions): McpServer {
     {
       title: "Check your budget",
       description:
-        "Your mandate's budget for this period, what is already committed, what is waiting for a person, and what is left; plus the single-payment cap and the amount above which a person must approve. Read live.",
-      inputSchema: {},
+        "Your mandate's budget for this period, what is already committed, what is waiting for a person, and what is left; plus the single-payment cap and the amount above which a person must approve. Read live. If you have rules in both naira and dollars, say which currency.",
+      inputSchema: {
+        currency: z
+          .enum(["NGN", "USD"])
+          .optional()
+          .describe("NGN or USD. Needed only if you have rules in both."),
+      },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async () => {
-      const r = await api.get("/v1/budget");
+    async ({ currency }) => {
+      const r = await api.get(
+        currency === undefined ? "/v1/budget" : `/v1/budget?currency=${currency}`,
+      );
       if (!r.ok) return apiError(r);
       const parsed = budgetResponse.safeParse(r.body);
       if (!parsed.success) return text("The API answered with an unexpected shape.", true);
