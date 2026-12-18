@@ -286,6 +286,78 @@
   color: var(--text);
 }
 
+.st-print {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    border-color 160ms var(--ease),
+    transform 160ms var(--spring);
+}
+
+.st-print:hover,
+.st-print:focus-visible {
+  border-color: var(--brass);
+}
+
+.st-print:active {
+  transform: scale(0.97);
+}
+
+.st-print-icon {
+  width: 16px;
+  height: 16px;
+  transition: transform 220ms var(--spring);
+}
+
+.st-print:hover .st-print-icon {
+  transform: translateY(-1px);
+}
+
+.st-print-head {
+  display: none;
+}
+
+@media print {
+  body:has([data-printing]) * {
+    visibility: hidden;
+  }
+  [data-printing],
+  [data-printing] * {
+    visibility: visible;
+  }
+  [data-printing] {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    border: 0;
+    box-shadow: none;
+    color: #000;
+    background: #fff;
+  }
+  [data-printing] .st-print-head {
+    display: block;
+    margin: 0 0 12px;
+    font-weight: 600;
+  }
+  [data-printing] .st-print,
+  [data-printing] .mg-avatar {
+    display: none;
+  }
+  [data-printing] .muted,
+  [data-printing] .st-lines dt {
+    color: #444;
+  }
+}
+
 @keyframes st-open {
   from {
     opacity: 0;
@@ -304,7 +376,9 @@
   .st-choice,
   .st-choice-dot,
   .st-choice-dot::after,
-  .st-arrow {
+  .st-arrow,
+  .st-print,
+  .st-print-icon {
     transition: none;
   }
   .st-choice:hover,

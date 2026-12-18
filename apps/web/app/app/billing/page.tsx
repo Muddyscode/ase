@@ -5,6 +5,7 @@ import { InvoiceIcon } from "../../_components/Icons";
 import { currentWorkspace, workspaceApi } from "../../_lib/member-api";
 import { formatAmount, formatWhen } from "../../_lib/wire";
 import { Problem } from "../_components/Problem";
+import { PrintInvoice } from "./PrintInvoice";
 import { AUDIENCE_WORDS, monthName } from "../settings/words";
 import "../_components/manage.css";
 import "../settings/settings.css";
@@ -76,7 +77,7 @@ export default async function BillingPage() {
           Invoices
         </h2>
         {invoices.ok ? (
-          <Invoices items={invoices.value.items} />
+          <Invoices items={invoices.value.items} workspaceName={workspace.name} />
         ) : (
           <p className="form-error" role="alert">
             {invoices.message}
@@ -116,7 +117,13 @@ function PlanCard({ plan }: { plan: v1.PlanResponse }) {
   );
 }
 
-function Invoices({ items }: { items: readonly v1.InvoiceItem[] }) {
+function Invoices({
+  items,
+  workspaceName,
+}: {
+  items: readonly v1.InvoiceItem[];
+  workspaceName: string;
+}) {
   if (items.length === 0) {
     return (
       <div className="mg-empty">
@@ -155,6 +162,9 @@ function Invoices({ items }: { items: readonly v1.InvoiceItem[] }) {
                 </span>
                 <span className="st-invoice-total mono">{formatAmount(inv.total)}</span>
               </summary>
+              <p className="st-print-head">
+                àṣẹ invoice · {workspaceName} · {monthName(inv.period)}
+              </p>
               <dl className="st-lines">
                 <div>
                   <dt>{AUDIENCE_WORDS[inv.audience].name}, the month</dt>
@@ -178,6 +188,7 @@ function Invoices({ items }: { items: readonly v1.InvoiceItem[] }) {
                     ? `Sent ${formatWhen(inv.issuedAt)}.`
                     : "Still adding up; it's sent when the month ends."}
               </p>
+              <PrintInvoice month={monthName(inv.period)} />
             </details>
           </li>
         );
