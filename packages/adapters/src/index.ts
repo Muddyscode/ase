@@ -111,3 +111,4 @@ export {
   randomInvitationTokens,
 } from "./postgres/team-store";
 export { postgresDocumentsStore } from "./postgres/documents-store";
+export { postgresConsoleStore } from "./postgres/console-store";

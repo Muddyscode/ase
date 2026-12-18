@@ -7,6 +7,7 @@ import { requestLogger } from "./request-log.js";
 import { workerRoutes } from "./internal/worker.js";
 import { accountRoutes } from "./v1/account.js";
 import { adminRoutes } from "./v1/admin.js";
+import { consoleRoutes } from "./v1/console.js";
 import { agentRoutes } from "./v1/agent.js";
 import { intentRoutes } from "./v1/intents.js";
 import { memberRoutes } from "./v1/member.js";
@@ -61,6 +62,7 @@ export function createApp(deps?: ApiDeps, tickSecret: string | null = null): Hon
     app.route("/v1/member", memberRoutes(deps));
     app.route("/v1/account", accountRoutes(deps));
     app.route("/v1/admin", adminRoutes(deps));
+    app.route("/v1/console", consoleRoutes(deps));
     app.route("/v1", agentRoutes(deps));
     app.route("/v1", meRoutes(deps));
     app.route("/v1", workspaceRoutes(deps));
