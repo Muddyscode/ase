@@ -28,6 +28,8 @@ import {
   postgresApprovalsStore,
   postgresPaymentsStore,
   postgresBillingStore,
+  postgresDevelopersStore,
+  postgresPublicKeyRequests,
   postgresNoticesStore,
   postgresPayeesStore,
   randomInvitationTokens,
@@ -53,6 +55,14 @@ import {
   listWorkspacePayees,
   getWorkspaceInvoice,
   getWorkspacePlan,
+  PUBLIC_REQUEST_SCOPES,
+  askForKey,
+  askFromPublicPage,
+  listKeyRequests,
+  listKeys,
+  makeKey,
+  revokeKey,
+  rotateKey,
   listNotices,
   listWorkspaceInvoices,
   markNoticesRead,
@@ -142,6 +152,7 @@ export interface ApiDeps {
   readonly payees: PayeesDeps;
   readonly notices: NoticesDeps;
   readonly billing: BillingDeps;
+  readonly developers: DevelopersRouteDeps;
   /** A key's requests a minute (ADR 0018, 4.1). None: not counted. */
   readonly keyRate?: ReturnType<typeof keyRequestRate>;
   /** The API request log (ADR 0018, section 5). None: nothing is logged. */
@@ -171,6 +182,16 @@ export interface BillingDeps {
   readonly plan: ReturnType<typeof getWorkspacePlan>;
   readonly invoices: ReturnType<typeof listWorkspaceInvoices>;
   readonly invoice: ReturnType<typeof getWorkspaceInvoice>;
+}
+
+export interface DevelopersRouteDeps {
+  readonly keys: ReturnType<typeof listKeys>;
+  readonly ask: ReturnType<typeof askForKey>;
+  readonly requests: ReturnType<typeof listKeyRequests>;
+  readonly make: ReturnType<typeof makeKey>;
+  readonly rotate: ReturnType<typeof rotateKey>;
+  readonly revoke: ReturnType<typeof revokeKey>;
+  readonly askPublic: ReturnType<typeof askFromPublicPage>;
 }
 
 export interface PayeesDeps {
@@ -402,6 +423,18 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         plan: getWorkspacePlan(store),
         invoices: listWorkspaceInvoices(store),
         invoice: getWorkspaceInvoice(store),
+      };
+    })(),
+    developers: (() => {
+      const store = postgresDevelopersStore(db);
+      return {
+        keys: listKeys(store),
+        ask: askForKey(store),
+        requests: listKeyRequests(store),
+        make: makeKey({ store, minter: nodeKeyMinter }),
+        rotate: rotateKey({ store, minter: nodeKeyMinter }),
+        revoke: revokeKey(store),
+        askPublic: askFromPublicPage(postgresPublicKeyRequests(db, PUBLIC_REQUEST_SCOPES)),
       };
     })(),
     keyRate: keyRequestRate({

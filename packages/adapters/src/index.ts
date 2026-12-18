@@ -103,6 +103,7 @@ export { postgresApprovalsStore } from "./postgres/approvals-store";
 export { postgresPaymentsStore } from "./postgres/payments-store";
 export { postgresNoticesStore } from "./postgres/notices-store";
 export { postgresBillingStore } from "./postgres/billing-store";
+export { postgresDevelopersStore, postgresPublicKeyRequests } from "./postgres/developers-store";
 export { postgresPayeesStore } from "./postgres/payees-store";
 export {
   postgresInvitationAcceptor,

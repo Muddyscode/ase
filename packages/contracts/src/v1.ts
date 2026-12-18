@@ -581,25 +581,39 @@ export const keyItem = z.object({
   lastUsedAt: isoTime.nullable(),
   revokedAt: isoTime.nullable(),
 });
+export type KeyItem = z.infer<typeof keyItem>;
 export const keysResponse = z.object({ items: z.array(keyItem) });
+export type KeysResponse = z.infer<typeof keysResponse>;
 
 /** The key itself, answered once, in the answer that makes it (rule 42). */
 export const newKeyResponse = z.object({ key: keyItem, secret: z.string().min(20) });
+export type NewKeyResponse = z.infer<typeof newKeyResponse>;
 
 export const KEY_REQUEST_STATUSES = ["waiting", "approved", "rejected"] as const;
 
+/**
+ * Asking for a key. Once you approve it in the console, an owner or
+ * developer makes the key with newKeyBody and sees it once. The agent and
+ * limits are chosen then, not here (unit 26: key_requests in 0027 carries
+ * neither).
+ */
 export const keyRequestBody = z
   .strictObject({
-    agentName: line(80),
     purpose: line(1000),
     environment: z.enum(["sandbox", "live"]),
     scopes: z.array(scope).min(1).max(3),
+  })
+  .refine((b) => new Set(b.scopes).size === b.scopes.length, "each scope once");
+
+/** Making the key from an approved request: which agent holds it, and its limits. */
+export const newKeyBody = z
+  .strictObject({
+    agentId: z.uuid(),
     ...keyLimits,
     limitPerPayment: naira.nullable().default(null),
     limitPerDay: naira.nullable().default(null),
     limitRequestsPerMinute: z.number().int().min(1).max(600).nullable().default(null),
   })
-  .refine((b) => new Set(b.scopes).size === b.scopes.length, "each scope once")
   .refine(
     (b) =>
       b.limitPerDay === null ||
@@ -610,17 +624,21 @@ export const keyRequestBody = z
 
 export const keyRequestItem = z.object({
   id: z.uuid(),
-  agentName: z.string(),
   purpose: z.string(),
   environment: z.enum(["sandbox", "live"]),
   scopes: z.array(scope),
   status: z.enum(KEY_REQUEST_STATUSES),
-  source: z.enum(["app", "public_page"]),
+  source: z.enum(["app", "public_page", "onboarding"]),
   createdAt: isoTime,
   decidedAt: isoTime.nullable(),
-  rejectReason: z.string().nullable(),
+  /** Your note when you approved or rejected it, if you left one. */
+  decisionNote: z.string().nullable(),
+  /** The key made from it once approved, if made yet. */
+  keyId: z.uuid().nullable(),
 });
+export type KeyRequestItem = z.infer<typeof keyRequestItem>;
 export const keyRequestsResponse = page(keyRequestItem);
+export type KeyRequestsResponse = z.infer<typeof keyRequestsResponse>;
 
 /** The public Developers page form. Rate limited per address. */
 export const publicKeyRequestBody = z.strictObject({
@@ -629,6 +647,9 @@ export const publicKeyRequestBody = z.strictObject({
   company: line(120).optional(),
   purpose: line(1000),
 });
+/** Nothing about the request comes back: the page answers the same for everyone. */
+export const publicKeyRequestResponse = z.object({ received: z.literal(true) });
+export type PublicKeyRequestResponse = z.infer<typeof publicKeyRequestResponse>;
 
 // --- Webhooks (Q2 a) ------------------------------------------------------------------
 

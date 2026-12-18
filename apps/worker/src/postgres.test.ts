@@ -303,24 +303,13 @@ describe("receipts on PGlite (ADR 0011, 2.9)", () => {
     });
   }
 
-  async function sealedRun(seed: number): Promise<Run> {
+  async function sealedRun(seed: number): Promise<Run & { outcomes: readonly string[] }> {
     const r = await chaosRun(world, { seed, replay: true });
     expect(r.problems).toEqual([]);
     expect(r.chainVerified).toBe(true);
-    // chaosRun made its own workspace; find it from the newest receipts.
-    const [row] = await owner.query<{ workspace_id: string }>(
-      "select workspace_id from receipts order by created_at desc, seq desc limit 1",
-    );
-    const workspaceId = row?.workspace_id ?? "";
-    const intents = await owner.query<{ id: string; rail: string }>(
-      "select id, rail from spend_intents where workspace_id = $1",
-      [workspaceId],
-    );
-    return {
-      workspaceId,
-      cardIntentId: intents.find((i) => i.rail === "card")?.id ?? "",
-      transferIntentId: intents.find((i) => i.rail === "transfer")?.id ?? "",
-    } as unknown as Run;
+    // The run's own workspace: virtual clocks differ between runs, so the
+    // newest receipt by time can belong to another run.
+    return { ...r.run, outcomes: [r.observed.cardStatus, r.observed.transferStatus] };
   }
 
   it("seals real rows with real signatures, and the chain verifies", async () => {
@@ -329,7 +318,11 @@ describe("receipts on PGlite (ADR 0011, 2.9)", () => {
       "select kind, body from receipts where workspace_id = $1 order by seq",
       [run.workspaceId],
     );
-    expect(rows.filter((r) => r.kind === "receipt")).toHaveLength(2);
+    // needs_attention is a question, not an outcome: it may have no receipt.
+    const settled = run.outcomes.filter((o) => o !== "needs_attention").length;
+    const receipts = rows.filter((r) => r.kind === "receipt").length;
+    expect(receipts).toBeGreaterThanOrEqual(settled);
+    expect(receipts).toBeLessThanOrEqual(2);
     expect(rows.map((r) => r.body.facts.intent.id)).toContain(run.cardIntentId);
     expect(await verify(run)).toMatchObject({ ok: true });
   }, 60_000);
