@@ -41,7 +41,8 @@ export interface RulesTransaction {
   newestVersion(agentId: AgentId, currency: Currency): Promise<number>;
   /**
    * The agent's newest version in any currency: the next version is one above
-   * it, and may not start before it (migration 0007). null if none.
+   * it. Its start time does not bind another currency (migration 0039). null if
+   * none.
    */
   newestOverall(
     agentId: AgentId,

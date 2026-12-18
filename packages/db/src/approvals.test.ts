@@ -150,18 +150,16 @@ describe("who prepared a payment", () => {
     expect(rows.rows).toEqual([{ prepared_by: null }]);
   });
 
-  it("can be a payer, approver or owner of the workspace", async () => {
+  it("can be a payer or owner of the workspace", async () => {
     await expect(nairaIntent(a, 100_000 * NAIRA, payer)).resolves.toBeTypeOf("string");
-    await expect(nairaIntent(a, 100_000 * NAIRA, a.approverId)).resolves.toBeTypeOf("string");
+    await expect(nairaIntent(a, 100_000 * NAIRA, a.ownerId)).resolves.toBeTypeOf("string");
   });
 
-  it("cannot be a finance viewer or someone outside the workspace", async () => {
-    await expect(nairaIntent(a, 100_000 * NAIRA, viewer)).rejects.toThrow(
-      /only an owner, approver or payer/,
-    );
-    await expect(nairaIntent(a, 100_000 * NAIRA, b.ownerId)).rejects.toThrow(
-      /only an owner, approver or payer/,
-    );
+  // 0039: approvers approve; preparing is not theirs (ADR 0016 rule 5).
+  it("cannot be an approver, a finance viewer or someone outside the workspace", async () => {
+    for (const who of [a.approverId, viewer, b.ownerId]) {
+      await expect(nairaIntent(a, 100_000 * NAIRA, who)).rejects.toThrow(/only an owner or payer/);
+    }
   });
 
   it("never changes", async () => {
@@ -195,11 +193,11 @@ describe("one approval up to the single-approver maximum", () => {
   });
 
   it("is never given by the person who prepared it", async () => {
-    const id = await nairaIntent(a, 2 * MILLION, a.approverId);
-    await expect(answer({ intent: id, user: a.approverId })).rejects.toThrow(
+    const id = await nairaIntent(a, 2 * MILLION, a.ownerId);
+    await expect(answer({ intent: id, user: a.ownerId })).rejects.toThrow(
       /nobody approves a payment they prepared/,
     );
-    await expect(answer({ intent: id, user: a.ownerId })).resolves.toBeDefined();
+    await expect(answer({ intent: id, user: a.approverId })).resolves.toBeDefined();
   });
 
   it("comes from an owner or approver only", async () => {
