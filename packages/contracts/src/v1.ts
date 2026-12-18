@@ -293,6 +293,8 @@ export const approvalRecord = z.object({
 export const paymentsQuery = pageQuery.extend({
   state: z.enum(INTENT_STATUSES).optional(),
   payeeId: z.uuid().optional(),
+  /** Only payments in this currency (unit 38: a founder's dollar bills). */
+  currency: amount.shape.currency.optional(),
   from: isoDay.optional(),
   to: isoDay.optional(),
 });
@@ -320,6 +322,46 @@ export const paymentItem = z.object({
 export type PaymentItem = z.infer<typeof paymentItem>;
 export const paymentsResponse = page(paymentItem);
 export type PaymentsResponse = z.infer<typeof paymentsResponse>;
+
+/** GET /v1/payments/summary: the homes' figures (unit 38). */
+export const SUMMARY_PERIODS = ["week", "month"] as const;
+export const paymentsSummaryQuery = z.strictObject({
+  /** This week (Monday to Sunday) or this calendar month, in the workspace's time zone. */
+  period: z.enum(SUMMARY_PERIODS).default("month"),
+});
+
+/** One currency's share of a stage: how many payments and what they add up to. */
+const stageLine = z.object({
+  currency: amount.shape.currency,
+  count: z.number().int().min(1),
+  total: amount,
+});
+
+export const paymentsSummaryResponse = z.object({
+  period: z.enum(SUMMARY_PERIODS),
+  /** The window, both days inclusive, in `timezone`. */
+  from: isoDay,
+  to: isoDay,
+  timezone: z.string(),
+  /**
+   * Settled inside the window, by the day each one settled. `nairaValue` is
+   * what they cost in naira at the locked prices; null when a dollar payment
+   * in it has no locked price.
+   */
+  paid: z.array(stageLine.extend({ nairaValue: nairaOrZero.nullable() })),
+  /** Where things stand now, whatever the day they started. */
+  now: z.object({
+    /** Waiting for a person's answer. */
+    waiting: z.array(stageLine),
+    /** Approved or cleared and on their way: not paid yet. */
+    moving: z.array(stageLine),
+    /** Stuck: a rail needs someone to look. */
+    attention: z.array(stageLine),
+  }),
+  /** Declined, expired, blocked, voided or failed inside the window, by the day they started. */
+  stopped: z.number().int().min(0),
+});
+export type PaymentsSummaryResponse = z.infer<typeof paymentsSummaryResponse>;
 
 /** The receipt in short; the full text is GET /v1/member/receipts/{intentId}. */
 export const paymentReceipt = z.object({

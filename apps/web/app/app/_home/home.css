@@ -1,0 +1,355 @@
+/*
+ * The homes (screens 46 to 48). Same tokens as everything else: night
+ * surfaces, brass for links and focus, the three status colours, Geist Mono
+ * for money. Panels rise in 280ms, 40ms apart; the stage bar grows in once.
+ * Reduced motion shows everything where it ends up.
+ */
+
+.hm {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  margin-top: 16px;
+}
+
+.hm-hero {
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: hm-rise 480ms var(--ease) both;
+}
+
+.hm-eyebrow {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  letter-spacing: 0.01em;
+}
+
+.hm-figure {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 16px;
+  font-weight: 500;
+}
+
+.hm-figure-num {
+  font-size: clamp(36px, 8vw, 56px);
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.hm-figure-words {
+  font-size: 20px;
+  color: var(--muted);
+}
+
+.hm-title {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.hm-lede {
+  margin: 0;
+  color: var(--text);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.hm-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* The stage bar */
+
+.hm-bar {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hm-bar-track {
+  width: 100%;
+  height: 8px;
+  display: block;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.hm-bar-empty {
+  fill: var(--surface-2);
+}
+
+.hm-bar-part {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: hm-grow 640ms var(--ease) both;
+}
+
+.hm-bar-part--waiting {
+  fill: var(--wait);
+}
+
+.hm-bar-part--moving {
+  fill: var(--brass);
+}
+
+.hm-bar-part--attention {
+  fill: var(--blocked);
+}
+
+.hm-bar-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.hm-bar-key-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hm-bar-key-item .mono {
+  color: var(--text);
+}
+
+/* Status marks: a shape and a word, never colour alone */
+
+.hm-mark {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.hm-mark--paid {
+  color: var(--paid);
+}
+
+.hm-mark--waiting {
+  color: var(--wait);
+}
+
+.hm-mark--moving {
+  color: var(--brass);
+}
+
+.hm-mark--attention,
+.hm-mark--stopped {
+  color: var(--blocked);
+}
+
+.hm-mark-tick {
+  stroke-dasharray: 10;
+  stroke-dashoffset: 10;
+  animation: hm-draw 320ms var(--ease) 360ms forwards;
+}
+
+/* Sections and rows */
+
+.hm-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: hm-rise 280ms var(--ease) both;
+}
+
+.hm-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.hm-section-head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.hm-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--brass);
+  font-size: 14px;
+  text-decoration: none;
+  border-radius: 999px;
+}
+
+.hm-more:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.hm-more:focus-visible,
+.hm-row--link:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+
+.hm-more-arrow {
+  width: 14px;
+  height: 14px;
+  transition: transform 140ms var(--ease);
+}
+
+.hm-more:hover .hm-more-arrow {
+  transform: translateX(3px);
+}
+
+.hm-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hm-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--surface);
+  color: inherit;
+  text-decoration: none;
+  transition:
+    background-color 140ms var(--ease),
+    transform 140ms var(--ease);
+}
+
+.hm-row--link:hover {
+  background: var(--surface-2);
+  transform: translateY(-1px);
+}
+
+.hm-row--link:active {
+  transform: translateY(0);
+}
+
+.hm-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.hm-row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hm-row-detail {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.hm-row-money {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  text-align: right;
+}
+
+.hm-row-sub {
+  color: var(--muted);
+  font-size: 12px;
+  font-family: var(--mono);
+}
+
+.hm-quiet {
+  margin: 0;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px dashed var(--line);
+  color: var(--muted);
+}
+
+.hm-facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.hm-facts div {
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.hm-facts dt {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.hm-facts dd {
+  margin: 4px 0 0;
+}
+
+@keyframes hm-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@keyframes hm-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes hm-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .hm-hero {
+    padding: 20px;
+  }
+
+  .hm-row {
+    gap: 12px;
+    padding: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-hero,
+  .hm-section,
+  .hm-bar-part {
+    animation: none;
+  }
+
+  .hm-mark-tick {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+
+  .hm-row,
+  .hm-more-arrow {
+    transition: none;
+  }
+}
