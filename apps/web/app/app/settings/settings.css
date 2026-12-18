@@ -1,0 +1,389 @@
+/*
+ * Settings (screen 31) and plan and invoices (screen 51). Builds on
+ * manage.css. Facts read as label and value; choices fill their dot with a
+ * spring; invoices open in place. All motion stops for reduced motion.
+ */
+
+.st-facts {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.st-facts > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 160px) 1fr;
+  gap: 4px 16px;
+  padding: 14px 16px;
+  animation: mg-enter 320ms var(--ease) both;
+}
+
+.st-facts > div + div {
+  border-top: 1px solid var(--line);
+}
+
+.st-facts > div:nth-child(2) {
+  animation-delay: 50ms;
+}
+
+.st-facts > div:nth-child(3) {
+  animation-delay: 100ms;
+}
+
+.st-facts dt {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.st-facts dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.st-fact-note {
+  font-size: 14px;
+}
+
+@media (max-width: 520px) {
+  .st-facts > div {
+    grid-template-columns: 1fr;
+  }
+}
+
+.st-signout {
+  margin-top: 4px;
+}
+
+/* --- Who it's for: three cards, one dot --------------------------------- */
+
+.st-choices {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.st-choice {
+  position: relative;
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border: 1px solid transparent;
+  padding: 14px 16px;
+  cursor: pointer;
+  animation: mg-enter 320ms var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 60ms);
+  transition:
+    border-color 160ms var(--ease),
+    transform 200ms var(--ease);
+}
+
+.st-choice:hover {
+  transform: translateY(-1px);
+}
+
+.st-choice input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.st-choice-dot {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
+  display: grid;
+  place-items: center;
+  transition: border-color 160ms var(--ease);
+}
+
+.st-choice-dot::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brass);
+  transform: scale(0);
+  transition: transform 280ms var(--spring);
+}
+
+.st-choice:has(input:checked) {
+  border-color: var(--brass);
+}
+
+.st-choice:has(input:checked) .st-choice-dot {
+  border-color: var(--brass);
+}
+
+.st-choice:has(input:checked) .st-choice-dot::after {
+  transform: scale(1);
+}
+
+.st-choice:has(input:focus-visible) {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+
+.st-choice-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.st-choice-name {
+  font-weight: 500;
+}
+
+/* --- Ways on to other settings ------------------------------------------- */
+
+.st-go {
+  color: inherit;
+  text-decoration: none;
+}
+
+.st-arrow {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+  color: var(--muted);
+  transition:
+    transform 200ms var(--ease),
+    color 200ms var(--ease);
+}
+
+.st-go:hover .st-arrow,
+.st-go:focus-visible .st-arrow {
+  transform: translateX(4px);
+  color: var(--brass);
+}
+
+/* --- The plan ------------------------------------------------------------- */
+
+.st-plan {
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: mg-enter 320ms var(--ease) both;
+}
+
+.st-plan-name {
+  margin: 0;
+  font-weight: 500;
+}
+
+.st-plan-figures {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.st-plan-figures > div {
+  border-radius: calc(var(--radius) - 4px);
+  background: var(--surface-2);
+  padding: 12px 14px;
+}
+
+.st-plan-figures dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.st-plan-figures dd {
+  margin: 4px 0 0;
+  font-size: 22px;
+}
+
+/* --- Invoices, opened in place ------------------------------------------ */
+
+.st-invoices > li {
+  animation: mg-enter 320ms var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 50ms);
+}
+
+.st-invoice {
+  display: block;
+}
+
+.st-invoice summary {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+}
+
+.st-invoice summary::-webkit-details-marker {
+  display: none;
+}
+
+.st-invoice .mg-card-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.st-invoice-total {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.st-invoice[open] .st-lines {
+  animation: st-open 240ms var(--ease) both;
+}
+
+.st-lines {
+  margin: 14px 0 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.st-lines > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.st-lines dt {
+  color: var(--muted);
+}
+
+.st-lines dd {
+  margin: 0;
+}
+
+.st-lines-total {
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+  font-weight: 500;
+}
+
+.st-lines-total dt {
+  color: var(--text);
+}
+
+.st-print {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    border-color 160ms var(--ease),
+    transform 160ms var(--spring);
+}
+
+.st-print:hover,
+.st-print:focus-visible {
+  border-color: var(--brass);
+}
+
+.st-print:active {
+  transform: scale(0.97);
+}
+
+.st-print-icon {
+  width: 16px;
+  height: 16px;
+  transition: transform 220ms var(--spring);
+}
+
+.st-print:hover .st-print-icon {
+  transform: translateY(-1px);
+}
+
+.st-print-head {
+  display: none;
+}
+
+@media print {
+  body:has([data-printing]) * {
+    visibility: hidden;
+  }
+  [data-printing],
+  [data-printing] * {
+    visibility: visible;
+  }
+  [data-printing] {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    border: 0;
+    box-shadow: none;
+    color: #000;
+    background: #fff;
+  }
+  [data-printing] .st-print-head {
+    display: block;
+    margin: 0 0 12px;
+    font-weight: 600;
+  }
+  [data-printing] .st-print,
+  [data-printing] .mg-avatar {
+    display: none;
+  }
+  [data-printing] .muted,
+  [data-printing] .st-lines dt {
+    color: #444;
+  }
+}
+
+@keyframes st-open {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-facts > div,
+  .st-choice,
+  .st-plan,
+  .st-invoices > li,
+  .st-invoice[open] .st-lines {
+    animation: none;
+  }
+  .st-choice,
+  .st-choice-dot,
+  .st-choice-dot::after,
+  .st-arrow,
+  .st-print,
+  .st-print-icon {
+    transition: none;
+  }
+  .st-choice:hover,
+  .st-go:hover .st-arrow,
+  .st-go:focus-visible .st-arrow {
+    transform: none;
+  }
+}

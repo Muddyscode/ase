@@ -168,3 +168,34 @@ export function AgentIcon({ className = "" }: { className?: string }) {
     </svg>
   );
 }
+
+/** A slider pair, for settings. */
+export function SettingsIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+      <circle cx="15" cy="7" r="2" />
+      <circle cx="9" cy="17" r="2" />
+    </svg>
+  );
+}
+
+/** A receipt with a folded corner, for invoices. */
+export function InvoiceIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <path d="M7 3.5h7.5L19 8v12.5H7z" />
+      <path d="M14.5 3.5V8H19M10 12h6M10 15.5h6" />
+    </svg>
+  );
+}
+
+export function PrintIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <path d="M7 9V3.5h10V9" />
+      <path d="M7 17H4.5V9h15v8H17" />
+      <path d="M7 14h10v6.5H7z" />
+    </svg>
+  );
+}
