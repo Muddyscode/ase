@@ -105,28 +105,28 @@ describe("v1 contracts", () => {
     expect(v1.markReadRequest.safeParse({ ids: [] }).success).toBe(false);
   });
 
-  it("checks a key request's scopes and limits", () => {
-    const req = {
-      agentName: "Payroll bot",
-      purpose: "Pays staff",
-      environment: "sandbox",
-      scopes: ["payments:create"],
-    };
-    const parsed = v1.keyRequestBody.parse(req);
-    expect(parsed.limitPerPayment).toBeNull();
+  it("checks a key request's scopes", () => {
+    const req = { purpose: "Pays staff", environment: "sandbox", scopes: ["payments:create"] };
+    expect(v1.keyRequestBody.safeParse(req).success).toBe(true);
     expect(v1.keyRequestBody.safeParse({ ...req, scopes: [] }).success).toBe(false);
     expect(
       v1.keyRequestBody.safeParse({ ...req, scopes: ["payments:create", "payments:create"] })
         .success,
     ).toBe(false);
     expect(v1.keyRequestBody.safeParse({ ...req, scopes: ["admin"] }).success).toBe(false);
+    expect(v1.keyRequestBody.safeParse({ ...req, agentName: "Payroll bot" }).success).toBe(false);
+  });
+
+  it("checks a new key's agent and limits", () => {
+    const body = { agentId: uuid };
+    const parsed = v1.newKeyBody.parse(body);
+    expect(parsed.limitPerPayment).toBeNull();
+    expect(v1.newKeyBody.safeParse({ agentId: "bot" }).success).toBe(false);
     expect(
-      v1.keyRequestBody.safeParse({ ...req, limitPerPayment: ngn("500"), limitPerDay: ngn("100") })
+      v1.newKeyBody.safeParse({ ...body, limitPerPayment: ngn("500"), limitPerDay: ngn("100") })
         .success,
     ).toBe(false);
-    expect(v1.keyRequestBody.safeParse({ ...req, limitRequestsPerMinute: 601 }).success).toBe(
-      false,
-    );
+    expect(v1.newKeyBody.safeParse({ ...body, limitRequestsPerMinute: 601 }).success).toBe(false);
   });
 
   it("only sends webhooks to https", () => {
