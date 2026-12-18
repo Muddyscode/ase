@@ -19,7 +19,7 @@ test("sign-up asks four things and keeps what was typed when one is missing", as
 
   await page.getByLabel("Your name").fill("Ada Obi");
   await page.getByLabel("Work email").fill("ada@example.com");
-  await page.getByText("A founder", { exact: true }).click();
+  await page.getByRole("radio", { name: "A founder" }).check();
   await page.getByRole("button", { name: "Create my account" }).click();
 
   await expect(
