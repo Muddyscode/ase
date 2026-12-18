@@ -153,6 +153,7 @@ export {
   INTENT_STATUSES,
   INTENT_TRANSITIONS,
   IntentId,
+  KEY_DAY_STATUSES,
   canTransition,
   decisionPath,
   isIntentStatus,

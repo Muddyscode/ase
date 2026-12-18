@@ -121,6 +121,8 @@ export interface NewIntent {
   readonly decision: StoredDecision | null;
   /** Written with the intent; already locked when the decision approves. */
   readonly quote: FxQuote | null;
+  /** The API key that asked (0030), for its per-day limit. None for a person or a card issuer. */
+  readonly apiKeyId?: string | null;
 }
 
 /** Where a payment goes: a card merchant, or a saved payee. */
@@ -143,6 +145,18 @@ export interface CachedIntentCheck {
   readonly model: string;
 }
 
+/**
+ * What one key has asked for since a Lagos midnight, approved or still
+ * waiting (ADR 0018, 4.1). Blocked, rejected, expired and failed payments do
+ * not count: no money moved and none will.
+ */
+export interface KeySpend {
+  /** Naira payments, plus dollar payments at their stored quote, in kobo. */
+  readonly nairaMinor: bigint;
+  /** Dollar payments with no stored quote yet, in cents. */
+  readonly unquotedUsdMinor: bigint;
+}
+
 /** Everything SubmitSpendIntent reads and writes, inside one transaction. */
 export interface IntentTransaction {
   /** Lock the agent's row until commit; null if no such agent in this workspace. */
@@ -160,6 +174,12 @@ export interface IntentTransaction {
   findPayee(payeeId: PayeeId): Promise<Payee | null>;
   /** This agent's intents created at or after `since`, every status, except `excluding`. */
   countRequestsSince(agentId: AgentId, since: Instant, excluding?: IntentId): Promise<number>;
+  /**
+   * What one key asked for at or after `since`, approved or waiting (ADR
+   * 0018, 4.1). The agent's row is locked first, and a key belongs to one
+   * agent, so two payments on one key are counted one after the other.
+   */
+  keySpendSince(keyId: string, since: Instant): Promise<KeySpend>;
   /** Sum of this agent's intents in `currency` and `window` whose money is committed. */
   committedSpend(agentId: AgentId, currency: Currency, window: PeriodWindow): Promise<Money>;
   record(intent: NewIntent): Promise<StoredIntent>;
@@ -310,4 +330,25 @@ export type BillingAnswer =
 export interface BillingProvider {
   /** Hands a draft invoice over. Safe to call twice for the same invoice. */
   issue(invoice: InvoiceToBill): Promise<BillingAnswer>;
+}
+
+/**
+ * One line of the API request log (0030; ADR 0018, section 5). Only what an
+ * operator needs to help a customer: no bodies, no query strings, no IP
+ * addresses, no amounts.
+ */
+export interface ApiRequestEntry {
+  readonly workspaceId: WorkspaceId | null;
+  /** A key prefix ("ase_..."), or "person", "operator" or "anonymous". */
+  readonly caller: string;
+  readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  /** The path only, never the query string. */
+  readonly path: string;
+  readonly status: number;
+  readonly errorCode: string | null;
+  readonly durationMs: number;
+}
+
+export interface RequestLog {
+  write(entry: ApiRequestEntry): Promise<void>;
 }

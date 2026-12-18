@@ -17,7 +17,7 @@ const WORKSPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 export type AgentEnv = { Variables: { agent: KeyedAgent } };
 
 export function agentAuth(
-  deps: Pick<ApiDeps, "authenticate"> & {
+  deps: Pick<ApiDeps, "authenticate" | "keyRate"> & {
     readonly platform?: Pick<ApiDeps["platform"], "sandboxAccess">;
   },
 ): MiddlewareHandler<AgentEnv> {
@@ -47,6 +47,19 @@ export function agentAuth(
       );
     }
     c.set("agent", agent);
+    // Requests a minute, per key (ADR 0018, 4.1): every route an agent
+    // calls counts, after sign-in so an unknown key costs no write.
+    const rate = (await deps.keyRate?.(agent.key)) ?? { allowed: true };
+    if (!rate.allowed) {
+      c.header("Retry-After", String(rate.retryAfterSeconds));
+      return fail(
+        c,
+        429,
+        "rate_limited",
+        `This API key may make ${rate.limit} requests a minute. Try again after the minute ends.`,
+        { limit: rate.limit },
+      );
+    }
     return next();
   };
 }

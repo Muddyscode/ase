@@ -147,7 +147,8 @@ describe("requests a minute", () => {
 
   it("prunes counters after an hour and log rows after 30 days", async () => {
     await db.query(
-      "update api_requests set at = now() - interval '31 days' where path = '/v1/intents'",
+      // Relative to the prune time below, not to today, so the test does not age.
+      "update api_requests set at = timestamptz '2026-12-16T11:30:00Z' - interval '31 days' where path = '/v1/intents'",
     );
     await commit((tx) => tx.query("select app.prune_request_log('2026-12-16T11:30:00Z')"));
     const minutes = await db.query("select 1 from key_request_minutes");

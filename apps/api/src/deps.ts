@@ -11,6 +11,8 @@ import {
   postgresSandboxStore,
   postgresAgentDirectory,
   postgresIntentStore,
+  postgresKeyRequestCounter,
+  postgresRequestLog,
   postgresExpiryStore,
   postgresMemberDirectory,
   postgresMemberStore,
@@ -26,6 +28,8 @@ import {
   authenticateAgent,
   dailyLimitFrom,
   getAccount,
+  keyRequestRate,
+  type RequestLog,
   requestAccess,
   sandboxAccess,
   type AdminConsole,
@@ -75,6 +79,10 @@ export interface ApiDeps {
   readonly member: MemberDeps;
   /** ADR 0014 and 0015: asking for a sandbox, the admin console, agent keys. */
   readonly platform: PlatformDeps;
+  /** A key's requests a minute (ADR 0018, 4.1). None: not counted. */
+  readonly keyRate?: ReturnType<typeof keyRequestRate>;
+  /** The API request log (ADR 0018, section 5). None: nothing is logged. */
+  readonly requestLog?: RequestLog;
 }
 
 export interface PlatformDeps {
@@ -229,5 +237,12 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
     }),
     member,
     platform,
+    keyRate: keyRequestRate({
+      counter: postgresKeyRequestCounter(db),
+      clock,
+      onError: (error) =>
+        console.error(JSON.stringify({ event: "key_rate_failed", error: String(error) })),
+    }),
+    requestLog: postgresRequestLog(db),
   };
 }

@@ -120,14 +120,17 @@ export function intentRoutes(deps: ApiDeps): Hono<Env> {
             { limit: result.limit },
           );
         case "key_limit":
-          // ADR 0018, 4.1: above the key's per-payment limit, the intent is
+          // ADR 0018, 4.1: above one of the key's limits, the intent is
           // refused before the engine and nothing is recorded.
           return fail(
             c,
             422,
             "key_limit_exceeded",
-            "This payment is above the per-payment limit set on this API key.",
+            result.window === "payment"
+              ? "This payment is above the per-payment limit set on this API key."
+              : "This payment would take this API key above its limit for today (Lagos time).",
             {
+              window: result.window,
               limit: { minor: result.limitMinor.toString(), currency: "NGN" },
               amount: { minor: result.amountMinor.toString(), currency: "NGN" },
             },
