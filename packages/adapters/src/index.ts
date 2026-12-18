@@ -98,6 +98,7 @@ export {
 } from "./postgres/platform-store";
 export { postgresKeyRequestCounter, postgresRequestLog } from "./postgres/request-log";
 export { postgresPersonDirectory, postgresWorkspaceStore } from "./postgres/workspace-store";
+export { postgresRulesStore } from "./postgres/rules-store";
 export {
   postgresInvitationAcceptor,
   postgresTeamStore,

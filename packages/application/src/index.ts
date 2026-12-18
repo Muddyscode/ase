@@ -216,3 +216,14 @@ export type {
   TeamStore,
   TeamTransaction,
 } from "./team/ports";
+export {
+  getLadder,
+  listMandates,
+  putLadder,
+  putMandate,
+  type ListMandatesOutcome,
+  type MandateChange,
+  type PutLadderOutcome,
+  type PutMandateOutcome,
+} from "./rules/rules";
+export type { AgentMandates, MandateRecord, RulesStore, RulesTransaction } from "./rules/ports";
