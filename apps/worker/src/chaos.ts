@@ -112,6 +112,8 @@ export interface ChaosOptions {
 
 export interface RunResult {
   readonly seed: number;
+  /** The workspace and payments this run made. */
+  readonly run: Run;
   /** Virtual time when the run ended. */
   readonly endedAt: number;
   readonly observed: Observed;
@@ -481,6 +483,7 @@ export async function chaosRun(world: ChaosWorld, options: ChaosOptions): Promis
 
   return {
     seed: options.seed,
+    run,
     endedAt: t,
     observed,
     issuerLiveCards,
