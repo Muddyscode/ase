@@ -31,7 +31,7 @@ test("an owner renames the workspace and chooses who it's for", async ({ page, c
   const audience = page
     .locator("form")
     .filter({ has: page.getByRole("button", { name: "Save who it's for" }) });
-  await audience.getByText("A founder").click();
+  await audience.getByRole("radio", { name: /^A founder/ }).check();
   await audience.getByRole("button", { name: "Save who it's for" }).click();
   await expect(page.locator(".st-facts").first()).toContainText("A founder");
 });
