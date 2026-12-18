@@ -842,3 +842,79 @@ export const consoleActionItem = z.object({
 export type ConsoleActionItem = z.infer<typeof consoleActionItem>;
 export const consoleActionsResponse = page(consoleActionItem);
 export type ConsoleActionsResponse = z.infer<typeof consoleActionsResponse>;
+
+// --- 4.10 Console: sandboxes and Claude (screens 35 to 37, unit 32) ---------------------
+// The same reads and controls as /v1/admin, behind the console session.
+
+/** US cents, rounded down from the micro-dollars the database counts. */
+const usdCents = z.strictObject({ minor: minorOrZero, currency: z.literal("USD") });
+
+export const SANDBOX_REQUEST_STATUSES = ["waiting", "approved", "rejected"] as const;
+export const consoleSandboxRequestsQuery = z.strictObject({
+  status: z.enum(SANDBOX_REQUEST_STATUSES).default("waiting"),
+});
+export const consoleSandboxRequestItem = z.object({
+  id: z.uuid(),
+  email: z.string().nullable(),
+  name: z.string(),
+  building: z.string(),
+  company: z.string().nullable(),
+  status: z.enum(SANDBOX_REQUEST_STATUSES),
+  note: z.string().nullable(),
+  workspaceId: z.uuid().nullable(),
+  createdAt: isoTime,
+  decidedAt: isoTime.nullable(),
+});
+export type ConsoleSandboxRequestItem = z.infer<typeof consoleSandboxRequestItem>;
+/** Oldest first for waiting requests (rule 7); at most 100, not paged. */
+export const consoleSandboxRequestsResponse = z.object({
+  items: z.array(consoleSandboxRequestItem),
+});
+export type ConsoleSandboxRequestsResponse = z.infer<typeof consoleSandboxRequestsResponse>;
+export const consoleSandboxApproveResponse = z.object({
+  workspaceId: z.uuid(),
+  created: z.boolean(),
+});
+export type ConsoleSandboxApproveResponse = z.infer<typeof consoleSandboxApproveResponse>;
+export const consoleSandboxRejectRequest = z.strictObject({ note: line(500).optional() });
+
+export const consoleSandboxItem = z.object({
+  workspaceId: z.uuid(),
+  name: z.string(),
+  ownerEmail: z.string().nullable(),
+  createdAt: isoTime,
+  status: z.enum(["active", "paused", "removed"]),
+  dailyLimit: z.number().int().min(0),
+  paymentsToday: z.number().int().min(0),
+  paymentsMonth: z.number().int().min(0),
+  claudeCallsMonth: z.number().int().min(0),
+  claudeSpendMonth: usdCents,
+  lastActivityAt: isoTime.nullable(),
+});
+export type ConsoleSandboxItem = z.infer<typeof consoleSandboxItem>;
+export const consoleSandboxesResponse = z.object({ items: z.array(consoleSandboxItem) });
+export type ConsoleSandboxesResponse = z.infer<typeof consoleSandboxesResponse>;
+export const consoleSandboxLimitRequest = z.strictObject({
+  dailyLimit: z.number().int().min(1).max(500),
+});
+
+export const consoleClaudeResponse = z.object({
+  checksEnabled: z.boolean(),
+  monthlyLimit: usdCents,
+  spendMonth: usdCents,
+  sandboxSpendMonth: usdCents,
+  callsToday: z.number().int().min(0),
+  callsMonth: z.number().int().min(0),
+  inputTokensMonth: z.number().int().min(0),
+  outputTokensMonth: z.number().int().min(0),
+});
+export type ConsoleClaudeResponse = z.infer<typeof consoleClaudeResponse>;
+/** At least one of the two. The limit is $0 to $10,000 a month. */
+export const consoleClaudeRequest = z
+  .strictObject({
+    monthlyLimit: usdCents.optional(),
+    checksEnabled: z.boolean().optional(),
+  })
+  .refine((b) => b.monthlyLimit !== undefined || b.checksEnabled !== undefined, {
+    message: "send monthlyLimit, checksEnabled or both",
+  });

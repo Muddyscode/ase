@@ -335,3 +335,158 @@ describe("console writes (rule 47: each one recorded)", () => {
     ).toBe(404);
   });
 });
+
+describe("sandbox requests, sandboxes and Claude in the console (screens 35 to 37)", () => {
+  it("lists, approves and rejects sandbox requests behind the session", async () => {
+    const id = await session();
+    const ada = randomUUID();
+    const tunde = randomUUID();
+    for (const user of [ada, tunde]) {
+      await db.query("insert into auth.users (id) values ($1)", [user]);
+    }
+    for (const [user, name] of [
+      [ada, "Ada"],
+      [tunde, "Tunde"],
+    ] as const) {
+      const res = await call(user, "POST", "/v1/account/access-request", {
+        body: { name, building: "An agent that pays suppliers" },
+      });
+      expect(res.status).toBeLessThan(300);
+    }
+
+    expect((await call(operator, "GET", "/v1/console/sandbox-requests")).status).toBe(401);
+    const waiting = v1.consoleSandboxRequestsResponse.parse(
+      await (await call(operator, "GET", "/v1/console/sandbox-requests", { session: id })).json(),
+    );
+    const mine = waiting.items.filter((r) => r.name === "Ada" || r.name === "Tunde");
+    expect(mine.map((r) => r.status)).toEqual(["waiting", "waiting"]);
+    const adaReq = mine.find((r) => r.name === "Ada")!;
+    const tundeReq = mine.find((r) => r.name === "Tunde")!;
+
+    const bad = await call(operator, "GET", "/v1/console/sandbox-requests?status=pending", {
+      session: id,
+    });
+    expect(bad.status).toBe(400);
+
+    const approved = await call(
+      operator,
+      "POST",
+      `/v1/console/sandbox-requests/${adaReq.id}/approve`,
+      { session: id },
+    );
+    expect(approved.status).toBe(201);
+    const made = v1.consoleSandboxApproveResponse.parse(await approved.json());
+    expect(made.created).toBe(true);
+
+    const again = await call(
+      operator,
+      "POST",
+      `/v1/console/sandbox-requests/${adaReq.id}/approve`,
+      { session: id },
+    );
+    expect(again.status).toBe(200);
+    expect(v1.consoleSandboxApproveResponse.parse(await again.json()).workspaceId).toBe(
+      made.workspaceId,
+    );
+
+    const rejected = await call(
+      operator,
+      "POST",
+      `/v1/console/sandbox-requests/${tundeReq.id}/reject`,
+      { session: id, body: { note: "Not yet" } },
+    );
+    expect(rejected.status).toBe(204);
+    const twice = await call(
+      operator,
+      "POST",
+      `/v1/console/sandbox-requests/${tundeReq.id}/reject`,
+      { session: id, body: {} },
+    );
+    expect(twice.status).toBe(409);
+
+    const done = v1.consoleSandboxRequestsResponse.parse(
+      await (
+        await call(operator, "GET", "/v1/console/sandbox-requests?status=rejected", {
+          session: id,
+        })
+      ).json(),
+    );
+    expect(done.items.find((r) => r.id === tundeReq.id)?.note).toBe("Not yet");
+
+    // The sandbox the approval made, and its controls.
+    const list = v1.consoleSandboxesResponse.parse(
+      await (await call(operator, "GET", "/v1/console/sandboxes", { session: id })).json(),
+    );
+    const box = list.items.find((s) => s.workspaceId === made.workspaceId)!;
+    expect(box.status).toBe("active");
+    expect(box.claudeSpendMonth).toEqual({ minor: "0", currency: "USD" });
+
+    const pause = await call(operator, "POST", `/v1/console/sandboxes/${box.workspaceId}/pause`, {
+      session: id,
+    });
+    expect(pause.status).toBe(204);
+    const limit = await call(operator, "POST", `/v1/console/sandboxes/${box.workspaceId}/limit`, {
+      session: id,
+      body: { dailyLimit: 20 },
+    });
+    expect(limit.status).toBe(204);
+    const tooMany = await call(operator, "POST", `/v1/console/sandboxes/${box.workspaceId}/limit`, {
+      session: id,
+      body: { dailyLimit: 501 },
+    });
+    expect(tooMany.status).toBe(400);
+    const after = v1.consoleSandboxesResponse
+      .parse(await (await call(operator, "GET", "/v1/console/sandboxes", { session: id })).json())
+      .items.find((s) => s.workspaceId === made.workspaceId)!;
+    expect(after.status).toBe("paused");
+    expect(after.dailyLimit).toBe(20);
+
+    const missing = await call(operator, "POST", `/v1/console/sandboxes/${randomUUID()}/resume`, {
+      session: id,
+    });
+    expect(missing.status).toBe(404);
+
+    // Every write is in the operator's action log (rule 47).
+    const actions = v1.consoleActionsResponse.parse(
+      await (await call(operator, "GET", "/v1/console/actions", { session: id })).json(),
+    );
+    expect(actions.items.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("reads and changes the Claude limit in US cents", async () => {
+    const id = await session();
+    expect((await call(operator, "GET", "/v1/console/claude")).status).toBe(401);
+
+    const set = await call(operator, "PUT", "/v1/console/claude", {
+      session: id,
+      body: { monthlyLimit: { minor: "2500", currency: "USD" }, checksEnabled: false },
+    });
+    expect(set.status).toBe(200);
+    const body = v1.consoleClaudeResponse.parse(await set.json());
+    expect(body.monthlyLimit).toEqual({ minor: "2500", currency: "USD" });
+    expect(body.checksEnabled).toBe(false);
+
+    const read = v1.consoleClaudeResponse.parse(
+      await (await call(operator, "GET", "/v1/console/claude", { session: id })).json(),
+    );
+    expect(read.monthlyLimit.minor).toBe("2500");
+
+    const nothing = await call(operator, "PUT", "/v1/console/claude", { session: id, body: {} });
+    expect(nothing.status).toBe(400);
+    const tooMuch = await call(operator, "PUT", "/v1/console/claude", {
+      session: id,
+      body: { monthlyLimit: { minor: "1000001", currency: "USD" } },
+    });
+    expect(tooMuch.status).toBe(400);
+
+    await call(operator, "PUT", "/v1/console/claude", {
+      session: id,
+      body: { monthlyLimit: { minor: "1000", currency: "USD" }, checksEnabled: true },
+    });
+  });
+
+  it("refuses a person who is not an operator, even with a session header", async () => {
+    const res = await call(ws.ownerId, "GET", "/v1/console/sandboxes", { session: randomUUID() });
+    expect(res.status).toBe(401);
+  });
+});

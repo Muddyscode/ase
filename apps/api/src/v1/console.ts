@@ -10,6 +10,7 @@
  * not make the key (unit 26).
  */
 import type {
+  AdminRefusal,
   ConsoleAction,
   ConsoleApiRequest,
   ConsoleCursor,
@@ -17,6 +18,8 @@ import type {
   ConsolePlan,
   ConsoleWorkspace,
   ConsoleWrite,
+  QueueItem,
+  SandboxRow,
 } from "@ase/application";
 import { v1 } from "@ase/contracts";
 import { instant } from "@ase/domain";
@@ -35,6 +38,10 @@ const SEQ_CURSOR = /^(\d{1,15})_(\d{1,19})$/;
 const NEEDS_AAL2 = "The console needs your authenticator code too. Sign in again with it.";
 const STATUS = { pending: "waiting", approved: "approved", rejected: "rejected" } as const;
 const STATE = { waiting: "pending", approved: "approved", rejected: "rejected" } as const;
+
+const SANDBOX_STATUS = { pending: "waiting", approved: "approved", rejected: "rejected" } as const;
+const SANDBOX_STATE = { waiting: "pending", approved: "approved", rejected: "rejected" } as const;
+const MICRO_PER_CENT = 10_000;
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 const naira = (minor: bigint) => ({ minor: minor.toString(), currency: "NGN" as const });
@@ -95,6 +102,53 @@ const actionWire = (a: ConsoleAction): v1.ConsoleActionItem => ({
   targetId: a.targetId,
   details: { ...a.details },
 });
+
+/** Micro-dollars to US cents, rounded down. */
+const cents = (micro: number) => ({
+  minor: Math.floor(Math.max(0, micro) / MICRO_PER_CENT).toString(),
+  currency: "USD" as const,
+});
+
+const sandboxRequestWire = (r: QueueItem): v1.ConsoleSandboxRequestItem => ({
+  id: r.id,
+  email: r.email,
+  name: r.name,
+  building: r.building,
+  company: r.company,
+  status: SANDBOX_STATUS[r.status],
+  note: r.note,
+  workspaceId: r.workspaceId,
+  createdAt: new Date(r.createdAt).toISOString(),
+  decidedAt: iso(r.decidedAt),
+});
+
+const sandboxWire = (s: SandboxRow): v1.ConsoleSandboxItem => ({
+  workspaceId: s.workspaceId,
+  name: s.name,
+  ownerEmail: s.ownerEmail,
+  createdAt: new Date(s.createdAt).toISOString(),
+  status: s.status,
+  dailyLimit: s.dailyLimit,
+  paymentsToday: s.intentsToday,
+  paymentsMonth: s.intentsMonth,
+  claudeCallsMonth: s.claudeCallsMonth,
+  claudeSpendMonth: cents(s.costMonthMicroUsd),
+  lastActivityAt: iso(s.lastActivityAt),
+});
+
+/** The older admin use cases' refusals, in the console's words. */
+function adminRefused(c: Context<ConsoleEnv>, out: AdminRefusal) {
+  switch (out.reason) {
+    case "not_operator":
+      return fail(c, 403, "forbidden", "Only Àṣẹ operators use the console.");
+    case "not_found":
+      return fail(c, 404, "not_found", "Nothing by that id.");
+    case "invalid":
+      return fail(c, 400, "validation_failed", out.message);
+    case "conflict":
+      return fail(c, 409, "conflict", out.message);
+  }
+}
 
 /** The database's refusal, said plainly. */
 function refused(c: Context<ConsoleEnv>, out: Exclude<ConsoleWrite, { kind: "done" }>) {
@@ -182,6 +236,10 @@ export function consoleRoutes(deps: ApiDeps): Hono<ConsoleEnv> {
   for (const path of ["/key-requests/*", "/plans", "/plans/*", "/requests", "/actions"]) {
     app.use(path, session);
   }
+  for (const path of ["/sandbox-requests", "/sandbox-requests/*", "/sandboxes", "/sandboxes/*"]) {
+    app.use(path, session);
+  }
+  app.use("/claude", session);
 
   app.post("/sessions/current/end", async (c) => {
     await c0.end(c.get("operatorId"), c.get("sessionId"));
@@ -311,6 +369,102 @@ export function consoleRoutes(deps: ApiDeps): Hono<ConsoleEnv> {
       items: out.items.map(actionWire),
       next: nextCursor(out.next),
     });
+  });
+
+  // --- Screens 35 to 37: sandbox requests, sandboxes, Claude (unit 32) ---
+  const admin = deps.platform.admin;
+
+  app.get("/sandbox-requests", async (c) => {
+    const q = v1.consoleSandboxRequestsQuery.safeParse(c.req.query());
+    if (!q.success) {
+      return fail(c, 400, "validation_failed", "status is waiting, approved or rejected.");
+    }
+    const out = await admin.requests(c.get("operatorId"), SANDBOX_STATE[q.data.status]);
+    if (!out.ok) return adminRefused(c, out);
+    return c.json<v1.ConsoleSandboxRequestsResponse>({ items: out.value.map(sandboxRequestWire) });
+  });
+
+  app.post("/sandbox-requests/:id/approve", async (c) => {
+    const out = await admin.approve(c.get("operatorId"), c.req.param("id").toLowerCase());
+    if (!out.ok) return adminRefused(c, out);
+    return c.json<v1.ConsoleSandboxApproveResponse>(
+      { workspaceId: out.value.workspaceId, created: out.value.created },
+      out.value.created ? 201 : 200,
+    );
+  });
+
+  app.post("/sandbox-requests/:id/reject", async (c) => {
+    const body = await readBody(c, v1.consoleSandboxRejectRequest);
+    if (!body.ok) return body.response;
+    const out = await admin.reject(
+      c.get("operatorId"),
+      c.req.param("id").toLowerCase(),
+      body.value.note ?? null,
+    );
+    if (!out.ok) return adminRefused(c, out);
+    return c.body(null, 204);
+  });
+
+  app.get("/sandboxes", async (c) => {
+    const out = await admin.sandboxes(c.get("operatorId"));
+    if (!out.ok) return adminRefused(c, out);
+    return c.json<v1.ConsoleSandboxesResponse>({ items: out.value.map(sandboxWire) });
+  });
+
+  for (const action of ["pause", "resume", "remove"] as const) {
+    app.post(`/sandboxes/:id/${action}`, async (c) => {
+      const out = await admin.sandbox(
+        c.get("operatorId"),
+        c.req.param("id").toLowerCase(),
+        action,
+        null,
+      );
+      if (!out.ok) return adminRefused(c, out);
+      return c.body(null, 204);
+    });
+  }
+
+  app.post("/sandboxes/:id/limit", async (c) => {
+    const body = await readBody(c, v1.consoleSandboxLimitRequest);
+    if (!body.ok) return body.response;
+    const out = await admin.sandbox(
+      c.get("operatorId"),
+      c.req.param("id").toLowerCase(),
+      "limit",
+      body.value.dailyLimit,
+    );
+    if (!out.ok) return adminRefused(c, out);
+    return c.body(null, 204);
+  });
+
+  const claude = async (c: Context<ConsoleEnv>) => {
+    const out = await admin.overview(c.get("operatorId"));
+    if (!out.ok) return adminRefused(c, out);
+    const o = out.value;
+    return c.json<v1.ConsoleClaudeResponse>({
+      checksEnabled: o.checksEnabled,
+      monthlyLimit: cents(o.limitMicroUsd),
+      spendMonth: cents(o.costMonthMicroUsd),
+      sandboxSpendMonth: cents(o.sandboxCostMonthMicroUsd),
+      callsToday: o.callsToday,
+      callsMonth: o.callsMonth,
+      inputTokensMonth: o.inputTokensMonth,
+      outputTokensMonth: o.outputTokensMonth,
+    });
+  };
+
+  app.get("/claude", claude);
+
+  app.put("/claude", async (c) => {
+    const body = await readBody(c, v1.consoleClaudeRequest);
+    if (!body.ok) return body.response;
+    const limit = body.value.monthlyLimit;
+    const out = await admin.settings(c.get("operatorId"), {
+      limitMicroUsd: limit === undefined ? null : Number(limit.minor) * MICRO_PER_CENT,
+      checksEnabled: body.value.checksEnabled ?? null,
+    });
+    if (!out.ok) return adminRefused(c, out);
+    return claude(c);
   });
 
   return app;
