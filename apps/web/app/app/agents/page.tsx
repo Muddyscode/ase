@@ -93,7 +93,7 @@ export default async function AgentsPage() {
                 </div>
               </div>
               <Uses sets={mandates.value.items.filter((m) => m.agentId === a.id)} />
-              {isOwner && a.activeKeys > 0 && <Disconnect agentId={a.id} name={a.name} />}
+              {isOwner && <Disconnect agentId={a.id} name={a.name} connected={a.activeKeys > 0} />}
             </li>
           ))}
         </ul>

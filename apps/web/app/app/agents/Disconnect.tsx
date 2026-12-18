@@ -7,7 +7,15 @@ import { disconnectAgent, type DisconnectResult } from "./actions";
  * Rule 42 for a whole agent: an owner stops every key it holds in one step.
  * It asks once more, because the agent's next call fails from that moment.
  */
-export function Disconnect({ agentId, name }: { agentId: string; name: string }) {
+export function Disconnect({
+  agentId,
+  name,
+  connected,
+}: {
+  agentId: string;
+  name: string;
+  connected: boolean;
+}) {
   const [asking, setAsking] = useState(false);
   const [result, setResult] = useState<DisconnectResult | null>(null);
   const [pending, start] = useTransition();
@@ -19,6 +27,9 @@ export function Disconnect({ agentId, name }: { agentId: string; name: string })
       </p>
     );
   }
+  // Mounted even once no key is live, so the line above survives the page
+  // refreshing after the disconnect.
+  if (!connected) return null;
 
   return (
     <div className="ag-disconnect">
