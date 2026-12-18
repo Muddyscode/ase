@@ -197,10 +197,14 @@ export const acceptInvitationResponse = z.object({ workspaceId: z.uuid(), role }
 
 export const ladder = z.object({
   version: z.number().int().min(1),
-  /** Above this, two different people approve (rule 10). */
+  /** Above this, the owner approves and a second person confirms (rule 11). */
   singleApproverMax: naira,
+  /** Rule 13: night is fixed, 22:00 to 06:00 in `timezone`. Read only. */
+  nightStarts: z.string().regex(/^[0-2][0-9]:[0-5][0-9]$/),
+  nightEnds: z.string().regex(/^[0-2][0-9]:[0-5][0-9]$/),
   timezone: z.string(),
-  bankChangeHoldHours: z.number().int().min(0).max(168),
+  /** How long a payee with new bank details needs a person (rule 13). */
+  bankChangeHoldHours: z.number().int().min(24).max(168),
   createdAt: isoTime,
 });
 export type Ladder = z.infer<typeof ladder>;
@@ -208,36 +212,67 @@ export type Ladder = z.infer<typeof ladder>;
 export const putLadderRequest = z.strictObject({
   singleApproverMax: naira,
   timezone: z.string().min(1).max(64),
-  bankChangeHoldHours: z.number().int().min(0).max(168),
+  bankChangeHoldHours: z.number().int().min(24).max(168),
 });
 
+export const PERIODS = ["day", "week", "month"] as const;
+
+/** Zero is allowed: a threshold of zero sends every payment to a person. */
+const amountOrZero = z.strictObject({ minor: minorOrZero, currency: amount.shape.currency });
+
+/** One version of an agent's mandate (ADR 0003). Each edit is a new version. */
 export const mandateVersion = z.object({
+  id: z.uuid(),
   version: z.number().int().min(1),
-  perPayment: amount,
-  perDay: amount,
-  perMonth: amount,
+  purpose: z.string(),
+  period: z.enum(PERIODS),
+  /** What the agent may spend each period. */
+  budget: amount,
+  /** The most for one payment. */
+  singleCap: amount,
+  /** Above this, a person approves. */
+  approvalThreshold: amountOrZero,
+  maxRequestsPerHour: z.number().int().min(1).max(10_000),
+  /** Rule 13: may the agent pay between 22:00 and 06:00 without a person. */
   allowNight: z.boolean(),
+  activeFrom: isoTime,
   createdAt: isoTime,
 });
 export const mandateItem = z.object({
-  id: z.uuid(),
   agentId: z.uuid(),
   agentName: z.string(),
   current: mandateVersion,
+  /** Every version, newest first. */
+  versions: z.array(mandateVersion),
 });
 export const mandatesResponse = z.object({ items: z.array(mandateItem) });
+export type MandatesResponse = z.infer<typeof mandatesResponse>;
 
+/**
+ * A new version of the mandate whose current version is `{id}`. The payee
+ * rules and the time window carry over unchanged.
+ */
 export const putMandateRequest = z
-  .strictObject({ perPayment: amount, perDay: amount, perMonth: amount, allowNight: z.boolean() })
+  .strictObject({
+    purpose: line(500),
+    period: z.enum(PERIODS),
+    budget: amount,
+    singleCap: amount,
+    approvalThreshold: amountOrZero,
+    maxRequestsPerHour: z.number().int().min(1).max(10_000),
+    allowNight: z.boolean(),
+  })
   .refine(
-    (m) => m.perPayment.currency === m.perDay.currency && m.perDay.currency === m.perMonth.currency,
-    "the three limits are in one currency",
+    (m) =>
+      m.budget.currency === m.singleCap.currency &&
+      m.singleCap.currency === m.approvalThreshold.currency,
+    "the three amounts are in one currency",
   )
   .refine(
     (m) =>
-      BigInt(m.perPayment.minor) <= BigInt(m.perDay.minor) &&
-      BigInt(m.perDay.minor) <= BigInt(m.perMonth.minor),
-    "per payment, per day and per month only grow",
+      BigInt(m.approvalThreshold.minor) <= BigInt(m.singleCap.minor) &&
+      BigInt(m.singleCap.minor) <= BigInt(m.budget.minor),
+    "the approval threshold is at most the single cap, and the single cap at most the budget",
   );
 
 // --- 4.5 Payments and approvals ----------------------------------------------

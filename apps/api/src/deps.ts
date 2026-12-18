@@ -24,6 +24,7 @@ import {
   type Database,
   postgresInvitationAcceptor,
   postgresTeamStore,
+  postgresRulesStore,
   randomInvitationTokens,
 } from "@ase/adapters";
 import {
@@ -32,6 +33,10 @@ import {
   invite,
   listInvitations,
   listMembers,
+  getLadder,
+  putLadder,
+  listMandates,
+  putMandate,
   removeMember,
   revokeInvitation,
   adminConsole,
@@ -111,10 +116,18 @@ export interface ApiDeps {
   readonly platform: PlatformDeps;
   readonly workspace: WorkspaceDeps;
   readonly team: TeamDeps;
+  readonly rules: RulesDeps;
   /** A key's requests a minute (ADR 0018, 4.1). None: not counted. */
   readonly keyRate?: ReturnType<typeof keyRequestRate>;
   /** The API request log (ADR 0018, section 5). None: nothing is logged. */
   readonly requestLog?: RequestLog;
+}
+
+export interface RulesDeps {
+  readonly ladder: ReturnType<typeof getLadder>;
+  readonly putLadder: ReturnType<typeof putLadder>;
+  readonly mandates: ReturnType<typeof listMandates>;
+  readonly putMandate: ReturnType<typeof putMandate>;
 }
 
 export interface TeamDeps {
@@ -283,6 +296,7 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
     platform,
     workspace: workspaceDeps(db, clock),
     team: teamDeps(db, env),
+    rules: rulesDeps(db, clock),
     keyRate: keyRequestRate({
       counter: postgresKeyRequestCounter(db),
       clock,
@@ -303,6 +317,16 @@ function workspaceDeps(db: Database, clock: Clock): WorkspaceDeps {
     pause: pauseWorkspace({ store, clock }),
     resume: resumeWorkspace({ store, clock }),
     activity: listActivity({ store }),
+  };
+}
+
+function rulesDeps(db: Database, clock: Clock): RulesDeps {
+  const store = postgresRulesStore(db);
+  return {
+    ladder: getLadder({ store }),
+    putLadder: putLadder({ store }),
+    mandates: listMandates({ store }),
+    putMandate: putMandate({ store, clock }),
   };
 }
 
