@@ -189,7 +189,7 @@ export function SignInView({ next, problem }: { next: string; problem: string | 
         </div>
 
         <p className="signin-foot">
-          New to Àṣẹ? Sign in with your email, then ask for sandbox access. A person reads every
+          New to Àṣẹ? <Link href="/sign-up">Create an account</Link>. A person reads every sandbox
           request.
         </p>
       </section>

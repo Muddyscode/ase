@@ -43,8 +43,13 @@ export function AccessView({
   email,
   detail,
   askedOn,
+  name = "",
+  building = "",
 }: {
   stage: AccessStage;
+  /** Filled in from sign-up; the person can change both. */
+  name?: string;
+  building?: string;
   email: string | null;
   detail: string | null;
   askedOn: string | null;
@@ -81,6 +86,7 @@ export function AccessView({
                     required
                     maxLength={100}
                     placeholder=" "
+                    defaultValue={name}
                     aria-invalid={state.field === "name"}
                   />
                   <label htmlFor="name">Your name</label>
@@ -93,6 +99,7 @@ export function AccessView({
                     maxLength={500}
                     rows={4}
                     placeholder=" "
+                    defaultValue={building}
                     aria-invalid={state.field === "building"}
                     aria-describedby="building-hint"
                   />

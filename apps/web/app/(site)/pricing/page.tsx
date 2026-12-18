@@ -22,7 +22,7 @@ export default function PricingPage() {
               <li>Transfers and bills with mock money</li>
               <li>Fair-use limits while the sandbox is in preview</li>
             </ul>
-            <Button href="/sign-in">Get sandbox access</Button>
+            <Button href="/sign-up">Get sandbox access</Button>
           </div>
           <div className="price panel price--next">
             <p className="price-name">Live</p>

@@ -27,7 +27,7 @@ export default function Home() {
               wakes you only when it should.
             </p>
             <div className="actions">
-              <Button href="/sign-in">Get sandbox access</Button>
+              <Button href="/sign-up">Get sandbox access</Button>
               <Button href="/product" variant="secondary">
                 See the product
               </Button>

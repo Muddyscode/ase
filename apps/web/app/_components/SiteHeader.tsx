@@ -35,7 +35,7 @@ export function SiteHeader({ current }: { current?: string }) {
           <a href="/app" className="nav-login">
             Log in
           </a>
-          <a href="/sign-in" className="button button--primary button--small nav-cta">
+          <a href="/sign-up" className="button button--primary button--small nav-cta">
             <span className="button-label">
               <span>Get sandbox access</span>
               <span aria-hidden="true">Get sandbox access</span>

@@ -1,7 +1,7 @@
 "use server";
 
-import { headers } from "next/headers";
-import { readConfig, safeNext, siteOrigin } from "../_lib/settings";
+import { requestOrigin } from "../_lib/origin";
+import { readConfig, safeNext } from "../_lib/settings";
 import { supabaseServer } from "../_lib/supabase-server";
 
 export interface SignInState {
@@ -33,10 +33,7 @@ export async function sendMagicLink(_prev: SignInState, form: FormData): Promise
     return { sent: false, email, error: "Sign-in is not set up on this server yet." };
   }
   const next = safeNext(text(form, "next"));
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "";
-  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  const origin = siteOrigin(`${proto}://${host}`);
+  const origin = await requestOrigin();
   if (origin === null) {
     return { sent: false, email, error: "Sign-in is not set up on this server yet." };
   }

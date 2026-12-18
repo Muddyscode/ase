@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { accountApi } from "../_lib/member-api";
+import { signUpHints } from "../_lib/sign-up-hints";
 import "../sign-in/signin.css";
 import { AccessView, type AccessStage } from "./AccessView";
 
@@ -42,9 +43,14 @@ export default async function AccessPage() {
     detail = day(a.askAgainAt);
   }
 
+  // What they said when they signed up, if they did: the form starts filled in.
+  const hints = stage === "form" ? await signUpHints() : null;
+
   return (
     <AccessView
       stage={stage}
+      name={hints?.name ?? ""}
+      building={hints?.wants ?? ""}
       email={a.email}
       detail={detail}
       askedOn={req === null ? null : day(req.createdAt)}

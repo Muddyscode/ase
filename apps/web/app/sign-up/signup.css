@@ -1,0 +1,123 @@
+/*
+ * Sign up. Builds on signin.css (same panel, fields, button and seal);
+ * only the three "who for" choices are new. The icon inside a choice
+ * traces itself in when picked, like onboarding's.
+ */
+
+.su-kinds {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.su-kinds legend {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.su-kind {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  cursor: pointer;
+  animation: si-rise 520ms var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 60ms + 120ms);
+  transition:
+    border-color 160ms var(--ease),
+    transform 160ms var(--ease);
+}
+
+.su-kind:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--text) 30%, transparent);
+}
+
+.su-kind input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.su-kind:has(input:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.su-kind:has(input:checked) {
+  border-color: var(--brass);
+}
+
+.su-kinds[aria-invalid="true"] .su-kind {
+  border-color: var(--blocked);
+}
+
+.su-kind-well {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--muted);
+  transition: color 200ms var(--ease);
+}
+
+.su-kind-well svg {
+  width: 22px;
+  height: 22px;
+}
+
+.su-kind:has(input:checked) .su-kind-well {
+  color: var(--brass);
+}
+
+.su-kind:has(input:checked) .draw {
+  stroke-dasharray: 1;
+  animation: su-draw 640ms var(--ease) both;
+}
+
+.su-kind-label {
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+@keyframes su-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (max-width: 420px) {
+  .su-kinds {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .su-kind {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .su-kind,
+  .su-kind:has(input:checked) .draw {
+    animation: none;
+  }
+  .su-kind:hover {
+    transform: none;
+  }
+}
