@@ -6,7 +6,7 @@ const empty: FirstDayFacts = {
   audience: "founder",
   liveKeys: 0,
   payees: 0,
-  mandates: 0,
+  savedLimits: 0,
   members: 1,
   invitations: 0,
 };
@@ -21,7 +21,7 @@ describe("first day steps (screen 63)", () => {
   });
 
   it("ticks each step from what is already in the workspace", () => {
-    const steps = firstDaySteps({ ...empty, liveKeys: 1, payees: 2, mandates: 1 });
+    const steps = firstDaySteps({ ...empty, liveKeys: 1, payees: 2, savedLimits: 1 });
     expect(steps.filter((s) => s.done).map((s) => s.id)).toEqual(["key", "payees", "limits"]);
     expect(nextStep(steps)?.id).toBe("team");
   });
@@ -37,7 +37,7 @@ describe("first day steps (screen 63)", () => {
       audience: "household",
       liveKeys: 1,
       payees: 1,
-      mandates: 1,
+      savedLimits: 1,
     });
     expect(steps.find((s) => s.id === "team")?.optional).toBe(true);
     expect(progress(steps)).toEqual({ done: 3, of: 3 });
@@ -57,7 +57,7 @@ describe("first day steps (screen 63)", () => {
   });
 
   it("has no next step once everything is done", () => {
-    const steps = firstDaySteps({ ...empty, liveKeys: 1, payees: 1, mandates: 1, members: 2 });
+    const steps = firstDaySteps({ ...empty, liveKeys: 1, payees: 1, savedLimits: 1, members: 2 });
     expect(nextStep(steps)).toBeNull();
     expect(progress(steps)).toEqual({ done: 4, of: 4 });
   });

@@ -29,7 +29,7 @@ export async function FirstDay({ workspace, role }: Omit<HomeProps, "nowMs">) {
     audience: workspace.audience,
     liveKeys: keys === null ? null : count(keys, (k) => k.revokedAt === null),
     payees: payees === null ? null : count(payees),
-    mandates: mandates === null ? null : count(mandates),
+    savedLimits: mandates === null ? null : count(mandates, (m) => m.versions.length > 1),
     members: members === null ? null : count(members),
     invitations: invitations === null ? null : count(invitations),
   });

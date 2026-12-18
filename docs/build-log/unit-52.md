@@ -35,6 +35,11 @@ The usual home takes over at the first payment.
 5. An owner whose workspace is not set up still gets the inbox, not
    `/welcome` (unit 36, assumption 6). Sending them to `/welcome` changes the
    e2e workspace's landing, so it is left for you to decide.
+6. The limits step ticks once a person has saved a rule set at least once
+   (a second version of any one). Every workspace is born with default
+   limits on its payments desk (0028), and an approved sandbox gets default
+   limits on its first agent (0019), so "a rule set exists" was always true
+   and would have ticked a step nobody did. The browser test caught this.
 
 ## Checks
 

@@ -27,7 +27,12 @@ export interface FirstDayFacts {
   readonly audience: Audience | null;
   readonly liveKeys: number | null;
   readonly payees: number | null;
-  readonly mandates: number | null;
+  /**
+   * Rule sets a person has saved at least once. Every workspace starts with
+   * default limits on its payments desk, so a rule set existing proves
+   * nothing; a second version means someone looked and chose.
+   */
+  readonly savedLimits: number | null;
   readonly members: number | null;
   readonly invitations: number | null;
 }
@@ -66,15 +71,16 @@ export function firstDaySteps(f: FirstDayFacts): FirstDayStep[] {
       optional: false,
     });
   }
-  if (owner && f.mandates !== null) {
+  if (owner && f.savedLimits !== null) {
     steps.push({
       id: "limits",
       title: "Set what the agent may spend",
-      detail: "A budget, the most for one payment, and the line above which a person approves.",
+      detail:
+        "Every workspace starts with careful defaults. Save your own budget, the most for one payment, and the line above which a person approves.",
       href: "/app/mandates",
       action: "Set limits",
       doneAction: "See limits",
-      done: f.mandates > 0,
+      done: f.savedLimits > 0,
       optional: false,
     });
   }
