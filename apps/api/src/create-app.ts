@@ -12,6 +12,7 @@ import { intentRoutes } from "./v1/intents.js";
 import { memberRoutes } from "./v1/member.js";
 import { receiptRoutes } from "./v1/receipts.js";
 import { webhookRoutes } from "./v1/webhooks.js";
+import { acceptRoutes, teamRoutes } from "./v1/team.js";
 import { meRoutes, workspaceRoutes } from "./v1/workspace.js";
 
 /** lock_not_available, query_canceled, too_many_connections. */
@@ -55,6 +56,8 @@ export function createApp(deps?: ApiDeps, tickSecret: string | null = null): Hon
     app.route("/v1", agentRoutes(deps));
     app.route("/v1", meRoutes(deps));
     app.route("/v1", workspaceRoutes(deps));
+    app.route("/v1", acceptRoutes(deps));
+    app.route("/v1", teamRoutes(deps));
     app.route("/internal/worker", workerRoutes(deps, tickSecret));
   }
 

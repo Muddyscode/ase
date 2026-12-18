@@ -22,8 +22,18 @@ import {
   postgresReceiptStore,
   systemTimer,
   type Database,
+  postgresInvitationAcceptor,
+  postgresTeamStore,
+  randomInvitationTokens,
 } from "@ase/adapters";
 import {
+  acceptInvitation,
+  changeMember,
+  invite,
+  listInvitations,
+  listMembers,
+  removeMember,
+  revokeInvitation,
   adminConsole,
   agentKeys,
   approveIntent,
@@ -100,10 +110,23 @@ export interface ApiDeps {
   /** ADR 0014 and 0015: asking for a sandbox, the admin console, agent keys. */
   readonly platform: PlatformDeps;
   readonly workspace: WorkspaceDeps;
+  readonly team: TeamDeps;
   /** A key's requests a minute (ADR 0018, 4.1). None: not counted. */
   readonly keyRate?: ReturnType<typeof keyRequestRate>;
   /** The API request log (ADR 0018, section 5). None: nothing is logged. */
   readonly requestLog?: RequestLog;
+}
+
+export interface TeamDeps {
+  readonly members: ReturnType<typeof listMembers>;
+  readonly change: ReturnType<typeof changeMember>;
+  readonly remove: ReturnType<typeof removeMember>;
+  readonly invitations: ReturnType<typeof listInvitations>;
+  readonly invite: ReturnType<typeof invite>;
+  readonly revoke: ReturnType<typeof revokeInvitation>;
+  readonly accept: ReturnType<typeof acceptInvitation>;
+  /** Where the web app is, for invitation links (WEB_APP_URL). */
+  readonly appUrl: string;
 }
 
 export interface PlatformDeps {
@@ -259,6 +282,7 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
     member,
     platform,
     workspace: workspaceDeps(db, clock),
+    team: teamDeps(db, env),
     keyRate: keyRequestRate({
       counter: postgresKeyRequestCounter(db),
       clock,
@@ -279,5 +303,26 @@ function workspaceDeps(db: Database, clock: Clock): WorkspaceDeps {
     pause: pauseWorkspace({ store, clock }),
     resume: resumeWorkspace({ store, clock }),
     activity: listActivity({ store }),
+  };
+}
+
+/** The web app's address. Local development's when WEB_APP_URL is unset. */
+const DEFAULT_APP_URL = "http://localhost:3000";
+
+function teamDeps(db: Database, env: Readonly<Record<string, string | undefined>>): TeamDeps {
+  const store = postgresTeamStore(db);
+  const raw = env["WEB_APP_URL"];
+  return {
+    members: listMembers({ store }),
+    change: changeMember({ store }),
+    remove: removeMember({ store }),
+    invitations: listInvitations({ store }),
+    invite: invite({ store, tokens: randomInvitationTokens }),
+    revoke: revokeInvitation({ store }),
+    accept: acceptInvitation({
+      people: postgresPersonDirectory(db),
+      acceptor: postgresInvitationAcceptor(db),
+    }),
+    appUrl: (raw === undefined || raw === "" ? DEFAULT_APP_URL : raw).replace(/\/+$/, ""),
   };
 }

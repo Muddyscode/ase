@@ -189,3 +189,30 @@ export {
   type WorkspaceStore,
   type WorkspaceTransaction,
 } from "./workspace/ports";
+
+export {
+  acceptInvitation,
+  changeMember,
+  householdShapeOk,
+  invite,
+  listInvitations,
+  listMembers,
+  removeMember,
+  revokeInvitation,
+  type ChangeMemberOutcome,
+  type InviteOutcome,
+  type ListInvitationsOutcome,
+  type RemoveMemberOutcome,
+  type RevokeInvitationOutcome,
+  type TeamView,
+} from "./team/team";
+export type {
+  AcceptOutcome,
+  InvitationAcceptor,
+  InvitationTokens,
+  NewInvitation,
+  OpenInvitation,
+  TeamMember,
+  TeamStore,
+  TeamTransaction,
+} from "./team/ports";
