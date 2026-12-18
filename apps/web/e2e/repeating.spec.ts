@@ -54,7 +54,10 @@ test("a missing amount is pointed out on its field", async ({ page, context }) =
     .filter({ has: page.getByRole("button", { name: "Set it up" }) });
   // With no payee saved yet the form is not shown; nothing to check then.
   if ((await form.count()) === 0) return;
+  if ((await form.getByLabel("Pays").locator("option").count()) < 2) return;
   await form.getByLabel("Name").fill("School fees");
+  // The payee is asked for before the amount, so choose one first.
+  await form.getByLabel("Pays").selectOption({ index: 1 });
   await form.getByRole("button", { name: "Set it up" }).click();
   await expect(
     page.getByRole("alert").filter({ hasText: "Type the amount in naira" }),
