@@ -179,18 +179,23 @@ export function createMandate(input: Mandate): Mandate {
 /**
  * The next version: the changes applied to the current mandate, validated,
  * with a new id and activeFrom. The current mandate is not touched.
+ *
+ * Versions count per agent, across its currencies (migration 0007). When an
+ * agent keeps one rule set per currency, the next number is one above the
+ * agent's newest version, which may be in the other currency.
  */
 export function reviseMandate(
   current: Mandate,
   changes: MandateChanges,
   newId: MandateId,
   activeFrom: Instant,
+  version: number = current.version + 1,
 ): Mandate {
   return createMandate({
     ...current,
     ...changes,
     id: newId,
-    version: current.version + 1,
+    version,
     activeFrom,
     revokedAt: null,
   });

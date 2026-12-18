@@ -78,6 +78,8 @@ export interface SubmitCommand {
   readonly payeeId: string | null;
   readonly task: string;
   readonly reason: string;
+  /** The person who prepared it, when the agent is the payments desk (0028). */
+  readonly preparedBy?: string;
 }
 
 export type SubmitResult =
@@ -208,6 +210,7 @@ export function submitSpendIntent(deps: SubmitDeps) {
         reason: cmd.reason,
         createdAt: now,
         apiKeyId: cmd.key?.keyId ?? null,
+        preparedBy: cmd.preparedBy ?? null,
       };
 
       // A hard block is final: Claude is not asked (A1).
@@ -215,6 +218,7 @@ export function submitSpendIntent(deps: SubmitDeps) {
         const fxStep = fxFor(request, "block", rate, now);
         const decision = await lastWord(
           tx,
+          agent,
           mergeDecision(hard, SKIPPED_INTENT_CHECK, skippedAnomalies(), fxStep.check),
           mandate?.id ?? null,
           request,
@@ -238,6 +242,7 @@ export function submitSpendIntent(deps: SubmitDeps) {
         if (fxStep.unavailable !== null) onFxUnavailable?.(fxStep.unavailable);
         const decision = await lastWord(
           tx,
+          agent,
           mergeDecision(hard, check, anomaly, fxStep.check),
           mandate.id,
           request,

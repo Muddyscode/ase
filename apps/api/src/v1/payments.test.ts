@@ -277,3 +277,91 @@ describe("GET /v1/payments/:id and the receipt check", () => {
     expect((await call(a.ownerId, `/v1/receipts/${id}`)).status).toBe(401);
   });
 });
+
+describe("POST /v1/payments (the payments desk)", () => {
+  async function prepare(
+    user: string,
+    body: unknown,
+    key: string | null = randomUUID(),
+    type = "application/json",
+  ): Promise<Response> {
+    return app.request("/v1/payments", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${await sign(user)}`,
+        [v1.WORKSPACE_HEADER]: a.workspaceId,
+        "content-type": type,
+        ...(key === null ? {} : { "idempotency-key": key }),
+      },
+      body: JSON.stringify(body),
+    });
+  }
+  const transfer = (minor: string, reason = "Invoice 81") => ({
+    rail: "transfer",
+    amount: { minor, currency: "NGN" },
+    payeeId: a.payeeId,
+    reason,
+  });
+
+  it("prepares a payment as the desk, and records who prepared it", async () => {
+    const key = randomUUID();
+    const res = await prepare(a.ownerId, transfer("120000"), key);
+    expect(res.status).toBe(201);
+    const detail = paymentDetailResponse.parse(await res.json());
+    expect(detail.payment.preparedBy).toBe(a.ownerId);
+    expect(detail.payment.agentName).toBe("Payments desk");
+    expect(detail.payment.task).toBe("A person prepared this payment on the payments desk.");
+
+    const row = await db.query<{ prepared_by: string; idempotency_key: string; desk: boolean }>(
+      `select i.prepared_by, i.idempotency_key, g.is_desk as desk
+         from spend_intents i join agents g on g.id = i.agent_id where i.id = $1`,
+      [detail.payment.intentId],
+    );
+    expect(row.rows[0]).toEqual({
+      prepared_by: a.ownerId,
+      idempotency_key: `${a.ownerId}:${key}`,
+      desk: true,
+    });
+
+    // The same key and body again: the same payment, never a second one.
+    const again = await prepare(a.ownerId, transfer("120000"), key);
+    expect(again.status).toBe(201);
+    expect(again.headers.get("idempotent-replayed")).toBe("true");
+    expect(paymentDetailResponse.parse(await again.json()).payment.intentId).toBe(
+      detail.payment.intentId,
+    );
+    // The same key with another body is refused.
+    const changed = await prepare(a.ownerId, transfer("130000"), key);
+    expect(changed.status).toBe(422);
+    expect((await code(changed)).code).toBe("idempotency_key_reused");
+    // A payer with the same key makes a payment of their own.
+    const payer = await memberOfA("payer");
+    const theirs = await prepare(payer, transfer("120000"), key);
+    expect(theirs.status).toBe(201);
+    expect(paymentDetailResponse.parse(await theirs.json()).payment.intentId).not.toBe(
+      detail.payment.intentId,
+    );
+  });
+
+  it("is for owners and payers only", async () => {
+    const people = [a.approverId, await memberOfA("developer"), await memberOfA("finance_viewer")];
+    for (const person of people) {
+      const res = await prepare(person, transfer("100000"));
+      expect(res.status).toBe(403);
+      expect((await code(res)).code).toBe("forbidden");
+    }
+  });
+
+  it("checks the request before it reaches the engine", async () => {
+    expect((await prepare(a.ownerId, transfer("100000"), null)).status).toBe(400);
+    expect((await prepare(a.ownerId, transfer("100000"), "k".repeat(201))).status).toBe(400);
+    expect((await prepare(a.ownerId, transfer("100000"), "k".repeat(200))).status).not.toBe(400);
+    expect((await prepare(a.ownerId, transfer("100000"), randomUUID(), "text/plain")).status).toBe(
+      415,
+    );
+    const noReason = { ...transfer("100000"), reason: undefined };
+    expect((await prepare(a.ownerId, noReason)).status).toBe(400);
+    const wrongCurrency = { ...transfer("100000"), amount: { minor: "100000", currency: "USD" } };
+    expect((await prepare(a.ownerId, wrongCurrency)).status).toBe(400);
+  });
+});

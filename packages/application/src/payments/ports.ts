@@ -2,7 +2,7 @@
  * Ports for reading payments (ADR 0018, 4.5): every intent of a workspace,
  * newest first, with who prepared it and the answers people gave.
  */
-import type { WorkspaceId } from "@ase/domain";
+import type { AgentId, WorkspaceId } from "@ase/domain";
 import type { HeldPaymentRecord } from "../approvals/ports";
 import type { InboxCursor } from "../member/ports";
 import type { StoredIntent } from "../ports";
@@ -26,6 +26,8 @@ export interface PaymentsTransaction {
     limit: number,
   ): Promise<readonly HeldPaymentRecord[]>;
   one(id: string): Promise<HeldPaymentRecord | null>;
+  /** The workspace's payments desk (migration 0028), or null if it has none. */
+  desk(): Promise<AgentId | null>;
 }
 
 export interface PaymentsStore {

@@ -121,9 +121,20 @@ export function putMandate(deps: { readonly store: RulesStore; readonly clock: C
       const found = await tx.mandateById(MandateId(id));
       if (found === null) return { kind: "not_found" } as const;
       const current = found.mandate;
-      const newest = await tx.newestVersion(current.agentId);
+      // One rule set per currency: `{id}` must be the newest of its own currency.
+      const newest = await tx.newestVersion(current.agentId, current.currency);
       if (newest !== current.version) return { kind: "stale", newestVersion: newest } as const;
       if (current.revokedAt !== null) return { kind: "revoked" } as const;
+      // A rule set keeps its currency: moving it would leave two in one currency.
+      if (change.currency !== current.currency) {
+        return {
+          kind: "invalid",
+          field: "currency",
+          reason: `this rule set is in ${current.currency}; its currency can't change`,
+        } as const;
+      }
+      const overall = await tx.newestOverall(current.agentId);
+      const floor = Math.max(now, current.activeFrom, overall?.activeFrom ?? 0);
       let next;
       try {
         // The id is a placeholder for the checks; the database gives the real one.
@@ -139,8 +150,10 @@ export function putMandate(deps: { readonly store: RulesStore; readonly clock: C
             maxRequestsPerHour: change.maxRequestsPerHour,
           },
           MandateId("pending"),
-          // A version scheduled to start later stays the floor (migration 0007).
-          instant(Math.max(now, current.activeFrom)),
+          // A version scheduled to start later stays the floor (migration 0007),
+          // whichever currency it is in.
+          instant(floor),
+          (overall?.version ?? current.version) + 1,
         );
       } catch (error) {
         if (error instanceof InvalidMandateError) {
