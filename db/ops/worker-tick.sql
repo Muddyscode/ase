@@ -11,6 +11,7 @@
 --   - an outbox job that is pending and due (run_after has passed);
 --   - a webhook that arrived before its intent and is still queued;
 --   - an intent held for a person for more than 24 hours (to expire it).
+--   - a webhook to an agent that is due to be sent (migration 0036).
 --
 -- Not a numbered migration: CI's plain Postgres has neither pg_cron nor
 -- pg_net (ADR 0010, 2.9). Apply to ase-dev only, by hand, and only when
@@ -46,6 +47,7 @@ select cron.schedule(
        or exists (select 1 from public.spend_intents
                   where status = 'awaiting_approval'
                     and created_at < now() - interval '24 hours')
+       or app.webhooks_due(now())
     then
       perform net.http_post(
         url := 'https://ase-api.vercel.app/internal/worker/tick',
