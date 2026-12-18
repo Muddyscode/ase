@@ -29,6 +29,7 @@ import {
   postgresPaymentsStore,
   postgresBillingStore,
   postgresDevelopersStore,
+  postgresDocumentsStore,
   postgresPublicKeyRequests,
   postgresNoticesStore,
   postgresPayeesStore,
@@ -56,6 +57,10 @@ import {
   getWorkspaceInvoice,
   getWorkspacePlan,
   PUBLIC_REQUEST_SCOPES,
+  finishUpload,
+  listDocuments,
+  reviewDocument,
+  startUpload,
   askForKey,
   askFromPublicPage,
   listKeyRequests,
@@ -153,6 +158,7 @@ export interface ApiDeps {
   readonly notices: NoticesDeps;
   readonly billing: BillingDeps;
   readonly developers: DevelopersRouteDeps;
+  readonly documents: DocumentsDeps;
   /** A key's requests a minute (ADR 0018, 4.1). None: not counted. */
   readonly keyRate?: ReturnType<typeof keyRequestRate>;
   /** The API request log (ADR 0018, section 5). None: nothing is logged. */
@@ -192,6 +198,15 @@ export interface DevelopersRouteDeps {
   readonly rotate: ReturnType<typeof rotateKey>;
   readonly revoke: ReturnType<typeof revokeKey>;
   readonly askPublic: ReturnType<typeof askFromPublicPage>;
+}
+
+export interface DocumentsDeps {
+  readonly start: ReturnType<typeof startUpload>;
+  readonly finish: ReturnType<typeof finishUpload>;
+  readonly list: ReturnType<typeof listDocuments>;
+  readonly review: ReturnType<typeof reviewDocument>;
+  /** The Supabase project's address, where the browser puts files. */
+  readonly storageUrl: string;
 }
 
 export interface PayeesDeps {
@@ -437,6 +452,16 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         askPublic: askFromPublicPage(postgresPublicKeyRequests(db, PUBLIC_REQUEST_SCOPES)),
       };
     })(),
+    documents: (() => {
+      const store = postgresDocumentsStore(db);
+      return {
+        start: startUpload(store),
+        finish: finishUpload(store),
+        list: listDocuments(store),
+        review: reviewDocument(store),
+        storageUrl: storageUrl(env),
+      };
+    })(),
     keyRate: keyRequestRate({
       counter: postgresKeyRequestCounter(db),
       clock,
@@ -469,6 +494,14 @@ function rulesDeps(db: Database, clock: Clock): RulesDeps {
     putMandate: putMandate({ store, clock }),
   };
 }
+
+/** Supabase's local address, when SUPABASE_URL is unset (assumption, unit 27). */
+const DEFAULT_SUPABASE_URL = "http://127.0.0.1:54321";
+
+const storageUrl = (env: Readonly<Record<string, string | undefined>>): string => {
+  const raw = env["SUPABASE_URL"];
+  return (raw === undefined || raw === "" ? DEFAULT_SUPABASE_URL : raw).replace(/\/+$/, "");
+};
 
 /** The web app's address. Local development's when WEB_APP_URL is unset. */
 const DEFAULT_APP_URL = "http://localhost:3000";

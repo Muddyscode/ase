@@ -349,3 +349,26 @@ export {
   type InvoiceStatus,
   type PlanRecord,
 } from "./billing/ports";
+export {
+  DOCUMENTS_PAGE_MAX,
+  finishUpload,
+  kindFitsType,
+  listDocuments,
+  reviewDocument,
+  startUpload,
+  type ReviewInput,
+} from "./documents/documents";
+export {
+  DOCUMENT_KINDS,
+  DOCUMENT_TYPES,
+  EXTRACTION_STATUSES,
+  type DocumentCursor,
+  type DocumentKind,
+  type DocumentRecord,
+  type DocumentType,
+  type DocumentsStore,
+  type DocumentsTransaction,
+  type ExtractionStatus,
+  type JsonObject,
+  type NewDocument,
+} from "./documents/ports";
