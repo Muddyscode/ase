@@ -1,82 +1,183 @@
-/* Developers page: the owner's agent keys. A new key shows once. */
+/*
+ * Developers: keys, a key's detail, webhooks. Built on manage.css.
+ * A secret shows once, so it gets the one loud moment on the page:
+ * a brass edge that draws in, then stays still. Motion is 120–320ms
+ * and stops for people who ask for less.
+ */
 
-.dev-lede {
-  margin: 0 0 24px;
-  font-size: 16px;
-  line-height: 1.5;
-  max-width: 60ch;
+/* Tabs */
+
+.dv-nav {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--surface);
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  margin-top: -8px;
 }
 
-.dev-agents {
+.dv-nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 15px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    color 160ms var(--ease),
+    background-color 200ms var(--ease);
+}
+
+.dv-nav-link:hover {
+  color: var(--text);
+}
+
+.dv-nav-link[aria-current="page"] {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.dv-nav-icon {
+  width: 16px;
+  height: 16px;
+  transition: transform 200ms var(--spring);
+}
+
+.dv-nav-link:hover .dv-nav-icon {
+  transform: rotate(-12deg) scale(1.08);
+}
+
+/* An approved request waiting for its key */
+
+.dv-ready {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--brass) 14%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--brass) 40%, transparent);
+  color: var(--text);
+  text-decoration: none;
+  animation: dv-rise 320ms var(--ease) both;
+}
+
+.dv-ready span {
+  flex: 1;
+}
+
+.dv-ready-icon {
+  width: 22px;
+  height: 22px;
+  color: var(--brass);
+  flex: none;
+  animation: dv-nudge 2.4s var(--ease) 600ms 2;
+}
+
+.dv-ready-arrow,
+.dv-card-arrow {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--muted);
+  transition:
+    transform 200ms var(--spring),
+    color 160ms var(--ease);
+}
+
+.dv-ready:hover .dv-ready-arrow,
+.dv-card:hover .dv-card-arrow,
+.dv-card:focus-visible .dv-card-arrow {
+  transform: translateX(4px);
+  color: var(--text);
+}
+
+/* Overview cards */
+
+.dv-cards {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 12px;
 }
 
-.dev-agent {
+.dv-card {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 14px;
   padding: 20px;
   border-radius: var(--radius);
   background: var(--surface);
+  border: 1px solid transparent;
+  color: var(--text);
+  text-decoration: none;
+  height: 100%;
+  animation: dv-rise 320ms var(--ease) both;
+  transition:
+    border-color 160ms var(--ease),
+    transform 200ms var(--ease);
 }
 
-.dev-agent-head {
+.dv-cards > li:nth-child(2) .dv-card {
+  animation-delay: 60ms;
+}
+
+.dv-card:hover {
+  border-color: var(--line);
+  transform: translateY(-2px);
+}
+
+.dv-card-words {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.dev-agent-name {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 500;
-}
-
-.dev-agent-meta {
-  margin: 0;
+.dv-card-words .muted {
   font-size: 14px;
 }
 
-.dev-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+/* Key list rows behave as links */
+
+a.dv-key {
+  color: var(--text);
+  text-decoration: none;
 }
 
-.dev-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 16px;
+a.dv-key:hover,
+a.dv-key:focus-visible {
+  border-color: var(--line);
 }
 
-.dev-actions .button,
-.dev-buttons .button {
-  padding: 10px 20px;
+a.dv-key .mg-avatar svg {
+  transition: transform 240ms var(--spring);
+}
+
+a.dv-key:hover .mg-avatar svg {
+  transform: rotate(-20deg);
+}
+
+/* Words and code */
+
+.dv-lede {
+  margin: 0;
   font-size: 15px;
-  min-height: 44px;
+  line-height: 1.5;
+  max-width: 62ch;
 }
 
-.dev-key {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-
-.dev-key-label {
-  margin: 0;
-  font-size: 14px;
-  color: var(--muted);
-}
-
+.dv-code,
 .dev-code {
   display: flex;
   align-items: flex-start;
@@ -86,6 +187,7 @@
   background: var(--bg);
 }
 
+.dv-code code,
 .dev-code code {
   flex: 1;
   min-width: 0;
@@ -94,9 +196,324 @@
   overflow-wrap: anywhere;
 }
 
-.dev-error {
+.dv-pre {
   margin: 0;
-  border-left: 2px solid var(--vermilion);
-  padding-left: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--bg);
+  overflow-x: auto;
+  font-size: 13px;
+  line-height: 1.6;
+  tab-size: 2;
+}
+
+.dv-url {
+  overflow-wrap: anywhere;
   font-size: 15px;
+}
+
+/* A secret, shown once */
+
+.dv-secret {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 18px 18px 22px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  outline: none;
+  overflow: hidden;
+  animation: dv-rise 320ms var(--ease) both;
+}
+
+.dv-secret::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--brass);
+  transform-origin: top;
+  animation: dv-draw 420ms var(--ease) 120ms both;
+}
+
+.dv-secret:focus-visible {
+  box-shadow: 0 0 0 2px var(--brass);
+}
+
+.dv-secret-title {
+  margin: 0;
+  font-weight: 500;
+}
+
+.dv-secret-says {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Choices: scopes and events */
+
+.dv-scopes {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dv-scopes legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: 15px;
+}
+
+.dv-scopes--grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+
+.dv-scopes--grid legend {
+  grid-column: 1 / -1;
+}
+
+.dv-scope {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  cursor: pointer;
+  transition:
+    border-color 160ms var(--ease),
+    background-color 160ms var(--ease);
+}
+
+.dv-scope input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.dv-scope:hover {
+  border-color: color-mix(in srgb, var(--text) 30%, transparent);
+}
+
+.dv-scope:has(input:checked) {
+  border-color: color-mix(in srgb, var(--brass) 55%, transparent);
+  background: color-mix(in srgb, var(--brass) 8%, transparent);
+}
+
+.dv-scope:has(input:focus-visible) {
+  box-shadow: 0 0 0 2px var(--brass);
+}
+
+.dv-scope-box {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border-radius: 6px;
+  border: 1.5px solid var(--muted);
+  display: grid;
+  place-items: center;
+  transition:
+    background-color 160ms var(--ease),
+    border-color 160ms var(--ease);
+}
+
+.dv-scope-box svg {
+  width: 14px;
+  height: 14px;
+  color: var(--bg);
+  transform: scale(0);
+  transition: transform 220ms var(--spring);
+}
+
+.dv-scope input:checked + .dv-scope-box {
+  background: var(--brass);
+  border-color: var(--brass);
+}
+
+.dv-scope input:checked + .dv-scope-box svg {
+  transform: scale(1);
+}
+
+.dv-scope-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.4;
+}
+
+.dv-scope-words .muted {
+  font-size: 14px;
+}
+
+.dv-scopes[aria-invalid="true"] .dv-scope {
+  border-color: color-mix(in srgb, var(--blocked) 60%, transparent);
+}
+
+.dv-short {
+  max-width: 10ch;
+}
+
+/* A key's detail */
+
+.dv-back {
+  margin: 0 0 -16px;
+  font-size: 15px;
+}
+
+.dv-back a::before {
+  content: "← ";
+}
+
+.dv-facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 1px;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--line);
+}
+
+.dv-facts > div {
+  padding: 16px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dv-facts dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.dv-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.dv-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Webhook calls */
+
+.dv-deliveries summary {
+  cursor: pointer;
+  width: fit-content;
+  font-size: 15px;
+  color: var(--muted);
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  transition: color 160ms var(--ease);
+}
+
+.dv-deliveries summary::-webkit-details-marker {
+  display: none;
+}
+
+.dv-deliveries summary::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 200ms var(--spring);
+}
+
+.dv-deliveries[open] summary::before {
+  transform: rotate(45deg);
+}
+
+.dv-deliveries summary:hover {
+  color: var(--text);
+}
+
+.dv-deliveries ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dv-deliveries li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  animation: dv-rise 240ms var(--ease) both;
+}
+
+/* Motion */
+
+@keyframes dv-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes dv-draw {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes dv-nudge {
+  0%,
+  70%,
+  100% {
+    transform: rotate(0);
+  }
+  80% {
+    transform: rotate(-14deg);
+  }
+  90% {
+    transform: rotate(10deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dv-ready,
+  .dv-ready-icon,
+  .dv-card,
+  .dv-secret,
+  .dv-secret::before,
+  .dv-deliveries li {
+    animation: none;
+  }
+
+  .dv-nav-icon,
+  .dv-ready-arrow,
+  .dv-card-arrow,
+  .dv-card,
+  .dv-scope-box svg,
+  a.dv-key .mg-avatar svg,
+  .dv-deliveries summary::before {
+    transition: none;
+  }
+
+  .dv-card:hover {
+    transform: none;
+  }
 }
