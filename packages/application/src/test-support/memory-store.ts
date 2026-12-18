@@ -16,6 +16,7 @@ import {
   type Mandate,
   type Payee,
   type PauseState,
+  type PersonRuleFacts,
   type IntentCheck,
   type IntentStatus,
   type WorkspaceId,
@@ -54,6 +55,11 @@ export interface MemoryWorld {
   toleranceBps: Map<WorkspaceId, number>;
   /** Workspaces paused now, and until when (app.pause_state). Absent: running. */
   pauses: Map<WorkspaceId, PauseState>;
+  /**
+   * Rule 13's facts per workspace. Absent: a known payee, no bank change and
+   * night payments allowed, so a test meets rule 13 only when it asks to.
+   */
+  personFacts: Map<WorkspaceId, Partial<PersonRuleFacts>>;
 }
 
 export function memoryWorld(): MemoryWorld {
@@ -67,6 +73,7 @@ export function memoryWorld(): MemoryWorld {
     quotes: [],
     toleranceBps: new Map(),
     pauses: new Map(),
+    personFacts: new Map(),
   };
 }
 
@@ -143,6 +150,17 @@ export function memoryStore(world: MemoryWorld): IntentStore & FxStore {
             p === undefined || (p.pausedUntil !== null && p.pausedUntil <= now) ? null : p,
           );
         },
+        personRuleFacts: (_mandateId, payeeId) =>
+          Promise.resolve({
+            payeeHasSettled: payeeId === null ? null : true,
+            bankChangedAt: null,
+            bankChangeHoldHours: 24,
+            nightStarts: "22:00",
+            nightEnds: "06:00",
+            timezone: "Africa/Lagos",
+            allowNight: true,
+            ...world.personFacts.get(workspaceId),
+          }),
         findByIdempotencyKey: (agentId, key) =>
           Promise.resolve(
             view(world.intents.find((i) => i.agentId === agentId && i.idempotencyKey === key)),

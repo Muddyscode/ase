@@ -75,7 +75,7 @@ const getReceipt = async (key: string | null, id: string) =>
   });
 
 beforeAll(async () => {
-  db = await freshDatabase();
+  db = await freshDatabase({ nightPayments: true });
   a = await seedWorkspace(db, "Workspace A");
   const pg = pgliteDatabase(db);
   wired = workerDeps(pg, systemTimer, clock, {});

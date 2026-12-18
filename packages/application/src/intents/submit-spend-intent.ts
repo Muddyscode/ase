@@ -30,7 +30,6 @@ import {
   type Rail,
   type SpendRequest,
   type WorkspaceId,
-  withPause,
 } from "@ase/domain";
 import type {
   ClaudeMeter,
@@ -56,6 +55,7 @@ import {
   fxFor,
   isStuck,
   judge,
+  lastWord,
   questionFor,
   questionHash,
   quoteToStore,
@@ -213,9 +213,12 @@ export function submitSpendIntent(deps: SubmitDeps) {
       // A hard block is final: Claude is not asked (A1).
       if (hard.outcome === "block" || mandate === null) {
         const fxStep = fxFor(request, "block", rate, now);
-        const decision = withPause(
+        const decision = await lastWord(
+          tx,
           mergeDecision(hard, SKIPPED_INTENT_CHECK, skippedAnomalies(), fxStep.check),
-          await tx.pauseState(now),
+          mandate?.id ?? null,
+          request,
+          now,
         );
         const intent = await tx.record({
           ...base,
@@ -233,9 +236,12 @@ export function submitSpendIntent(deps: SubmitDeps) {
         const anomaly = await anomaliesFor(tx, request, now, null);
         const fxStep = fxFor(request, hard.outcome, rate, now);
         if (fxStep.unavailable !== null) onFxUnavailable?.(fxStep.unavailable);
-        const decision = withPause(
+        const decision = await lastWord(
+          tx,
           mergeDecision(hard, check, anomaly, fxStep.check),
-          await tx.pauseState(now),
+          mandate.id,
+          request,
+          now,
         );
         const intent = await tx.record({
           ...base,

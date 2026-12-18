@@ -33,7 +33,7 @@ if (secret.length < 32 || projectUrl === "" || stateFile === "") {
 }
 const port = Number(env["PORT"] ?? "3101");
 
-const pg = await freshDatabase();
+const pg = await freshDatabase({ nightPayments: true });
 const ws = await seedWorkspace(pg, "E2E workspace");
 
 const twelve = randomUUID().replace(/-/g, "").slice(0, 12);
