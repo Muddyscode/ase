@@ -81,7 +81,9 @@ export function supabaseTokenVerifier(
     const issuedAt = instant(
       (typeof payload.iat === "number" ? payload.iat : payload.exp - 3600) * 1000,
     );
-    return { userId: sub, email: ok ? email : null, signedInAt, issuedAt };
+    const level = payload["aal"];
+    const aal = level === "aal1" || level === "aal2" ? level : null;
+    return { userId: sub, email: ok ? email : null, signedInAt, issuedAt, aal };
   };
 
   const identify = async (token: string): Promise<Identity | null> => {

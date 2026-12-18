@@ -732,6 +732,7 @@ export const consoleSessionResponse = z.object({
   expiresAt: isoTime,
   idleAfterMinutes: z.literal(30),
 });
+export type ConsoleSessionResponse = z.infer<typeof consoleSessionResponse>;
 
 export const consoleOverviewResponse = z.object({
   workspaces: z.number().int().min(0),
@@ -739,6 +740,7 @@ export const consoleOverviewResponse = z.object({
   waitingKeyRequests: z.number().int().min(0),
   claudeSpendToday: z.strictObject({ minor: minorOrZero, currency: z.literal("USD") }),
 });
+export type ConsoleOverviewResponse = z.infer<typeof consoleOverviewResponse>;
 
 export const consoleWorkspaceItem = z.object({
   id: z.uuid(),
@@ -749,15 +751,34 @@ export const consoleWorkspaceItem = z.object({
   createdAt: isoTime,
   paused: z.boolean(),
 });
+export type ConsoleWorkspaceItem = z.infer<typeof consoleWorkspaceItem>;
 export const consoleWorkspacesResponse = page(consoleWorkspaceItem);
+export type ConsoleWorkspacesResponse = z.infer<typeof consoleWorkspacesResponse>;
 
 export const consoleAudienceRequest = z.strictObject({ audience, reason: line(500) });
 
+/** Who asked, so you can judge it (rule 40). A public_page request has no workspace yet. */
 export const consoleKeyRequestItem = keyRequestItem.extend({
   workspaceId: z.uuid().nullable(),
   contactEmail: z.string().nullable(),
+  contactName: z.string().nullable(),
+  company: z.string().nullable(),
 });
+export type ConsoleKeyRequestItem = z.infer<typeof consoleKeyRequestItem>;
 export const consoleKeyRequestsResponse = page(consoleKeyRequestItem);
+export type ConsoleKeyRequestsResponse = z.infer<typeof consoleKeyRequestsResponse>;
+export const consoleKeyRequestsQuery = pageQuery.extend({
+  status: z.enum(KEY_REQUEST_STATUSES).optional(),
+});
+/**
+ * Approving a request. A request from the public page needs the workspace
+ * it belongs to; one asked inside a workspace already has it. Approving
+ * never makes a key: an owner or developer makes it and sees it once.
+ */
+export const consoleApproveRequest = z.strictObject({
+  workspaceId: z.uuid().optional(),
+  note: line(500).optional(),
+});
 export const consoleRejectRequest = z.strictObject({ reason: line(500) });
 
 export const consolePlanRequest = z.strictObject({
@@ -766,6 +787,7 @@ export const consolePlanRequest = z.strictObject({
   reason: line(500),
 });
 export const consolePlansResponse = z.object({ items: z.array(planResponse) });
+export type ConsolePlansResponse = z.infer<typeof consolePlansResponse>;
 
 /** Section 5: no bodies, no addresses, no amounts. Kept 30 days. */
 export const apiRequestItem = z.object({
@@ -779,7 +801,10 @@ export const apiRequestItem = z.object({
   errorCode: z.string().nullable(),
   durationMs: z.number().int().min(0),
 });
+export type ApiRequestItem = z.infer<typeof apiRequestItem>;
 export const apiRequestsResponse = page(apiRequestItem);
+export type ApiRequestsResponse = z.infer<typeof apiRequestsResponse>;
+export const apiRequestsQuery = pageQuery.extend({ workspaceId: z.uuid().optional() });
 
 export const consoleActionItem = z.object({
   id: z.string(),
@@ -788,4 +813,6 @@ export const consoleActionItem = z.object({
   targetId: z.string().nullable(),
   details: z.record(z.string(), z.unknown()),
 });
+export type ConsoleActionItem = z.infer<typeof consoleActionItem>;
 export const consoleActionsResponse = page(consoleActionItem);
+export type ConsoleActionsResponse = z.infer<typeof consoleActionsResponse>;

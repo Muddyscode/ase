@@ -68,11 +68,21 @@ describe("supabaseTokenVerifier", () => {
       email: "ada@example.com",
       signedInAt: null,
       issuedAt: (nowS - 10) * 1000,
+      aal: null,
     });
     expect(
       await verifier().identify(await signEs({ ...good, email: "not an email" })),
     ).toMatchObject({ userId: USER, email: null });
     expect(await verifier().identify("rubbish")).toBeNull();
+  });
+
+  it("identify reads the sign-in level, and only aal1 or aal2", async () => {
+    expect(await verifier().identify(await signEs({ ...good, aal: "aal2" }))).toMatchObject({
+      aal: "aal2",
+    });
+    expect(await verifier().identify(await signEs({ ...good, aal: "aal9" }))).toMatchObject({
+      aal: null,
+    });
   });
 
   it("identify reads the newest sign-in time from amr, and ignores bad entries", async () => {
