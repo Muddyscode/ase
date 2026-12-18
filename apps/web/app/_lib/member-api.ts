@@ -257,6 +257,19 @@ export type InvitationBody = z.input<typeof v1.createInvitationRequest>;
 
 /** The rebuild's workspace routes. Each call names the workspace it is for. */
 export const workspaceApi = {
+  /** Every workspace the person is in, with their approval limit where they have one. */
+  me: (): Promise<ApiResult<v1.MeV1Response>> => call(v1.meV1Response, "/me"),
+  /** Screen 31. Owners only; the audience can't change after the first live payment (rule 3). */
+  patch: (
+    workspaceId: string,
+    body: z.input<typeof v1.patchWorkspaceRequest>,
+  ): Promise<ApiResult<WorkspaceResponse>> =>
+    call(v1.workspaceResponse, "/workspace", { method: "PATCH", body, workspaceId }),
+  /** Screen 51. Owners and finance viewers only. */
+  plan: (workspaceId: string): Promise<ApiResult<v1.PlanResponse>> =>
+    call(v1.planResponse, "/plan", { workspaceId }),
+  invoices: (workspaceId: string): Promise<ApiResult<v1.InvoicesResponse>> =>
+    call(v1.invoicesResponse, "/invoices?limit=24", { workspaceId }),
   get: (workspaceId: string): Promise<ApiResult<WorkspaceResponse>> =>
     call(v1.workspaceResponse, "/workspace", { workspaceId }),
   /** Screens 39 to 45, sent once at the end. The API refuses a second time. */
