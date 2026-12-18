@@ -219,6 +219,32 @@ describe("SubmitSpendIntent: transfers and bills", () => {
     expect(intent.merchant).toBeNull();
   });
 
+  it("sends the first payment to a payee to a person (rule 13)", async () => {
+    world.personFacts.set(WS, { payeeHasSettled: false });
+    const intent = await outcomeOf(transfer({ amountMinor: 350_000n }));
+    expect(intent.status).toBe("awaiting_approval");
+    expect(intent.decision?.checks.at(-1)).toMatchObject({
+      rule: "needs_person",
+      details: { first_payment: true },
+    });
+  });
+
+  it("sends a payment at night to a person unless the mandate allows it (rule 13)", async () => {
+    // NOW is 12:00 in Lagos; a night from 11:00 to 13:00 holds it.
+    world.personFacts.set(WS, { allowNight: false, nightStarts: "11:00", nightEnds: "13:00" });
+    expect((await outcomeOf(transfer({ amountMinor: 350_000n }))).status).toBe("awaiting_approval");
+  });
+
+  it("puts a pause after the rule 13 check", async () => {
+    world.personFacts.set(WS, { payeeHasSettled: false });
+    world.pauses.set(WS, { pausedUntil: null });
+    const intent = await outcomeOf(transfer({ amountMinor: 350_000n }));
+    expect(intent.decision?.checks.slice(-2).map((c) => c.rule)).toEqual([
+      "needs_person",
+      "workspace_paused",
+    ]);
+  });
+
   it("blocks a payee from another workspace as if it did not exist", async () => {
     world.payees[0] = {
       ...world.payees[0],

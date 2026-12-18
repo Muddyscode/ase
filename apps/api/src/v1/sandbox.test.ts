@@ -71,7 +71,7 @@ const overview = async () =>
   adminOverviewResponse.parse(await (await person(operator, "/admin/overview")).json());
 
 beforeAll(async () => {
-  db = await freshDatabase();
+  db = await freshDatabase({ nightPayments: true });
   live = await seedWorkspace(db, "Live");
   for (const id of [operator, asker, later]) {
     await db.query("insert into auth.users (id) values ($1)", [id]);

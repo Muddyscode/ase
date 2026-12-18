@@ -134,7 +134,7 @@ async function until(check: () => Promise<boolean>, ms = 10_000): Promise<void> 
 }
 
 beforeAll(async () => {
-  db = await freshDatabase();
+  db = await freshDatabase({ nightPayments: true });
   world = await seed();
   demo = demoApp(pgliteDatabase(db), {
     clock,

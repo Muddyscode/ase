@@ -20,7 +20,7 @@ let owner: ReturnType<typeof ownerDatabase>;
 const now = () => instant(Date.now());
 
 beforeAll(async () => {
-  pg = await freshDatabase();
+  pg = await freshDatabase({ nightPayments: true });
   owner = ownerDatabase(pg);
   world = postgresWorld(owner, appDatabase(pg));
 }, 60_000);
@@ -224,7 +224,7 @@ describe("postgresRailHealth", () => {
 describe("chaos on PGlite", () => {
   it("25 runs through the real SQL: no duplicates, every run consistent", async () => {
     // Its own database: claim_jobs serves every workspace, so other tests' jobs would mix in.
-    const own = await freshDatabase();
+    const own = await freshDatabase({ nightPayments: true });
     const chaosWorld = postgresWorld(ownerDatabase(own), appDatabase(own));
     const summary = await chaos(() => chaosWorld, 25, { faultRate: 0.3, crashRate: 0.05 });
     await own.close();
@@ -261,7 +261,7 @@ describe("monnifyFromEnv", () => {
 
 describe("the replay proof on PGlite", () => {
   it("20 runs through the real SQL: every webhook replayed, each effect on money once", async () => {
-    const own = await freshDatabase();
+    const own = await freshDatabase({ nightPayments: true });
     const replayWorld = postgresWorld(ownerDatabase(own), appDatabase(own));
     const summary = await chaos(() => replayWorld, 20, { replay: true, firstSeed: 500 });
     await own.close();
