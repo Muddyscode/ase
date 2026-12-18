@@ -209,6 +209,21 @@ export const consoleApi = (session: string) => ({
       session,
     }),
 
+  plans: () => call(v1.consolePlansResponse, "/console/plans", { session }),
+  setPlan: (
+    audience: (typeof v1.AUDIENCES)[number],
+    body: { monthlyKobo: bigint; feeKobo: bigint; reason: string },
+  ) =>
+    call(v1.planResponse, `/console/plans/${id(audience)}`, {
+      method: "PUT",
+      body: {
+        monthlyPrice: { minor: body.monthlyKobo.toString(), currency: "NGN" },
+        perPaymentFee: { minor: body.feeKobo.toString(), currency: "NGN" },
+        reason: body.reason,
+      },
+      session,
+    }),
+
   actions: (before?: string) =>
     call(v1.consoleActionsResponse, `/console/actions${page(before)}`, { session }),
 });
