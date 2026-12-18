@@ -90,7 +90,13 @@ const rejectId = await hold("12500", "Buy a second Vercel seat");
 
 writeFileSync(
   stateFile,
-  JSON.stringify({ userId: ws.approverId, workspaceId: ws.workspaceId, approveId, rejectId }),
+  JSON.stringify({
+    userId: ws.approverId,
+    ownerId: ws.ownerId,
+    workspaceId: ws.workspaceId,
+    approveId,
+    rejectId,
+  }),
 );
 
 serve({ fetch: app.fetch, port }, (info) => {
