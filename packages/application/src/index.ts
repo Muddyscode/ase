@@ -149,3 +149,10 @@ export {
   type SandboxAccess,
 } from "./platform/platform";
 export { utcDayStart, utcMonthStart, type DailyLimit } from "./intents/submit-spend-intent";
+export { lagosDayStart, overPerDayLimit, overPerPaymentLimit } from "./intents/key-limits";
+export {
+  keyRequestRate,
+  secondsToNextMinute,
+  type KeyRateAnswer,
+  type KeyRequestCounter,
+} from "./intents/key-rate";

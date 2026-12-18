@@ -96,3 +96,4 @@ export {
   postgresClaudeMeter,
   postgresSandboxStore,
 } from "./postgres/platform-store";
+export { postgresKeyRequestCounter, postgresRequestLog } from "./postgres/request-log";

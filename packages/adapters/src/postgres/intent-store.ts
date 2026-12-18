@@ -26,6 +26,7 @@ import {
   AgentId,
   COMMITTED_STATUSES,
   IntentId,
+  KEY_DAY_STATUSES,
   MandateId,
   Money,
   PayeeId,
@@ -389,6 +390,32 @@ function transaction(sql: Sql, workspaceId: string): AllTransactions {
       return rows[0]?.n ?? 0;
     },
 
+    async keySpendSince(keyId, since) {
+      // Dollars count at their locked quote, else their newest quote; with
+      // no quote yet they come back as cents for the use case to convert.
+      const rows = await sql.query<{ naira: string; usd: string }>(
+        `select
+           coalesce(sum(case when i.currency = 'NGN' then i.amount_minor
+                             else coalesce(q.sell_minor, 0) end), 0)::text as naira,
+           coalesce(sum(case when i.currency <> 'NGN' and q.sell_minor is null
+                             then i.amount_minor else 0 end), 0)::text as usd
+         from public.spend_intents i
+         left join lateral (
+           select f.sell_minor from public.fx_quotes f
+           where f.intent_id = i.id
+           order by (f.locked_at is not null) desc, f.created_at desc
+           limit 1
+         ) q on true
+         where i.api_key_id = $1 and i.created_at >= ${at("$2")}
+           and i.status = any(string_to_array($3, ','))`,
+        [keyId, String(since), KEY_DAY_STATUSES.join(",")],
+      );
+      return {
+        nairaMinor: BigInt(rows[0]?.naira ?? "0"),
+        unquotedUsdMinor: BigInt(rows[0]?.usd ?? "0"),
+      };
+    },
+
     async committedSpend(agentId, currency, window) {
       const rows = await sql.query<{ total: string }>(
         `select coalesce(sum(amount_minor), 0)::text as total from public.spend_intents
@@ -407,11 +434,11 @@ function transaction(sql: Sql, workspaceId: string): AllTransactions {
         `insert into public.spend_intents
            (workspace_id, agent_id, mandate_id, idempotency_key, request_hash, rail,
             amount_minor, currency, merchant, payee_id, unknown_payee_id, task, reason,
-            status, created_at)
+            status, created_at, api_key_id)
          -- A payee id RLS cannot see goes to unknown_payee_id (migration 0009).
          select $1, $2, $3, $4, $5, $6, $7::bigint, $8, $9, p.id,
                 case when p.id is null then $10::uuid end, $11, $12, 'submitted',
-                ${at("$13")}
+                ${at("$13")}, $14::uuid
          from (select 1) one
          left join public.payees p on p.id = $10::uuid
          returning id, ${ms("created_at")} as created_at`,
@@ -429,6 +456,7 @@ function transaction(sql: Sql, workspaceId: string): AllTransactions {
           n.task,
           n.reason,
           String(n.createdAt),
+          n.apiKeyId ?? null,
         ],
       );
       const row = rows[0];
