@@ -34,6 +34,7 @@ import {
   postgresPublicKeyRequests,
   postgresNoticesStore,
   postgresPayeesStore,
+  postgresRepeatingStore,
   postgresWebhookOutbox,
   postgresWebhooksStore,
   aesGcmSealer,
@@ -67,6 +68,15 @@ import {
   summarisePayments,
   preparePayment,
   listWorkspacePayees,
+  answerRepeating,
+  changeRepeating,
+  getRepeating,
+  listRepeating,
+  pauseRepeating,
+  resumeRepeating,
+  setDateAmount,
+  setUpRepeating,
+  stopRepeating,
   getWorkspaceInvoice,
   getWorkspacePlan,
   PUBLIC_REQUEST_SCOPES,
@@ -194,6 +204,8 @@ export interface ApiDeps {
   readonly approvals: ApprovalsDeps;
   readonly payments: PaymentsDeps;
   readonly payees: PayeesDeps;
+  /** Repeating payments (migration 0042). */
+  readonly repeating: RepeatingRouteDeps;
   readonly notices: NoticesDeps;
   readonly billing: BillingDeps;
   readonly developers: DevelopersRouteDeps;
@@ -284,6 +296,18 @@ export interface DocumentsDeps {
   readonly review: ReturnType<typeof reviewDocument>;
   /** The Supabase project's address, where the browser puts files. */
   readonly storageUrl: string;
+}
+
+export interface RepeatingRouteDeps {
+  readonly list: ReturnType<typeof listRepeating>;
+  readonly get: ReturnType<typeof getRepeating>;
+  readonly setUp: ReturnType<typeof setUpRepeating>;
+  readonly change: ReturnType<typeof changeRepeating>;
+  readonly answer: ReturnType<typeof answerRepeating>;
+  readonly setDateAmount: ReturnType<typeof setDateAmount>;
+  readonly pause: ReturnType<typeof pauseRepeating>;
+  readonly resume: ReturnType<typeof resumeRepeating>;
+  readonly stop: ReturnType<typeof stopRepeating>;
 }
 
 export interface PayeesDeps {
@@ -513,6 +537,20 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         list: listWorkspacePayees({ store, clock }),
         add: addWorkspacePayee({ store, clock, nameCheck }),
         change: changeWorkspacePayee({ store, clock, nameCheck }),
+      };
+    })(),
+    repeating: (() => {
+      const r = { store: postgresRepeatingStore(db), clock };
+      return {
+        list: listRepeating(r),
+        get: getRepeating(r),
+        setUp: setUpRepeating(r),
+        change: changeRepeating(r),
+        answer: answerRepeating(r),
+        setDateAmount: setDateAmount(r),
+        pause: pauseRepeating(r),
+        resume: resumeRepeating(r),
+        stop: stopRepeating(r),
       };
     })(),
     notices: (() => {

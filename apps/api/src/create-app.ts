@@ -21,6 +21,7 @@ import { documentsRoutes } from "./v1/documents.js";
 import { webhookEndpointRoutes } from "./v1/webhook-endpoints.js";
 import { noticesRoutes } from "./v1/notices.js";
 import { payeesRoutes } from "./v1/payees.js";
+import { repeatingRoutes } from "./v1/repeating.js";
 import { rulesRoutes } from "./v1/rules.js";
 import { acceptRoutes, teamRoutes } from "./v1/team.js";
 import { meRoutes, workspaceRoutes } from "./v1/workspace.js";
@@ -73,6 +74,7 @@ export function createApp(deps?: ApiDeps, tickSecret: string | null = null): Hon
     app.route("/v1", approvalsRoutes(deps));
     app.route("/v1", paymentsRoutes(deps));
     app.route("/v1", payeesRoutes(deps));
+    app.route("/v1", repeatingRoutes(deps));
     app.route("/v1", noticesRoutes(deps));
     app.route("/v1", billingRoutes(deps));
     app.route("/v1", developersRoutes(deps));
