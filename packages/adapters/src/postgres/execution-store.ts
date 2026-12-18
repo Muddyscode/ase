@@ -525,13 +525,15 @@ function transaction(sql: Sql, workspaceId: string): ExecTransaction {
     },
 
     async mandateRevoked(mandateId) {
-      // Revoked if this version, or any later version for the same agent, is
-      // revoked: stricter than one row, so it can only decline more.
+      // Revoked if this version, or any later version of the same rule set
+      // (same agent, same currency), is revoked: stricter than one row, so it
+      // can only decline more. The desk's naira set says nothing about cards.
       const row = await one<{ revoked: boolean }>(
         `select exists (
            select 1 from public.mandates m
            join public.mandates later
-             on later.agent_id = m.agent_id and later.version >= m.version
+             on later.agent_id = m.agent_id and later.currency = m.currency
+            and later.version >= m.version
            where m.id = $1 and later.revoked_at is not null
          ) as revoked`,
         [mandateId],

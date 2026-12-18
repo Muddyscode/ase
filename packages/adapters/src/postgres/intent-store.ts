@@ -324,12 +324,14 @@ export type AllTransactions = IntentTransaction &
 export function intentTransaction(sql: Sql, workspaceId: string): AllTransactions {
   return {
     async lockAgent(agentId) {
-      const rows = await sql.query<{ id: string; status: "active" | "paused" }>(
-        "select id, status from public.agents where id = $1 for update",
+      const rows = await sql.query<{ id: string; status: "active" | "paused"; is_desk: boolean }>(
+        "select id, status, is_desk from public.agents where id = $1 for update",
         [agentId],
       );
       const row = rows[0];
-      return row === undefined ? null : { id: AgentId(row.id), status: row.status };
+      return row === undefined
+        ? null
+        : { id: AgentId(row.id), status: row.status, desk: row.is_desk };
     },
 
     async pauseState(now) {
@@ -388,7 +390,7 @@ export function intentTransaction(sql: Sql, workspaceId: string): AllTransaction
       return rows[0] === undefined ? null : toIntent(rows[0]);
     },
 
-    async mandateInForce(agentId, now) {
+    async mandateInForce(agentId, now, currency) {
       const rows = await sql.query<MandateRow>(
         `select id, workspace_id, agent_id, version, purpose, currency, period,
                 budget_minor::text as budget_minor, single_cap_minor::text as single_cap_minor,
@@ -397,10 +399,10 @@ export function intentTransaction(sql: Sql, workspaceId: string): AllTransaction
                 ${ms("active_from")} as active_from,
                 case when revoked_at is null then null else ${ms("revoked_at")} end as revoked_at
          from public.mandates
-         where agent_id = $1
+         where agent_id = $1 and ($3::text is null or currency = $3::text)
          order by (active_from <= ${at("$2")}) desc, version desc
          limit 1`,
-        [agentId, String(now)],
+        [agentId, String(now), currency ?? null],
       );
       return rows[0] === undefined ? null : toMandate(rows[0]);
     },
@@ -470,11 +472,11 @@ export function intentTransaction(sql: Sql, workspaceId: string): AllTransaction
         `insert into public.spend_intents
            (workspace_id, agent_id, mandate_id, idempotency_key, request_hash, rail,
             amount_minor, currency, merchant, payee_id, unknown_payee_id, task, reason,
-            status, created_at, api_key_id)
+            status, created_at, api_key_id, prepared_by)
          -- A payee id RLS cannot see goes to unknown_payee_id (migration 0009).
          select $1, $2, $3, $4, $5, $6, $7::bigint, $8, $9, p.id,
                 case when p.id is null then $10::uuid end, $11, $12, 'submitted',
-                ${at("$13")}, $14::uuid
+                ${at("$13")}, $14::uuid, $15::uuid
          from (select 1) one
          left join public.payees p on p.id = $10::uuid
          returning id, ${ms("created_at")} as created_at`,
@@ -493,6 +495,7 @@ export function intentTransaction(sql: Sql, workspaceId: string): AllTransaction
           n.reason,
           String(n.createdAt),
           n.apiKeyId ?? null,
+          n.preparedBy ?? null,
         ],
       );
       const row = rows[0];

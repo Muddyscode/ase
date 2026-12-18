@@ -124,6 +124,8 @@ export interface NewIntent {
   readonly quote: FxQuote | null;
   /** The API key that asked (0030), for its per-day limit. None for a person or a card issuer. */
   readonly apiKeyId?: string | null;
+  /** The person who prepared it on the payments desk (0028). None for an agent's own payment. */
+  readonly preparedBy?: string | null;
 }
 
 /** Where a payment goes: a card merchant, or a saved payee. */
@@ -158,10 +160,19 @@ export interface KeySpend {
   readonly unquotedUsdMinor: bigint;
 }
 
+/**
+ * An agent as a decision sees it. `desk` is the workspace's payments desk
+ * (migration 0028): people prepare its payments, so a workspace pause does
+ * not hold them (ADR 0018, 7, assumption 2).
+ */
+export interface LockedAgent extends AgentState {
+  readonly desk: boolean;
+}
+
 /** Everything SubmitSpendIntent reads and writes, inside one transaction. */
 export interface IntentTransaction {
   /** Lock the agent's row until commit; null if no such agent in this workspace. */
-  lockAgent(agentId: AgentId): Promise<AgentState | null>;
+  lockAgent(agentId: AgentId): Promise<LockedAgent | null>;
   /** The workspace's pause at `now` (app.pause_state, 0020); null when it is running. */
   pauseState(now: Instant): Promise<PauseState | null>;
   /**
@@ -174,9 +185,10 @@ export interface IntentTransaction {
   /**
    * The mandate the policy should judge: the highest version that has
    * started, or, if none has, the highest version. null if the agent has
-   * never had one.
+   * never had one. With a currency, only that currency's rule set counts:
+   * an agent may keep one rule set per currency (the desk keeps two).
    */
-  mandateInForce(agentId: AgentId, now: Instant): Promise<Mandate | null>;
+  mandateInForce(agentId: AgentId, now: Instant, currency?: Currency): Promise<Mandate | null>;
   /** null if no such payee in this workspace. */
   findPayee(payeeId: PayeeId): Promise<Payee | null>;
   /** This agent's intents created at or after `since`, every status, except `excluding`. */

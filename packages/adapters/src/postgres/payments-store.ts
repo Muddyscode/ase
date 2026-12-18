@@ -5,6 +5,7 @@
  * the one its approval ladder names (migration 0022).
  */
 import type { PaymentsStore, PaymentsTransaction } from "@ase/application";
+import { AgentId } from "@ase/domain";
 import { approvalsScope, heldRecords, SELECT_HELD, type HeldRow } from "./approvals-store";
 import { at } from "./intent-store";
 import type { Database, Sql } from "./sql";
@@ -49,6 +50,14 @@ function transaction(sql: Sql, workspaceId: string): PaymentsTransaction {
       if (!UUID.test(id)) return null;
       const rows = await sql.query<HeldRow>(`${SELECT_HELD} where i.id = $1`, [id]);
       return (await heldRecords(sql, rows))[0] ?? null;
+    },
+
+    async desk() {
+      const rows = await sql.query<{ id: string }>(
+        "select id from public.agents where workspace_id = $1 and is_desk",
+        [workspaceId],
+      );
+      return rows[0] === undefined ? null : AgentId(rows[0].id);
     },
   };
 }

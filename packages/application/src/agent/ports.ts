@@ -19,7 +19,8 @@ import type { CardDetails } from "../rails/ports";
 
 /** Read-only, inside one workspace transaction. */
 export interface AgentViewTransaction {
-  mandateInForce(agentId: AgentId, now: Instant): Promise<Mandate | null>;
+  /** As IntentTransaction.mandateInForce; with no currency, the agent's newest rule set. */
+  mandateInForce(agentId: AgentId, now: Instant, currency?: Currency): Promise<Mandate | null>;
   /** Sums of this agent's intents in `currency` created inside `window`. */
   spendInWindow(
     agentId: AgentId,
@@ -41,7 +42,8 @@ export interface AgentViewStore {
 export interface ApprovalTransaction {
   findIntentById(id: IntentId): Promise<StoredIntent | null>;
   lockAgent(agentId: AgentId): Promise<AgentState | null>;
-  mandateInForce(agentId: AgentId, now: Instant): Promise<Mandate | null>;
+  /** The rule set in the intent's currency (one per currency, unit 34). */
+  mandateInForce(agentId: AgentId, now: Instant, currency: Currency): Promise<Mandate | null>;
   committedSpend(agentId: AgentId, currency: Currency, window: PeriodWindow): Promise<Money>;
   /** Whether this user is an owner or approver of the workspace. */
   isApprover(userId: string): Promise<boolean>;

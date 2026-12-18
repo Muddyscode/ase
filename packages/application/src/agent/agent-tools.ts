@@ -338,7 +338,7 @@ export async function approveHeld(
   if (intent.status !== "awaiting_approval" || intent.decision === null) {
     return { kind: "not_awaiting_approval", status: intent.status };
   }
-  const mandate = await tx.mandateInForce(intent.agentId, now);
+  const mandate = await tx.mandateInForce(intent.agentId, now, intent.amount.currency);
   if (mandate === null || !isMandateActive(mandate, now)) return { kind: "no_mandate" };
   // The rules judged the intent against one mandate version. A person approves that
   // judgement, not whatever the mandate says now (each version is its own row).

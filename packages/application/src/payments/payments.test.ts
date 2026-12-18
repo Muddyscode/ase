@@ -45,6 +45,7 @@ function store(count: number) {
           return Promise.resolve(all.slice(0, limit));
         },
         one: () => Promise.resolve(null),
+        desk: () => Promise.resolve(null),
       }),
   };
   return { s, calls };

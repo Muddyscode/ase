@@ -161,7 +161,7 @@ describe("postgresExecutionStore", () => {
     expect(await target()).toBeNull();
   });
 
-  it("counts a mandate as revoked when a later version is revoked", async () => {
+  it("counts a mandate as revoked when a later version in its currency is revoked", async () => {
     const run = await fresh();
     const [usd, ngn] = await owner.query<{ id: string; version: number }>(
       `select m.id, m.version from mandates m
@@ -172,7 +172,23 @@ describe("postgresExecutionStore", () => {
     const revoked = (id: string) =>
       world.store.inWorkspace(run.workspaceId, (tx) => tx.mandateRevoked(id as MandateId));
     expect(await revoked(usd?.id ?? "")).toBe(false);
+    // One rule set per currency: the naira rule set ending leaves the dollar one alone.
     await owner.query("update mandates set revoked_at = now() where id = $1", [ngn?.id]);
+    expect(await revoked(usd?.id ?? "")).toBe(false);
+    // A later dollar version, revoked, does end it.
+    const later = (
+      await owner.query<{ id: string }>(
+        `insert into mandates (workspace_id, agent_id, version, purpose, currency, period,
+           budget_minor, single_cap_minor, approval_threshold_minor, payee_rules,
+           max_requests_per_hour, active_from)
+         select workspace_id, agent_id, 3, purpose, currency, period, budget_minor,
+           single_cap_minor, approval_threshold_minor, payee_rules, max_requests_per_hour, now()
+         from mandates where id = $1 returning id`,
+        [usd?.id],
+      )
+    )[0];
+    expect(await revoked(usd?.id ?? "")).toBe(false);
+    await owner.query("update mandates set revoked_at = now() where id = $1", [later?.id]);
     expect(await revoked(usd?.id ?? "")).toBe(true);
   });
 
