@@ -12,6 +12,15 @@ import { fail } from "../http.js";
 
 const digest = (text: string) => createHash("sha256").update(text, "utf8").digest();
 
+/**
+ * The whole tick stays under pg_net's 30 s wait (db/ops/worker-tick.sql).
+ * Papers are read only when this much time is left after everything else,
+ * and each round gets at most PAPER_ROUND_MS (unit 30, decision 3).
+ */
+export const TICK_END_MS = 26_000;
+export const PAPER_MIN_MS = 10_000;
+export const PAPER_ROUND_MS = 20_000;
+
 export function sameSecret(given: string, secret: string): boolean {
   return timingSafeEqual(digest(given), digest(secret));
 }
@@ -19,6 +28,7 @@ export function sameSecret(given: string, secret: string): boolean {
 export function workerRoutes(deps: ApiDeps, tickSecret: string | null): Hono {
   const app = new Hono();
   app.post("/tick", async (c) => {
+    const started = Date.now();
     const auth = c.req.header("authorization") ?? "";
     const given = auth.startsWith("Bearer ") ? auth.slice("Bearer ".length) : "";
     // No secret configured: the route is shut, never open.
@@ -30,6 +40,12 @@ export function workerRoutes(deps: ApiDeps, tickSecret: string | null): Hono {
     const report = await tickWorker(deps.execution);
     // Webhooks last: a job run above may have just settled a payment.
     const hooks = (await deps.webhooks.deliver?.()) ?? { delivered: 0, failed: 0 };
+    // Papers last: the slowest work, and nothing else waits on it.
+    const left = TICK_END_MS - (Date.now() - started);
+    const papers =
+      deps.papers.read !== null && left >= PAPER_MIN_MS
+        ? await deps.papers.read(Math.min(left, PAPER_ROUND_MS))
+        : { read: 0, failed: 0, skipped: 0, retrying: 0 };
     const failed = report.jobs.filter((j) => j.kind !== "done");
     for (const j of failed) console.error(JSON.stringify({ event: "job_failed", ...j }));
     return c.json({
@@ -40,6 +56,10 @@ export function workerRoutes(deps: ApiDeps, tickSecret: string | null): Hono {
       expired: expiry.expired,
       webhooksDelivered: hooks.delivered,
       webhooksFailed: hooks.failed,
+      papersRead: papers.read,
+      papersFailed: papers.failed,
+      papersSkipped: papers.skipped,
+      papersRetrying: papers.retrying,
     });
   });
   return app;

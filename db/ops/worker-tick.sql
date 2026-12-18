@@ -48,6 +48,7 @@ select cron.schedule(
                   where status = 'awaiting_approval'
                     and created_at < now() - interval '24 hours')
        or app.webhooks_due(now())
+       or app.paper_reads_due(now())
     then
       perform net.http_post(
         url := 'https://ase-api.vercel.app/internal/worker/tick',
