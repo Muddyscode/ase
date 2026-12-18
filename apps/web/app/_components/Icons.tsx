@@ -131,3 +131,29 @@ export function PlayIcon({ className = "" }: { className?: string }) {
     </svg>
   );
 }
+
+export function PlusIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
+export function PeopleIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 19.5a6.5 6.5 0 0 1 13 0" />
+      <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.2a6.5 6.5 0 0 1 3 5.3" />
+    </svg>
+  );
+}
+
+export function BankIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <path d="M3 9.5 12 4l9 5.5M4.5 10v8M9.5 10v8M14.5 10v8M19.5 10v8M3 20.5h18" />
+    </svg>
+  );
+}

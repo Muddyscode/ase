@@ -624,6 +624,9 @@
   .dash-nav nav {
     order: 3;
     width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
   }
 
   .dash-nav-end {
