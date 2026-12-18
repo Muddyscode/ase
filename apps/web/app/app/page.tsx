@@ -1,14 +1,24 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { accountApi, memberApi } from "../_lib/member-api";
+import { accountApi, memberApi, workspaceApi } from "../_lib/member-api";
+import { Home } from "./_home/Home";
 import { Inbox } from "./_components/Inbox";
 import { Poll } from "./_components/Poll";
 import { Problem } from "./_components/Problem";
 
-/** The inbox: everything an agent asked for that is waiting on a person. */
+/**
+ * A set-up workspace gets its home (screens 46 to 48); any other still gets
+ * the inbox: everything an agent asked for that is waiting on a person.
+ */
 export default async function InboxPage() {
   if (await operatorWithoutWorkspace()) return <OperatorHome />;
   if (await firstVisitAfterApproval()) redirect("/app/developers");
+  const home = await setUpWorkspace();
+  if (home !== null) {
+    // Developers can't read payments; their home is their keys.
+    if (home.role === "developer") redirect("/app/developers");
+    return <Home workspace={home.workspace} role={home.role} />;
+  }
   const result = await memberApi.inbox();
   if (!result.ok) return <Problem result={result} />;
   const { items } = result.value;
@@ -58,6 +68,17 @@ function OperatorHome() {
       </div>
     </section>
   );
+}
+
+/** The person's workspace, when onboarding is finished; null keeps the inbox. */
+async function setUpWorkspace() {
+  const account = await accountApi.get();
+  if (!account.ok || account.value.membership === null) return null;
+  const { workspaceId, role } = account.value.membership;
+  const workspace = await workspaceApi.get(workspaceId);
+  if (!workspace.ok) return null;
+  const w = workspace.value;
+  return w.audience !== null && w.onboardedAt !== null ? { workspace: w, role } : null;
 }
 
 async function operatorWithoutWorkspace(): Promise<boolean> {

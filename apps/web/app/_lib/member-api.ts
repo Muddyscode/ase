@@ -263,4 +263,30 @@ export const workspaceApi = {
     body: InvitationBody,
   ): Promise<ApiResult<CreateInvitationResponse>> =>
     call(v1.createInvitationResponse, "/invitations", { method: "POST", body, workspaceId }),
+  /** The homes' figures (unit 38): paid this week or month, and what is open now. */
+  summary: (
+    workspaceId: string,
+    period: "week" | "month",
+  ): Promise<ApiResult<v1.PaymentsSummaryResponse>> =>
+    call(v1.paymentsSummaryResponse, `/payments/summary?period=${period}`, { workspaceId }),
+  payments: (
+    workspaceId: string,
+    query: {
+      state?: (typeof v1.paymentsQuery.shape.state)["_output"];
+      currency?: "NGN" | "USD";
+      from?: string;
+      to?: string;
+      limit?: number;
+    } = {},
+  ): Promise<ApiResult<v1.PaymentsResponse>> => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(query)) if (v !== undefined) q.set(k, String(v));
+    const tail = q.size === 0 ? "" : `?${q.toString()}`;
+    return call(v1.paymentsResponse, `/payments${tail}`, { workspaceId });
+  },
+  /** Payments waiting for this person, with the step they would take. */
+  approvals: (workspaceId: string): Promise<ApiResult<v1.ApprovalsResponse>> =>
+    call(v1.approvalsResponse, "/approvals", { workspaceId }),
+  payees: (workspaceId: string): Promise<ApiResult<v1.PayeesResponse>> =>
+    call(v1.payeesResponse, "/payees", { workspaceId }),
 };
