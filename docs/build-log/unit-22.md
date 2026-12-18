@@ -15,8 +15,8 @@
   records the change with the last 4 digits only. The hold runs for the
   newest ladder's `bank_change_hold_hours` from that moment (rule 13). The
   name may change with new details; the old name is kept otherwise.
-- Owners and payers only. Approvers, finance viewers and developers get
-  403. Another workspace's payee is 404.
+- Owners and payers only. Approvers, finance viewers and developers are
+  refused with 403. Another workspace's payee is 404.
 - Agent keys keep their own `GET /v1/payees` (4.1). A request with an agent
   key goes to that route; anything else goes to the people's route. A key
   gets 403 on `POST` and `PATCH`: adding payees is never a key scope
