@@ -297,3 +297,20 @@ export {
   type NoticesStore,
   type NoticesTransaction,
 } from "./notices/ports";
+export {
+  INVOICES_PAGE_MAX,
+  getWorkspaceInvoice,
+  getWorkspacePlan,
+  listWorkspaceInvoices,
+  type InvoiceOutcome,
+  type InvoicesOutcome,
+  type PlanOutcome,
+} from "./billing/billing";
+export {
+  INVOICE_STATUSES,
+  type BillingStore,
+  type BillingTransaction,
+  type InvoiceRecord,
+  type InvoiceStatus,
+  type PlanRecord,
+} from "./billing/ports";

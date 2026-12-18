@@ -540,6 +540,7 @@ export const planResponse = z.object({
   monthlyPrice: nairaOrZero,
   perPaymentFee: nairaOrZero,
 });
+export type PlanResponse = z.infer<typeof planResponse>;
 
 export const INVOICE_STATUSES = ["draft", "issued", "paid", "void"] as const;
 
@@ -556,7 +557,9 @@ export const invoiceItem = z.object({
   issuedAt: isoTime.nullable(),
   paidAt: isoTime.nullable(),
 });
+export type InvoiceItem = z.infer<typeof invoiceItem>;
 export const invoicesResponse = page(invoiceItem);
+export type InvoicesResponse = z.infer<typeof invoicesResponse>;
 
 // --- 4.9 Developers ----------------------------------------------------------------
 
