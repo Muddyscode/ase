@@ -52,19 +52,25 @@ describe("v1 contracts", () => {
     ).toBe(false);
   });
 
-  it("keeps mandate limits growing and in one currency", () => {
+  it("keeps a mandate's amounts in order and in one currency", () => {
     const good = {
-      perPayment: ngn("100"),
-      perDay: ngn("1000"),
-      perMonth: ngn("10000"),
-      allowNight: false,
+      purpose: "Fuel for the generators",
+      period: "month",
+      budget: ngn("10000"),
+      singleCap: ngn("1000"),
+      approvalThreshold: { minor: "0", currency: "NGN" },
+      maxRequestsPerHour: 60,
+      allowNight: true,
     };
     expect(v1.putMandateRequest.safeParse(good).success).toBe(true);
-    expect(v1.putMandateRequest.safeParse({ ...good, perDay: ngn("50") }).success).toBe(false);
+    expect(v1.putMandateRequest.safeParse({ ...good, singleCap: ngn("20000") }).success).toBe(
+      false,
+    );
     expect(
-      v1.putMandateRequest.safeParse({ ...good, perMonth: { minor: "10000", currency: "USD" } })
+      v1.putMandateRequest.safeParse({ ...good, budget: { minor: "10000", currency: "USD" } })
         .success,
     ).toBe(false);
+    expect(v1.putMandateRequest.safeParse({ ...good, purpose: "  " }).success).toBe(false);
   });
 
   it("names both bank and account when a payee's bank changes", () => {
