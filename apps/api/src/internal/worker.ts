@@ -28,6 +28,8 @@ export function workerRoutes(deps: ApiDeps, tickSecret: string | null): Hono {
     // First, so an intent that expires now is sealed in this same tick.
     const expiry = await deps.member.expireHeld();
     const report = await tickWorker(deps.execution);
+    // Webhooks last: a job run above may have just settled a payment.
+    const hooks = (await deps.webhooks.deliver?.()) ?? { delivered: 0, failed: 0 };
     const failed = report.jobs.filter((j) => j.kind !== "done");
     for (const j of failed) console.error(JSON.stringify({ event: "job_failed", ...j }));
     return c.json({
@@ -36,6 +38,8 @@ export function workerRoutes(deps: ApiDeps, tickSecret: string | null): Hono {
       jobs: report.jobs.length,
       failed: failed.length,
       expired: expiry.expired,
+      webhooksDelivered: hooks.delivered,
+      webhooksFailed: hooks.failed,
     });
   });
   return app;
