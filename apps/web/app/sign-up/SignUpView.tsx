@@ -166,6 +166,15 @@ export function SignUpView({ source }: { source: string | null }) {
                         name="kind"
                         value={a.value}
                         checked={kind === a.value}
+                        // React resets a form after its action returns, and a
+                        // controlled radio's default stays what it was at
+                        // mount, so the choice would vanish on an error.
+                        // Keep the default (and the box) in step with it.
+                        ref={(el) => {
+                          if (el === null) return;
+                          el.defaultChecked = kind === a.value;
+                          el.checked = kind === a.value;
+                        }}
                         onChange={() => {
                           setKind(a.value);
                           touch();
