@@ -13,6 +13,8 @@ import {
   postgresIntentStore,
   postgresKeyRequestCounter,
   postgresRequestLog,
+  postgresPersonDirectory,
+  postgresWorkspaceStore,
   postgresExpiryStore,
   postgresMemberDirectory,
   postgresMemberStore,
@@ -29,6 +31,13 @@ import {
   dailyLimitFrom,
   getAccount,
   keyRequestRate,
+  completeOnboarding,
+  getMe,
+  getWorkspace,
+  listActivity,
+  pauseWorkspace,
+  resumeWorkspace,
+  updateWorkspace,
   type RequestLog,
   requestAccess,
   sandboxAccess,
@@ -61,6 +70,17 @@ import {
 import { instant, type FxUnavailableReason } from "@ase/domain";
 import { receiptKeyring, sha256Hex, workerDeps } from "@ase/worker/wiring";
 
+/** A person's own workspace (ADR 0018, 4.2). */
+export interface WorkspaceDeps {
+  readonly me: ReturnType<typeof getMe>;
+  readonly get: ReturnType<typeof getWorkspace>;
+  readonly update: ReturnType<typeof updateWorkspace>;
+  readonly onboard: ReturnType<typeof completeOnboarding>;
+  readonly pause: ReturnType<typeof pauseWorkspace>;
+  readonly resume: ReturnType<typeof resumeWorkspace>;
+  readonly activity: ReturnType<typeof listActivity>;
+}
+
 export interface ApiDeps {
   readonly authenticate: ReturnType<typeof authenticateAgent>;
   readonly submit: ReturnType<typeof submitSpendIntent>;
@@ -79,6 +99,7 @@ export interface ApiDeps {
   readonly member: MemberDeps;
   /** ADR 0014 and 0015: asking for a sandbox, the admin console, agent keys. */
   readonly platform: PlatformDeps;
+  readonly workspace: WorkspaceDeps;
   /** A key's requests a minute (ADR 0018, 4.1). None: not counted. */
   readonly keyRate?: ReturnType<typeof keyRequestRate>;
   /** The API request log (ADR 0018, section 5). None: nothing is logged. */
@@ -237,6 +258,7 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
     }),
     member,
     platform,
+    workspace: workspaceDeps(db, clock),
     keyRate: keyRequestRate({
       counter: postgresKeyRequestCounter(db),
       clock,
@@ -244,5 +266,18 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         console.error(JSON.stringify({ event: "key_rate_failed", error: String(error) })),
     }),
     requestLog: postgresRequestLog(db),
+  };
+}
+
+function workspaceDeps(db: Database, clock: Clock): WorkspaceDeps {
+  const store = postgresWorkspaceStore(db);
+  return {
+    me: getMe({ people: postgresPersonDirectory(db) }),
+    get: getWorkspace({ store, clock }),
+    update: updateWorkspace({ store, clock }),
+    onboard: completeOnboarding({ store, clock }),
+    pause: pauseWorkspace({ store, clock }),
+    resume: resumeWorkspace({ store, clock }),
+    activity: listActivity({ store }),
   };
 }
