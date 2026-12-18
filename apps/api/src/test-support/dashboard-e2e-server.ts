@@ -8,9 +8,9 @@
  *
  * Refuses to start when NODE_ENV is production or on Vercel.
  */
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { supabaseTokenVerifier } from "@ase/adapters";
+import { aesGcmSealer, supabaseTokenVerifier } from "@ase/adapters";
 import { intentResponse } from "@ase/contracts";
 import { freshDatabase, seedWorkspace } from "@ase/db/test-support";
 import { serve } from "@hono/node-server";
@@ -50,6 +50,18 @@ await pg.query(
   [founder.workspaceId, founder.ownerId],
 );
 
+// The developer screens (unit 43): the owner has an email, so they can ask
+// for a key, and one request àṣẹ already approved waits for its key.
+await pg.query("update auth.users set email = 'owner@e2e.test' where id = $1", [ws.ownerId]);
+await pg.query(
+  `insert into key_requests (source, workspace_id, requested_by, email, name, use_case,
+     environment, scopes, status, decided_by, decided_at)
+   select 'app', w.id, $2, 'owner@e2e.test', 'E2E owner', 'Pay our cloud bills', w.kind,
+     array['payments:create', 'receipts:read'], 'approved', $2, now()
+   from workspaces w where w.id = $1`,
+  [ws.workspaceId, ws.ownerId],
+);
+
 const twelve = randomUUID().replace(/-/g, "").slice(0, 12);
 const agentKey = `ase_sk_${twelve}_${randomUUID().replace(/-/g, "")}`;
 const agentId = randomUUID();
@@ -74,6 +86,11 @@ const app = createApp(
   buildDeps(pgliteDatabase(pg), {
     checker: fakeChecker(),
     tokens: supabaseTokenVerifier({ projectUrl, jwtSecret: secret }),
+    // Test addresses are never resolved, and each run seals with a key made now.
+    webhooks: {
+      guard: { check: async () => "ok" },
+      sealer: aesGcmSealer(randomBytes(32).toString("base64")),
+    },
   }),
 );
 
