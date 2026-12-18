@@ -459,14 +459,28 @@ export const createDocumentRequest = z.strictObject({
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
+export const DOCUMENTS_BUCKET = "documents";
+
+/**
+ * The browser then puts the file at `uploadUrl` itself, with the person's own
+ * Supabase session (Authorization: Bearer, and the project's publishable key
+ * as apikey), under the 0024 storage policies. The file never passes through
+ * the API, and the API needs no Supabase service key. Then it calls
+ * POST /v1/documents/{id}/done.
+ */
 export const createDocumentResponse = z.object({
   id: z.uuid(),
-  /** A one-time Supabase Storage address. The file never passes through the API. */
+  bucket: z.literal(DOCUMENTS_BUCKET),
+  /** Where the file goes in the bucket: {workspace}/{id}. */
+  path: z.string(),
   uploadUrl: z.url(),
-  expiresAt: isoTime,
+  /** Other papers here with the same SHA-256. Allowed; the app warns. */
+  sameFile: z.number().int().min(0),
 });
 
 export const EXTRACTION_STATUSES = ["pending", "done", "failed", "skipped_cap"] as const;
+
+const paperFields = z.record(z.string(), z.unknown());
 
 export const documentItem = z.object({
   id: z.uuid(),
@@ -474,19 +488,36 @@ export const documentItem = z.object({
   fileName: z.string(),
   mime: z.enum(DOCUMENT_TYPES),
   sizeBytes: z.number().int(),
+  /** When the API saw the file in the bucket; null until then. It is read only after. */
+  uploadedAt: isoTime.nullable(),
   extractionStatus: z.enum(EXTRACTION_STATUSES),
   /** What Claude read, shown as a suggestion only (rule 27). */
-  suggestion: z.record(z.string(), z.unknown()).nullable(),
+  suggestion: paperFields.nullable(),
+  /** The person's own version once checked; null if they set it aside. */
+  confirmed: paperFields.nullable(),
   reviewedAt: isoTime.nullable(),
   createdAt: isoTime,
 });
 export const documentsResponse = page(documentItem);
 
-export const reviewDocumentRequest = z.strictObject({
-  accept: z.boolean(),
-  /** The person's own version, when they change the suggestion. */
-  corrected: z.record(z.string(), z.unknown()).optional(),
-});
+/**
+ * Accept the suggestion as it is, send your own version in `corrected`, or
+ * neither to set the reading aside. Not both.
+ */
+export const reviewDocumentRequest = z
+  .strictObject({
+    accept: z.boolean(),
+    /** The person's own version, when they change the suggestion. */
+    corrected: paperFields.optional(),
+  })
+  .refine((r) => !(r.accept && r.corrected !== undefined), {
+    message: "accept the suggestion or send your own version, not both",
+    path: ["corrected"],
+  });
+
+export type CreateDocumentResponse = z.infer<typeof createDocumentResponse>;
+export type DocumentItem = z.infer<typeof documentItem>;
+export type DocumentsResponse = z.infer<typeof documentsResponse>;
 
 // --- 4.7 Notices -----------------------------------------------------------------
 

@@ -98,6 +98,17 @@ describe("v1 contracts", () => {
     expect(v1.createDocumentRequest.safeParse({ ...doc, mime: "image/gif" }).success).toBe(false);
   });
 
+  it("accepts a reading or takes the person's own version, not both", () => {
+    expect(v1.reviewDocumentRequest.safeParse({ accept: true }).success).toBe(true);
+    expect(v1.reviewDocumentRequest.safeParse({ accept: false }).success).toBe(true);
+    expect(
+      v1.reviewDocumentRequest.safeParse({ accept: false, corrected: { total: "90" } }).success,
+    ).toBe(true);
+    expect(
+      v1.reviewDocumentRequest.safeParse({ accept: true, corrected: { total: "90" } }).success,
+    ).toBe(false);
+  });
+
   it("marks notices read by ids or all, not both", () => {
     expect(v1.markReadRequest.safeParse({ all: true }).success).toBe(true);
     expect(v1.markReadRequest.safeParse({ ids: [uuid] }).success).toBe(true);
