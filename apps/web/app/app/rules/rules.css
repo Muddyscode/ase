@@ -1,0 +1,342 @@
+/*
+ * Rules (screens 50, 25, 26). Builds on manage.css. The ladder climbs in
+ * rung by rung; each rung's step number is brighter the more people it needs.
+ */
+
+.rl-ladder {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  position: relative;
+}
+
+/* The rail the rungs hang from, drawn top to bottom. */
+.rl-ladder::before {
+  content: "";
+  position: absolute;
+  left: 27px;
+  top: 28px;
+  bottom: 28px;
+  width: 2px;
+  border-radius: 2px;
+  background: linear-gradient(var(--paid), var(--wait), var(--vermilion));
+  transform-origin: top;
+  animation: rl-rail 640ms var(--ease) both;
+}
+
+.rl-rung {
+  position: relative;
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 16px;
+  animation: mg-enter 320ms var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 90ms + 120ms);
+  transition: transform 200ms var(--ease);
+}
+
+.rl-rung:hover {
+  transform: translateX(3px);
+}
+
+.rl-step {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--bg);
+  position: relative;
+  z-index: 1;
+  animation: mg-pop 320ms var(--spring) both;
+  animation-delay: calc(var(--i, 0) * 90ms + 220ms);
+}
+
+.rl-rung--agent .rl-step {
+  background: var(--paid);
+}
+
+.rl-rung--one .rl-step {
+  background: var(--wait);
+}
+
+.rl-rung--two .rl-step {
+  background: var(--vermilion);
+}
+
+.rl-rung-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rl-amount {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.rl-version {
+  min-height: 0;
+}
+
+/* What always needs a person */
+
+.rl-always {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rl-always li {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  animation: mg-enter 320ms var(--ease) both;
+}
+
+.rl-always li:nth-child(2) {
+  animation-delay: 60ms;
+}
+
+.rl-always li:nth-child(3) {
+  animation-delay: 120ms;
+}
+
+/* Rule set rows and the one rule set */
+
+.rl-set {
+  color: inherit;
+  text-decoration: none;
+}
+
+.rl-set .mg-card-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.rl-numbers {
+  font-size: 13px;
+  color: var(--muted);
+  display: block;
+}
+
+.rl-go {
+  flex: none;
+  align-self: center;
+  color: var(--muted);
+  transition:
+    transform 200ms var(--ease),
+    color 200ms var(--ease);
+}
+
+.rl-set:hover .rl-go,
+.rl-set:focus-visible .rl-go {
+  transform: translateX(4px);
+  color: var(--brass);
+}
+
+.rl-back {
+  margin: 0 0 -16px;
+  font-size: 15px;
+}
+
+.rl-back a::before {
+  content: "← ";
+}
+
+.rl-head {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.rl-head-icon {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+
+.rl-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.rl-figures > div {
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 14px 16px;
+  animation: mg-enter 320ms var(--ease) both;
+}
+
+.rl-figures > div:nth-child(2) {
+  animation-delay: 50ms;
+}
+
+.rl-figures > div:nth-child(3) {
+  animation-delay: 100ms;
+}
+
+.rl-figures > div:nth-child(n + 4) {
+  animation-delay: 150ms;
+}
+
+.rl-figures dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.rl-figures dd {
+  margin: 4px 0 0;
+  font-size: 18px;
+}
+
+/* Versions, newest first, on a thin line */
+
+.rl-versions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.rl-versions li {
+  display: flex;
+  gap: 14px;
+  padding: 10px 0;
+  position: relative;
+}
+
+.rl-versions li + li::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: -10px;
+  height: 20px;
+  width: 1px;
+  background: var(--line);
+}
+
+.rl-dot {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  margin-top: 5px;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
+}
+
+.rl-versions li.is-current .rl-dot {
+  border-color: var(--brass);
+  background: var(--brass);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--brass) 22%, transparent);
+}
+
+/* The night switch */
+
+.rl-switch {
+  flex: 2 1 240px;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  cursor: pointer;
+  padding-top: 26px;
+}
+
+.rl-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.rl-switch-track {
+  flex: none;
+  width: 40px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  position: relative;
+  transition: background 200ms var(--ease);
+}
+
+.rl-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition:
+    transform 240ms var(--spring),
+    background 200ms var(--ease);
+}
+
+.rl-switch input:checked + .rl-switch-track {
+  background: color-mix(in srgb, var(--brass) 30%, transparent);
+}
+
+.rl-switch input:checked + .rl-switch-track .rl-switch-thumb {
+  transform: translateX(16px);
+  background: var(--brass);
+}
+
+.rl-switch input:focus-visible + .rl-switch-track {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+
+.rl-switch-hint {
+  display: block;
+}
+
+.mg-money--after > span {
+  left: auto;
+  right: 14px;
+}
+
+.mg-money--after input {
+  padding-left: 14px;
+  padding-right: 56px;
+}
+
+@keyframes rl-rail {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rl-ladder::before,
+  .rl-rung,
+  .rl-step,
+  .rl-always li,
+  .rl-figures > div {
+    animation: none;
+  }
+
+  .rl-rung,
+  .rl-go,
+  .rl-switch-track,
+  .rl-switch-thumb {
+    transition: none;
+  }
+}
