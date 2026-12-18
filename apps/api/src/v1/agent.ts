@@ -35,8 +35,26 @@ export function agentRoutes(deps: ApiDeps): Hono<AgentEnv> {
   });
 
   app.get("/budget", async (c) => {
-    const b = await deps.getBudget(c.get("agent"));
-    if (b === null) return fail(c, 404, "not_found", "This agent has no mandate.");
+    // One rule set per currency (unit 34): `?currency=` picks one. An agent
+    // with one rule set may leave it out.
+    const asked = c.req.query("currency");
+    if (asked !== undefined && asked !== "NGN" && asked !== "USD") {
+      return fail(c, 400, "validation_failed", "currency is NGN or USD.", { field: "currency" });
+    }
+    const outcome = await deps.getBudget(c.get("agent"), asked);
+    if (outcome.kind === "none") {
+      return fail(c, 404, "not_found", "This agent has no mandate in that currency.");
+    }
+    if (outcome.kind === "currency_required") {
+      return fail(
+        c,
+        400,
+        "validation_failed",
+        `This agent has a rule set in ${outcome.currencies.join(" and ")}. Add ?currency= with one of them.`,
+        { field: "currency", currencies: outcome.currencies },
+      );
+    }
+    const b = outcome.view;
     return c.json<BudgetResponse>({
       mandateVersion: b.mandateVersion,
       active: b.active,

@@ -85,11 +85,19 @@ const bank = (id: string, label: string, tags: string[], extra: Partial<Payee> =
     ...extra,
   } as Payee);
 
-function viewStore(m: Mandate | null, payees: Payee[] = [], committed = 0n, held = 0n) {
+function viewStore(
+  m: Mandate | readonly Mandate[] | null,
+  payees: Payee[] = [],
+  committed = 0n,
+  held = 0n,
+) {
+  const sets: readonly Mandate[] = m === null ? [] : Array.isArray(m) ? m : [m as Mandate];
   const store: AgentViewStore = {
     inWorkspace: (_ws, fn) =>
       fn({
-        mandateInForce: () => Promise.resolve(m),
+        // One rule set per currency, as the database keeps them.
+        mandateInForce: (_a, _now, currency) =>
+          Promise.resolve(sets.find((x) => x.currency === currency) ?? null),
         spendInWindow: (_a, currency) =>
           Promise.resolve({
             committed: Money.of(committed, currency),
@@ -102,8 +110,13 @@ function viewStore(m: Mandate | null, payees: Payee[] = [], committed = 0n, held
 }
 
 describe("getBudget", () => {
+  const budgetOf = async (store: AgentViewStore, currency?: "NGN" | "USD") => {
+    const out = await getBudget(store, clock)(agent, currency);
+    return out.kind === "budget" ? out.view : null;
+  };
+
   it("reads the period, what is committed and held, and what is left", async () => {
-    const view = await getBudget(viewStore(cardMandate(), [], 15_000n, 2_000n), clock)(agent);
+    const view = await budgetOf(viewStore(cardMandate(), [], 15_000n, 2_000n));
     expect(view?.budget.minor).toBe(40_000n);
     expect(view?.committed.minor).toBe(15_000n);
     expect(view?.awaitingApproval.minor).toBe(2_000n);
@@ -113,10 +126,26 @@ describe("getBudget", () => {
     expect(view?.window.end).toBeGreaterThan(NOW);
   });
 
-  it("never reports less than zero left, and null with no mandate", async () => {
-    const over = await getBudget(viewStore(cardMandate(), [], 50_000n), clock)(agent);
+  it("never reports less than zero left, and none with no mandate", async () => {
+    const over = await budgetOf(viewStore(cardMandate(), [], 50_000n));
     expect(over?.remaining.minor).toBe(0n);
-    expect(await getBudget(viewStore(null), clock)(agent)).toBeNull();
+    expect(await getBudget(viewStore(null), clock)(agent)).toEqual({ kind: "none" });
+  });
+
+  it("with a rule set in each currency, asks which rather than guess", async () => {
+    const both = viewStore([naira(), cardMandate()]);
+    expect(await getBudget(both, clock)(agent)).toEqual({
+      kind: "currency_required",
+      currencies: ["NGN", "USD"],
+    });
+    expect((await budgetOf(both, "NGN"))?.budget.currency).toBe("NGN");
+    expect((await budgetOf(both, "USD"))?.budget.minor).toBe(40_000n);
+  });
+
+  it("names the currency asked for, even when the agent has the other one only", async () => {
+    expect(await getBudget(viewStore(cardMandate()), clock)(agent, "NGN")).toEqual({
+      kind: "none",
+    });
   });
 });
 
@@ -153,6 +182,11 @@ describe("listAgentPayees", () => {
     const list = await listAgentPayees(viewStore(naira(), payees), clock)(agent);
     expect(list.find((p) => p.id === "p_new")?.usableNow).toBe(false);
     expect(list.find((p) => p.id === "p_emeka")?.usableNow).toBe(true);
+  });
+
+  it("reads the naira rule set even when a dollar one exists", async () => {
+    const list = await listAgentPayees(viewStore([cardMandate(), naira()], payees), clock)(agent);
+    expect(list.map((p) => p.id)).toEqual(["p_meter", "p_emeka", "p_new"]);
   });
 
   it("shows nothing to a card-only mandate or with no mandate", async () => {
