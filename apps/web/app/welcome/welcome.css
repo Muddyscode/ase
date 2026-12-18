@@ -1,107 +1,43 @@
 /*
- * Onboarding, screens 39 to 45. A working shell on the sign-in layout; the
- * look follows the Figma frames once they can be read again.
+ * Onboarding, screens 39 to 45. Built from the spec and the design system
+ * (night default, brass for focus and the seal, Inter and Geist Mono, 8pt
+ * grid, radius 999 on buttons and chips, 16 on panels, 10 on inputs) while
+ * the Figma frames can't be read; to be checked against them once they can.
+ *
+ * Left: one step at a time. Right, from 900px: the workspace taking shape
+ * on indigo, in both themes, like the sign-in art panel.
  */
 
-.welcome .signin-body {
-  max-width: 560px;
-}
-
-.welcome-progress {
-  margin: 0 0 8px;
-  color: var(--muted);
-  font-family: var(--mono);
-  font-size: 13px;
-  letter-spacing: 0.04em;
-}
-
-.welcome-choices {
-  border: 0;
-  padding: 0;
-  margin: 0 0 20px;
+.wl {
+  --wl-art: #161d45;
+  --wl-bone: #eee7d8;
+  --wl-ash: #8b91ab;
+  --wl-hair: rgb(238 231 216 / 0.14);
+  --wl-wash: rgb(238 231 216 / 0.06);
+  min-height: 100dvh;
   display: grid;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--bg);
+  color: var(--text);
 }
 
-.welcome-choices legend {
-  margin-bottom: 8px;
-  color: var(--muted);
+:root[data-theme="light"] .wl {
+  --wl-art: #0d1230;
 }
 
-.welcome-choice {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  cursor: pointer;
-  transition:
-    border-color 160ms ease,
-    background-color 160ms ease,
-    transform 160ms ease;
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .wl {
+    --wl-art: #0d1230;
+  }
 }
 
-.welcome-choice:hover {
-  border-color: var(--brass);
+@media (min-width: 900px) {
+  .wl {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  }
 }
 
-.welcome-choice:has(input:checked) {
-  border-color: var(--paid);
-  background: color-mix(in srgb, var(--paid) 8%, transparent);
-}
-
-.welcome-choice:active {
-  transform: scale(0.99);
-}
-
-.welcome-choice input {
-  accent-color: var(--paid);
-}
-
-.welcome-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-top: 24px;
-}
-
-.welcome-actions .signin-submit {
-  margin-left: auto;
-}
-
-.welcome .link-button {
-  background: none;
-  border: 0;
-  padding: 0;
-  color: var(--muted);
-  font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-
-.welcome-links {
-  list-style: none;
-  padding: 0;
-  display: grid;
-  gap: 12px;
-}
-
-.welcome-links li {
-  display: grid;
-  gap: 4px;
-}
-
-.welcome-links code {
-  font-family: var(--mono);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-  color: var(--muted);
-}
-
-.visually-hidden {
+.wl .visually-hidden {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -110,8 +46,1233 @@
   white-space: nowrap;
 }
 
+/* Form panel */
+
+.wl-panel {
+  display: flex;
+  flex-direction: column;
+  padding: 24px clamp(20px, 5vw, 64px) 48px;
+  min-width: 0;
+}
+
+.wl-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 32px;
+  margin-bottom: clamp(32px, 8vh, 72px);
+}
+
+.wl-home {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.wl-progress {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  flex: 1 1 280px;
+  max-width: 420px;
+}
+
+.wl-progress li {
+  flex: 1;
+  display: grid;
+  gap: 8px;
+}
+
+.wl-progress-bar {
+  position: relative;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.wl-progress-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--brass);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 480ms var(--ease);
+}
+
+.wl-progress li[data-state="done"] .wl-progress-bar::after,
+.wl-progress li[data-state="now"] .wl-progress-bar::after {
+  transform: scaleX(1);
+}
+
+.wl-progress li[data-state="now"] .wl-progress-bar::after {
+  transition-delay: 120ms;
+}
+
+.wl-progress-label {
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  transition: color 240ms var(--ease);
+}
+
+.wl-progress li[data-state="now"] .wl-progress-label {
+  color: var(--text);
+}
+
+@media (max-width: 559px) {
+  .wl-progress-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.wl-form {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* One step. Enters from the side it came from. */
+
+.wl-step {
+  animation: wl-in-forward 480ms var(--ease) both;
+}
+
+.wl-step[data-dir="back"] {
+  animation-name: wl-in-back;
+}
+
+.wl-count {
+  margin: 0 0 16px;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--brass);
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-count span {
+  color: var(--muted);
+}
+
+.wl-step h1 {
+  margin: 0 0 12px;
+  font-size: clamp(32px, 4vw, 44px);
+  line-height: 1.14;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.wl-step h1:focus {
+  outline: none;
+}
+
+.wl-lede {
+  margin: 0 0 32px;
+  max-width: 46ch;
+  font-size: 17px;
+  line-height: 26px;
+  color: var(--muted);
+}
+
+/* Big choices: who it works for (39) and how much power (44). */
+
+.wl-big {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.wl-big + .wl-field,
+.wl-big + .wl-group {
+  margin-top: 32px;
+}
+
+.wl-big-choice {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px 16px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  cursor: pointer;
+  animation: wl-rise 320ms var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 40ms + 80ms);
+  transition:
+    border-color 160ms var(--ease),
+    background-color 160ms var(--ease),
+    transform 160ms var(--ease);
+}
+
+.wl-big-choice:hover {
+  border-color: rgb(185 138 62 / 0.5);
+}
+
+.wl-big-choice:active {
+  transform: scale(0.99);
+}
+
+.wl-big-choice input,
+.wl-chip input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.wl-big-choice:has(input:focus-visible),
+.wl-chip:has(input:focus-visible) {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+
+.wl-big-choice:has(input:checked) {
+  border-color: var(--brass);
+  background: var(--surface-2);
+}
+
+.wl-big-well {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  transition:
+    background-color 240ms var(--ease),
+    color 240ms var(--ease);
+}
+
+.wl-big-choice:has(input:checked) .wl-big-well {
+  background: var(--brass);
+  color: var(--bg);
+}
+
+.wl-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.wl-big-choice:has(input:checked) .wl-icon .draw {
+  stroke-dasharray: 1;
+  animation: wl-draw 640ms var(--ease) both;
+}
+
+.wl-big-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wl-big-label {
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 500;
+}
+
+.wl-big-line {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--muted);
+}
+
+.wl-big-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  display: grid;
+  place-items: center;
+  transition: border-color 160ms var(--ease);
+}
+
+.wl-big-mark::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--brass);
+  transform: scale(0);
+  transition: transform 240ms var(--ease);
+}
+
+.wl-big-choice:has(input:checked) .wl-big-mark {
+  border-color: var(--brass);
+}
+
+.wl-big-choice:has(input:checked) .wl-big-mark::after {
+  transform: scale(1);
+}
+
+/* Text, money and list fields: a floating label inside the box. */
+
+.wl-field {
+  position: relative;
+  margin-top: 20px;
+}
+
+.wl-lede + .wl-field {
+  margin-top: 0;
+}
+
+.wl-field > input,
+.wl-list-box {
+  width: 100%;
+  min-height: 56px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  transition:
+    border-color 160ms var(--ease),
+    box-shadow 160ms var(--ease);
+}
+
+.wl-field > input {
+  display: block;
+  padding: 22px 16px 8px;
+  font: inherit;
+  font-size: 17px;
+  line-height: 24px;
+}
+
+.wl-field > input:hover,
+.wl-list-box:hover {
+  border-color: rgb(185 138 62 / 0.5);
+}
+
+.wl-field > input:focus,
+.wl-list-box:focus-within {
+  outline: none;
+  border-color: var(--brass);
+  box-shadow: 0 0 0 3px rgb(185 138 62 / 0.22);
+}
+
+.wl-field > input[aria-invalid="true"],
+.wl-list-box:has(input[aria-invalid="true"]) {
+  border-color: var(--blocked);
+}
+
+.wl-field label {
+  position: absolute;
+  left: 16px;
+  top: 17px;
+  font-size: 17px;
+  line-height: 22px;
+  color: var(--muted);
+  pointer-events: none;
+  transform-origin: left top;
+  transition:
+    transform 160ms var(--ease),
+    color 160ms var(--ease);
+}
+
+.wl-field > input:focus + label,
+.wl-field > input:not(:placeholder-shown) + label,
+.wl-list-box:focus-within label,
+.wl-list[data-filled="true"] label {
+  transform: translateY(-10px) scale(0.72);
+}
+
+.wl-field > input:focus + label,
+.wl-list-box:focus-within label {
+  color: var(--brass);
+}
+
+.wl-optional {
+  color: var(--muted);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.wl-hint {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.wl-error {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--blocked);
+  animation: wl-rise 240ms var(--ease) both;
+}
+
+.wl-step > .wl-error {
+  margin-top: 24px;
+}
+
+/* Money: ₦ before the number, Geist Mono, tabular figures. */
+
+.wl-money > input {
+  padding-left: 40px;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-money label {
+  left: 40px;
+}
+
+.wl-money-mark {
+  position: absolute;
+  left: 16px;
+  top: 23px;
+  font-family: var(--mono);
+  font-size: 17px;
+  line-height: 24px;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 160ms var(--ease);
+}
+
+.wl-money:focus-within .wl-money-mark,
+.wl-money:has(input:not(:placeholder-shown)) .wl-money-mark {
+  opacity: 1;
+}
+
+/* Lists: names or emails become chips. */
+
+.wl-list-box {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 24px 12px 8px;
+  cursor: text;
+}
+
+.wl-tokens {
+  display: contents;
+  list-style: none;
+}
+
+.wl-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 4px 0 12px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 14px;
+  line-height: 20px;
+  max-width: 100%;
+  animation: wl-pop 240ms var(--ease) both;
+}
+
+.wl-token span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-token button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--ease),
+    color 120ms var(--ease);
+}
+
+.wl-token button:hover,
+.wl-token button:focus-visible {
+  background: var(--line);
+  color: var(--text);
+  outline: none;
+}
+
+.wl-token svg {
+  width: 14px;
+  height: 14px;
+}
+
+.wl-list-box input {
+  flex: 1 1 160px;
+  min-width: 120px;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 17px;
+  outline: none;
+}
+
+/* Chips: one of a few, or any of a few. */
+
+.wl-group {
+  margin: 24px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.wl-lede + .wl-group {
+  margin-top: 0;
+}
+
+.wl-group legend {
+  margin-bottom: 12px;
+  padding: 0;
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.wl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wl-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 15px;
+  line-height: 20px;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    border-color 160ms var(--ease),
+    background-color 160ms var(--ease),
+    padding 160ms var(--ease),
+    transform 120ms var(--ease);
+}
+
+.wl-chip:hover {
+  border-color: rgb(185 138 62 / 0.5);
+}
+
+.wl-chip:active {
+  transform: scale(0.97);
+}
+
+.wl-chip:has(input:checked) {
+  border-color: var(--brass);
+  background: rgb(185 138 62 / 0.14);
+  padding-left: 12px;
+}
+
+.wl-tick {
+  width: 0;
+  height: 16px;
+  margin-right: 0;
+  color: var(--brass);
+  overflow: visible;
+  transition:
+    width 160ms var(--ease),
+    margin-right 160ms var(--ease);
+}
+
+.wl-tick path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+
+.wl-chip:has(input:checked) .wl-tick {
+  width: 16px;
+  margin-right: 6px;
+}
+
+.wl-chip:has(input:checked) .wl-tick path {
+  animation: wl-tick 280ms var(--ease) 80ms forwards;
+}
+
+/* Actions */
+
+.wl-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 40px;
+}
+
+.wl-next,
+.wl-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--ease),
+    border-color 160ms var(--ease),
+    color 160ms var(--ease),
+    transform 120ms var(--ease);
+}
+
+.wl-next {
+  margin-left: auto;
+  padding: 0 20px 0 24px;
+  border: 0;
+  background: var(--button-bg);
+  color: var(--button-text);
+}
+
+.wl-next:hover:not(:disabled) {
+  background: var(--button-hover);
+}
+
+.wl-next:active:not(:disabled),
+.wl-back:active {
+  transform: scale(0.98);
+}
+
+.wl-next:focus-visible,
+.wl-back:focus-visible,
+.wl-dev a:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 3px;
+}
+
+.wl-next:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.wl-next[data-pending="true"] {
+  opacity: 1;
+  cursor: progress;
+}
+
+.wl-next-arrow {
+  width: 20px;
+  height: 20px;
+  transition: transform 160ms var(--ease);
+}
+
+.wl-next:hover:not(:disabled) .wl-next-arrow {
+  transform: translateX(3px);
+}
+
+.wl-next-seal {
+  width: 20px;
+  height: 20px;
+}
+
+.wl-next[data-pending="true"] .wl-next-seal {
+  animation: wl-turn 1200ms linear infinite;
+}
+
+.wl-back {
+  padding: 0 20px 0 14px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+}
+
+.wl-back:hover {
+  border-color: var(--text);
+}
+
+.wl-back svg {
+  width: 20px;
+  height: 20px;
+  transition: transform 160ms var(--ease);
+}
+
+.wl-back:hover svg {
+  transform: translateX(-3px);
+}
+
+.wl-dev {
+  margin: 32px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--muted);
+}
+
+.wl-dev a {
+  color: var(--brass);
+  text-underline-offset: 3px;
+}
+
+/* Art panel: the workspace taking shape. */
+
+.wl-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 56px 24px 72px;
+  background: var(--wl-art);
+  color: var(--wl-bone);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.wl-art::before {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  z-index: -1;
+  background:
+    radial-gradient(40% 35% at 50% 42%, rgb(185 138 62 / 0.16), transparent 70%),
+    radial-gradient(30% 30% at 70% 80%, rgb(141 154 255 / 0.08), transparent 70%);
+  animation: wl-breathe 9s ease-in-out infinite alternate;
+}
+
+@media (min-width: 900px) {
+  .wl-art {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    padding: 64px;
+  }
+}
+
+.wl-art-inner {
+  width: min(420px, 100%);
+}
+
+.wl-scene {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  animation: wl-rise 480ms var(--ease) both;
+}
+
+.wl-art-kicker {
+  margin: 0 0 4px;
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--wl-ash);
+}
+
+.wl-art-title {
+  margin: 0 0 24px;
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 500;
+}
+
+.wl-art-rule {
+  margin: 24px 0 0;
+  max-width: 32ch;
+  font-size: 17px;
+  line-height: 26px;
+  text-wrap: balance;
+}
+
+.wl-art-seal {
+  width: 112px;
+  height: 112px;
+  margin-bottom: 24px;
+  color: var(--wl-bone);
+}
+
+.wl-art-audiences,
+.wl-art-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wl-art-audiences li,
+.wl-art-chips li {
+  padding: 6px 14px;
+  border: 1px solid var(--wl-hair);
+  border-radius: 999px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--wl-ash);
+  animation: wl-pop 320ms var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+  transition:
+    border-color 240ms var(--ease),
+    color 240ms var(--ease),
+    background-color 240ms var(--ease);
+}
+
+.wl-art-audiences li[data-on="true"],
+.wl-art-chips li:not([data-empty]) {
+  border-color: rgb(185 138 62 / 0.7);
+  background: rgb(185 138 62 / 0.12);
+  color: var(--wl-bone);
+}
+
+.wl-art-chips li[data-empty] {
+  border-style: dashed;
+}
+
+/* About: the workspace card. */
+
+.wl-scene--about {
+  text-align: left;
+  justify-items: stretch;
+}
+
+.wl-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--wl-hair);
+  border-radius: 16px;
+  background: var(--wl-wash);
+  box-shadow: 0 24px 48px rgb(0 0 0 / 0.24);
+}
+
+.wl-card-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: #b98a3e;
+  color: #0d1230;
+  font-weight: 600;
+  font-size: 17px;
+  transition: background-color 240ms var(--ease);
+}
+
+.wl-card-mark[data-empty="true"] {
+  background: transparent;
+  border: 1.5px dashed var(--wl-hair);
+}
+
+.wl-card-name {
+  margin: 0;
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.wl-card-sub {
+  margin: 2px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--wl-ash);
+}
+
+.wl-card-lines {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 0 20px;
+}
+
+.wl-card-lines span {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--wl-wash);
+}
+
+.wl-card-lines span:nth-child(1) {
+  width: 82%;
+}
+
+.wl-card-lines span:nth-child(2) {
+  width: 64%;
+}
+
+.wl-card-lines span:nth-child(3) {
+  width: 72%;
+}
+
+/* Pays for: categories, then the first payees gathering into a list. */
+
+.wl-art-payees {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.wl-art-payees li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--wl-wash);
+  font-size: 15px;
+  line-height: 20px;
+  animation: wl-slide 320ms var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+
+.wl-art-payees li span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-art-payees .wl-art-more {
+  justify-content: center;
+  background: transparent;
+  color: var(--wl-ash);
+}
+
+.wl-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--wl-hair);
+  background: var(--wl-art);
+  color: var(--wl-bone);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* Power: a dial that settles on the per-payment cap. */
+
+.wl-dial {
+  position: relative;
+  width: 220px;
+  height: 220px;
+}
+
+.wl-dial svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(135deg);
+}
+
+.wl-dial circle {
+  fill: none;
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+.wl-dial-track {
+  stroke: var(--wl-hair);
+  stroke-dasharray: 0.75 1;
+}
+
+.wl-dial-fill {
+  stroke: #b98a3e;
+  stroke-dasharray: var(--share, 0) 1;
+  transition: stroke-dasharray 640ms var(--ease);
+}
+
+.wl-dial-value {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.wl-dial-amount {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 28px;
+  line-height: 34px;
+  letter-spacing: -0.01em;
+}
+
+.wl-dial-caption {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--wl-ash);
+}
+
+/* Approvers: initials placed round the seal. */
+
+.wl-ring {
+  position: relative;
+  width: 260px;
+  height: 260px;
+}
+
+.wl-ring::before {
+  content: "";
+  position: absolute;
+  inset: 22px;
+  border: 1px dashed var(--wl-hair);
+  border-radius: 999px;
+}
+
+.wl-ring-seal {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 96px;
+  height: 96px;
+  color: var(--wl-bone);
+}
+
+.wl-ring-you,
+.wl-ring-person {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) rotate(var(--a)) translateX(108px) rotate(calc(-1 * var(--a)));
+}
+
+.wl-ring-you {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #b98a3e;
+  color: #0d1230;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.wl-ring-person {
+  width: 40px;
+  height: 40px;
+  animation: wl-fade 320ms var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+
+.wl-art-dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 28px;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wl-art-dots li {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--wl-hair);
+  transition:
+    width 320ms var(--ease),
+    background-color 320ms var(--ease);
+}
+
+.wl-art-dots li[data-on="true"] {
+  width: 18px;
+  background: #b98a3e;
+}
+
+/* Done (45): the seal closes, then each invite link. */
+
+.wl--done {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.wl--done .wl-panel {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.wl-done {
+  display: grid;
+  justify-items: start;
+}
+
+.wl-done-seal {
+  width: 72px;
+  height: 72px;
+  margin-bottom: 24px;
+  color: var(--text);
+  animation: wl-stamp 480ms var(--ease) both;
+}
+
+.wl-invites {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  margin: 0 0 24px;
+  padding: 0;
+  list-style: none;
+}
+
+.wl-invites li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "email copy"
+    "link copy";
+  align-items: center;
+  gap: 4px 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  animation: wl-rise 320ms var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 40ms + 240ms);
+}
+
+.wl-invite-email {
+  grid-area: email;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.wl-invites code {
+  grid-area: link;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.wl-invites .copy-button {
+  grid-area: copy;
+}
+
+.wl-done .wl-next {
+  margin-left: 0;
+  margin-top: 16px;
+}
+
+/* Motion */
+
+@keyframes wl-in-forward {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@keyframes wl-in-back {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+}
+
+@keyframes wl-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes wl-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+
+@keyframes wl-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+@keyframes wl-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes wl-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes wl-tick {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes wl-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes wl-stamp {
+  from {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+
+  60% {
+    opacity: 1;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes wl-breathe {
+  to {
+    transform: translate(2%, -2%) scale(1.06);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .welcome-choice {
-    transition: none;
+  .wl *,
+  .wl *::before,
+  .wl *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+  }
+
+  .wl-tick path {
+    stroke-dashoffset: 0;
   }
 }
