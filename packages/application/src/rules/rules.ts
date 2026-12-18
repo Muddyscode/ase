@@ -134,7 +134,7 @@ export function putMandate(deps: { readonly store: RulesStore; readonly clock: C
         } as const;
       }
       const overall = await tx.newestOverall(current.agentId);
-      const floor = Math.max(now, current.activeFrom, overall?.activeFrom ?? 0);
+      const floor = Math.max(now, current.activeFrom);
       let next;
       try {
         // The id is a placeholder for the checks; the database gives the real one.
@@ -150,8 +150,9 @@ export function putMandate(deps: { readonly store: RulesStore; readonly clock: C
             maxRequestsPerHour: change.maxRequestsPerHour,
           },
           MandateId("pending"),
-          // A version scheduled to start later stays the floor (migration 0007),
-          // whichever currency it is in.
+          // A version scheduled to start later in the same currency stays the
+          // floor (migrations 0007 and 0039); another currency's schedule does not
+          // hold this one back. The number still counts across both.
           instant(floor),
           (overall?.version ?? current.version) + 1,
         );

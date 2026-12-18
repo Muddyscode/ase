@@ -206,11 +206,12 @@ describe("mandates", () => {
       createdAt: NOW,
     });
     const put = putMandate({ store: store(), clock });
-    // m1 is still the newest naira version, so it is not stale.
+    // m1 is still the newest naira version, so it is not stale. It starts now:
+    // the later dollar schedule does not hold a naira change back (0039).
     const out = await put(as("owner"), "m1", change);
     expect(out).toMatchObject({
       kind: "saved",
-      record: { mandate: { version: 3, currency: "NGN", activeFrom: later } },
+      record: { mandate: { version: 3, currency: "NGN", activeFrom: instant(NOW) } },
     });
     // A rule set keeps its currency.
     const usd = { ...change, currency: "USD" as const };

@@ -159,7 +159,8 @@ describe("the approvals inbox", () => {
   it("shows each person what they can approve now, and nobody else has one", async () => {
     const small = await held(300_000n);
     const big = await held(900_000_000n);
-    const mine = await held(400_000n, a.approverId);
+    // Only an owner or payer prepares (0039); whoever prepared it can't answer it.
+    const mine = await held(400_000n, a.ownerId);
 
     const ids = async (user: string) => {
       const res = await call(user, "GET", "/v1/approvals");
@@ -168,12 +169,12 @@ describe("the approvals inbox", () => {
       return items.map((i) => i.intentId);
     };
     const owner = await ids(a.ownerId);
-    expect(owner).toEqual(expect.arrayContaining([small, big, mine]));
-    // The approver prepared one, and the owner answers first above the ladder.
+    expect(owner).toEqual(expect.arrayContaining([small, big]));
+    expect(owner).not.toContain(mine);
+    // The owner answers first above the ladder.
     const approver = await ids(a.approverId);
-    expect(approver).toContain(small);
+    expect(approver).toEqual(expect.arrayContaining([small, mine]));
     expect(approver).not.toContain(big);
-    expect(approver).not.toContain(mine);
 
     const res = await call(a.ownerId, "GET", "/v1/approvals");
     const item = v1.approvalsResponse.parse(await res.json()).items.find((i) => i.intentId === big);
