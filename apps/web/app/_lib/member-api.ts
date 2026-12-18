@@ -31,7 +31,7 @@ import {
 } from "@ase/contracts";
 import { connection } from "next/server";
 import { cache } from "react";
-import type { z } from "zod";
+import { z } from "zod";
 import { readConfig, type DashboardConfig } from "./settings";
 import { supabaseServer } from "./supabase-server";
 
@@ -244,6 +244,12 @@ export const adminApi = {
 };
 
 export type WorkspaceResponse = z.infer<typeof v1.workspaceResponse>;
+export type MemberItem = z.infer<typeof v1.memberItem>;
+export type InvitationsResponse = z.infer<typeof v1.invitationsResponse>;
+export type InvitationItem = z.infer<typeof v1.invitationItem>;
+
+/** A 204 answer: the body is empty, which reads as null. */
+const NO_CONTENT = z.null();
 export type CreateInvitationResponse = z.infer<typeof v1.createInvitationResponse>;
 export type InvitationBody = z.input<typeof v1.createInvitationRequest>;
 
@@ -289,6 +295,44 @@ export const workspaceApi = {
     call(v1.approvalsResponse, "/approvals", { workspaceId }),
   payees: (workspaceId: string): Promise<ApiResult<v1.PayeesResponse>> =>
     call(v1.payeesResponse, "/payees", { workspaceId }),
+  /** Owners and payers. The bank's name check runs before anything is saved. */
+  addPayee: (
+    workspaceId: string,
+    body: z.input<typeof v1.createPayeeRequest>,
+  ): Promise<ApiResult<v1.PayeeItem>> =>
+    call(v1.payeeItem, "/payees", { method: "POST", body, workspaceId }),
+  /** New bank details make a new payee, held for 24 hours (rule 13). */
+  changePayee: (
+    workspaceId: string,
+    payeeId: string,
+    body: z.input<typeof v1.patchPayeeRequest>,
+  ): Promise<ApiResult<v1.PayeeItem>> =>
+    call(v1.payeeItem, `/payees/${encodeURIComponent(payeeId)}`, {
+      method: "PATCH",
+      body,
+      workspaceId,
+    }),
+  /** Screen 49. Anyone in the workspace; only owners see emails. */
+  members: (workspaceId: string): Promise<ApiResult<v1.MembersResponse>> =>
+    call(v1.membersResponse, "/members", { workspaceId }),
+  /** Owners only. The API keeps at least one owner (rule 6) and a household's shape (rule 9). */
+  setMember: (
+    workspaceId: string,
+    userId: string,
+    body: z.input<typeof v1.patchMemberRequest>,
+  ): Promise<ApiResult<MemberItem>> =>
+    call(v1.memberItem, `/members/${encodeURIComponent(userId)}`, {
+      method: "PATCH",
+      body,
+      workspaceId,
+    }),
+  removeMember: (workspaceId: string, userId: string): Promise<ApiResult<null>> =>
+    call(NO_CONTENT, `/members/${encodeURIComponent(userId)}`, { method: "DELETE", workspaceId }),
+  /** Owners only: invitations not yet used. */
+  invitations: (workspaceId: string): Promise<ApiResult<InvitationsResponse>> =>
+    call(v1.invitationsResponse, "/invitations", { workspaceId }),
+  revokeInvitation: (workspaceId: string, id: string): Promise<ApiResult<null>> =>
+    call(NO_CONTENT, `/invitations/${encodeURIComponent(id)}`, { method: "DELETE", workspaceId }),
   /** Owners only (rule 20). The answer is the new pause state. */
   pause: (
     workspaceId: string,
@@ -331,3 +375,12 @@ export const currentWorkspace = cache(
     return workspace.ok ? { workspace: workspace.value, role } : null;
   },
 );
+
+/**
+ * Joining a workspace from an invitation link (rule 10). The person is
+ * signed in but not yet a member, so no workspace is named.
+ */
+export const inviteApi = {
+  accept: (token: string): Promise<ApiResult<z.infer<typeof v1.acceptInvitationResponse>>> =>
+    call(v1.acceptInvitationResponse, "/invitations/accept", { method: "POST", body: { token } }),
+};

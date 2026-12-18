@@ -3,7 +3,7 @@ import { accountApi, workspaceApi } from "../_lib/member-api";
 import "./welcome.css";
 import { WelcomeFlow } from "./WelcomeFlow";
 
-export const metadata = { title: "Welcome · àṣẹ", robots: { index: false, follow: false } };
+export const metadata = { title: "Welcome", robots: { index: false, follow: false } };
 
 /**
  * Onboarding, screens 39 to 45. Only the owner of a workspace that is not

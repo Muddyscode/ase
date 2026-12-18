@@ -1,0 +1,564 @@
+/*
+ * Payees and people: lists of things a person manages, each with a small
+ * form. Same tokens as the dashboard. Motion stays short (120–320ms) and
+ * stops for people who ask for less.
+ */
+
+.mg {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+.mg-head .lede {
+  margin: 0;
+}
+
+.mg-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mg-section > h2,
+.mg-panel-title {
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+
+.mg-panel {
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Lists */
+
+.mg-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mg-card {
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid transparent;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: mg-enter 320ms var(--ease) both;
+  transition:
+    border-color 160ms var(--ease),
+    background-color 160ms var(--ease);
+}
+
+.mg-list > li:nth-child(2) .mg-card,
+.mg-list > .mg-card:nth-child(2) {
+  animation-delay: 40ms;
+}
+
+.mg-list > li:nth-child(3) .mg-card,
+.mg-list > .mg-card:nth-child(3) {
+  animation-delay: 80ms;
+}
+
+.mg-list > li:nth-child(n + 4) .mg-card,
+.mg-list > .mg-card:nth-child(n + 4) {
+  animation-delay: 120ms;
+}
+
+.mg-card:hover {
+  border-color: var(--line);
+}
+
+.mg-card.is-open {
+  border-color: color-mix(in srgb, var(--text) 24%, transparent);
+}
+
+.mg-list--quiet .mg-card {
+  background: transparent;
+  border-color: var(--line);
+}
+
+.mg-card--row,
+.mg-card-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.mg-card--row {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+
+.mg-card-words {
+  flex: 1;
+  min-width: 0;
+}
+
+.mg-card-words p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mg-card-words p + p {
+  margin-top: 2px;
+  font-size: 15px;
+}
+
+.mg-card-title {
+  font-size: 17px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mg-readback strong {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.mg-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.mg-card-action {
+  font-size: 15px;
+}
+
+.mg-card-form {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  animation: mg-appear 240ms var(--ease) both;
+}
+
+.mg-card-error {
+  font-size: 15px;
+}
+
+.mg-avatar {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.mg-avatar svg {
+  width: 20px;
+  height: 20px;
+}
+
+.mg-avatar--person {
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.mg-you {
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
+/* Status and role pills */
+
+.mg-chip,
+.mg-role {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 13px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.mg-chip {
+  --tone: var(--muted);
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+}
+
+.mg-chip--paid {
+  --tone: var(--paid);
+}
+
+.mg-chip--wait {
+  --tone: var(--wait);
+}
+
+.mg-chip--blocked {
+  --tone: var(--blocked);
+}
+
+.mg-chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.mg-chip--wait .mg-chip-dot {
+  animation: mg-pulse 1.8s var(--ease) infinite;
+}
+
+.mg-role {
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+
+.mg-role--owner {
+  border-color: color-mix(in srgb, var(--brass) 60%, transparent);
+  color: var(--brass);
+}
+
+.mg-role--approver {
+  border-color: color-mix(in srgb, var(--wait) 50%, transparent);
+}
+
+.mg-role--developer,
+.mg-role--finance_viewer {
+  color: var(--muted);
+}
+
+/* Forms */
+
+.mg-form-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mg-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mg-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.mg-row > .mg-field {
+  flex: 1 1 180px;
+}
+
+.mg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mg-field--grow {
+  flex-grow: 2;
+}
+
+.mg-field label {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.mg-field input,
+.mg-field select {
+  width: 100%;
+  min-height: 48px;
+  font: inherit;
+  font-size: 17px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 14px;
+  outline: none;
+  transition:
+    border-color 160ms var(--ease),
+    box-shadow 160ms var(--ease);
+}
+
+.mg-field input.mono {
+  font-size: 17px;
+  letter-spacing: 0.04em;
+}
+
+.mg-field select {
+  appearance: none;
+  padding-right: 40px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 20px) 50%,
+    calc(100% - 15px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+.mg-field input:hover,
+.mg-field select:hover {
+  border-color: color-mix(in srgb, var(--text) 30%, transparent);
+}
+
+.mg-field input:focus-visible,
+.mg-field select:focus-visible {
+  border-color: var(--text);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.mg-field input[aria-invalid="true"],
+.mg-field select[aria-invalid="true"] {
+  border-color: var(--vermilion);
+  animation: mg-nudge 280ms var(--ease);
+}
+
+.mg-field .form-error {
+  font-size: 14px;
+}
+
+.mg-money {
+  position: relative;
+}
+
+.mg-money > span {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.mg-money input {
+  padding-left: 32px;
+}
+
+.mg-hint {
+  margin: 0;
+  font-size: 15px;
+  min-height: 1.4em;
+}
+
+.mg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.mg-appear {
+  animation: mg-appear 240ms var(--ease) both;
+}
+
+/* Done, and a link to hand over */
+
+.mg-saved {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  border-radius: var(--radius);
+  padding: 16px;
+  background: color-mix(in srgb, var(--paid) 10%, var(--surface));
+  animation: mg-appear 280ms var(--ease) both;
+}
+
+.mg-saved p {
+  margin: 0;
+}
+
+.mg-saved p + p,
+.mg-saved p + .mg-link,
+.mg-saved .mg-link + p,
+.mg-saved p + .link-button {
+  margin-top: 8px;
+}
+
+.mg-saved-mark {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--paid);
+  color: var(--bg);
+  animation: mg-pop 320ms var(--spring) both;
+}
+
+.mg-saved-mark svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.4;
+}
+
+.mg-saved-mark path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: mg-draw 320ms var(--ease) 120ms forwards;
+}
+
+.mg-link-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.mg-link {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.mg-link code {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.mg-confirm p {
+  margin: 0 0 12px;
+}
+
+.mg-danger-link:hover {
+  color: var(--blocked);
+}
+
+.button--danger {
+  background: var(--blocked);
+  color: #fff;
+}
+
+.button--danger::before {
+  background: color-mix(in srgb, var(--blocked) 80%, #000);
+}
+
+/* Nothing here yet */
+
+.mg-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 32px 0;
+  color: var(--muted);
+}
+
+.mg-empty p {
+  margin: 0;
+  max-width: 44ch;
+}
+
+.mg-empty-icon {
+  width: 32px;
+  height: 32px;
+  color: var(--brass);
+  animation: mg-float 3.2s var(--ease) infinite alternate;
+}
+
+@keyframes mg-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes mg-appear {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes mg-pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+
+@keyframes mg-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes mg-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes mg-nudge {
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}
+
+@keyframes mg-float {
+  to {
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mg-card,
+  .mg-card-form,
+  .mg-appear,
+  .mg-saved,
+  .mg-saved-mark,
+  .mg-chip--wait .mg-chip-dot,
+  .mg-empty-icon,
+  .mg-field input[aria-invalid="true"],
+  .mg-field select[aria-invalid="true"] {
+    animation: none;
+  }
+
+  .mg-saved-mark path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+
+  .mg-card,
+  .mg-field input,
+  .mg-field select {
+    transition: none;
+  }
+}

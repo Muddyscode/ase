@@ -7,6 +7,7 @@ describe("safeNext: only paths inside the dashboard", () => {
     ["/app", "/app"],
     ["/app/intents/1", "/app/intents/1"],
     ["/app?x=1", "/app?x=1"],
+    ["/invite", "/invite"],
   ])("%s -> %s", (raw, out) => {
     expect(safeNext(raw)).toBe(out);
   });
@@ -20,6 +21,9 @@ describe("safeNext: only paths inside the dashboard", () => {
     "/sign-in",
     "/app\\..\\x",
     "javascript:alert(1)",
+    "/invite/x",
+    "/invite?next=//evil.example",
+    "/invited",
   ])("refuses %s", (raw) => {
     expect(safeNext(raw)).toBe("/app");
   });

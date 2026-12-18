@@ -14,7 +14,7 @@ import "./_shell/shell.css";
 export const metadata = { title: "àṣẹ", robots: { index: false, follow: false } };
 
 /** What search finds before anyone types: the pages, then what you can do. */
-function fixedSearch(isOwner: boolean, isOperator: boolean): SearchItem[] {
+function fixedSearch(isOwner: boolean, isOperator: boolean, managesPayees: boolean): SearchItem[] {
   const page = (id: string, title: string, detail: string, href: string, words = "") => ({
     id,
     group: "Pages" as const,
@@ -28,8 +28,16 @@ function fixedSearch(isOwner: boolean, isOperator: boolean): SearchItem[] {
     page("home", "Home", "What needs you today", "/app", "inbox approvals"),
     page("receipts", "Receipts", "Every payment the agent made", "/app/receipts", "paid history"),
     page("notifications", "Notifications", "Notices and what reaches you", "/app/notifications"),
+    page("people", "People", "Who is in this workspace", "/app/people", "team invite role member"),
     page("developers", "Developers", "Keys and the agent's access", "/app/developers", "api key"),
   ];
+  if (managesPayees) {
+    items.splice(
+      2,
+      0,
+      page("payees", "Payees", "Who you pay, checked with the bank", "/app/payees", "bank account"),
+    );
+  }
   if (isOperator) items.push(page("admin", "Admin", "Operator tools", "/app/admin"));
   if (isOwner) {
     items.push({
@@ -62,6 +70,8 @@ export default async function DashboardLayout({ children }: { children: ReactNod
 
   const current = await currentWorkspace();
   const isOwner = current?.role === "owner";
+  // Rule 5: owners and payers manage payees. The API enforces it.
+  const managesPayees = isOwner || current?.role === "payer";
   // One notice is enough: the answer carries the unread count.
   const notices =
     current === null ? null : await workspaceApi.notifications(current.workspace.id, 1);
@@ -76,6 +86,8 @@ export default async function DashboardLayout({ children }: { children: ReactNod
         <nav aria-label="Dashboard">
           {member && <Link href="/app">Home</Link>}
           {member && <Link href="/app/receipts">Receipts</Link>}
+          {managesPayees && <Link href="/app/payees">Payees</Link>}
+          {member && <Link href="/app/people">People</Link>}
           {member && <Link href="/app/developers">Developers</Link>}
           {operator && <Link href="/app/admin">Admin</Link>}
         </nav>
@@ -88,7 +100,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
               nowMs={Date.now()}
             />
           )}
-          {member && <Search fixed={fixedSearch(isOwner, operator)} />}
+          {member && <Search fixed={fixedSearch(isOwner, operator, managesPayees)} />}
           {current !== null && (
             <Link
               href="/app/notifications"

@@ -46,6 +46,8 @@ function first(env: Readonly<Record<string, string | undefined>>, ...names: stri
  */
 export function safeNext(raw: string | null | undefined): string {
   if (raw === null || raw === undefined) return "/app";
+  // The invitation page, so someone signing in to accept comes back to it.
+  if (raw === "/invite") return raw;
   if (!/^\/app(?:[/?#]|$)/.test(raw)) return "/app";
   if (raw.includes("//") || raw.includes("\\")) return "/app";
   return raw;
