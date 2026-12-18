@@ -510,10 +510,20 @@ export const notificationsResponse = page(notificationItem).extend({
   unread: z.number().int().min(0),
 });
 
+export type NotificationItem = z.infer<typeof notificationItem>;
+export type NotificationsResponse = z.infer<typeof notificationsResponse>;
+
 export const markReadRequest = z.union([
   z.strictObject({ ids: z.array(z.uuid()).min(1).max(50) }),
   z.strictObject({ all: z.literal(true) }),
 ]);
+export type MarkReadRequest = z.infer<typeof markReadRequest>;
+/** How many this call marked, and how many are still unread. */
+export const markReadResponse = z.object({
+  marked: z.number().int().min(0),
+  unread: z.number().int().min(0),
+});
+export type MarkReadResponse = z.infer<typeof markReadResponse>;
 
 export const notificationPreferences = z.strictObject({
   approvalsWaiting: z.boolean(),
