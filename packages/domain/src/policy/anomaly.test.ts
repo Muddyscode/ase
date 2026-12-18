@@ -105,3 +105,32 @@ it("skippedAnomalies passes all three and marks them unchecked", () => {
   expect(r.checks.map((c) => c.rule)).toEqual(ANOMALY_CHECKS);
   expect(r.checks.every((c) => c.outcome === "pass" && c.details["checked"] === false)).toBe(true);
 });
+
+describe("a repeating payment approved at setup", () => {
+  it("answers the first-payment check, and nothing else", () => {
+    const first = evaluateAnomalies({
+      amount: usd(5_000n),
+      priorAmounts: [],
+      duplicatesInWindow: 0,
+      approvedAtSetup: true,
+    });
+    expect(first.outcome).toBe("approve");
+    expect(first.checks[2]?.details).toEqual({ first_payment: true, approved_at_setup: true });
+
+    const duplicate = evaluateAnomalies({
+      amount: usd(5_000n),
+      priorAmounts: [],
+      duplicatesInWindow: 1,
+      approvedAtSetup: true,
+    });
+    expect(duplicate.outcome).toBe("review");
+
+    const spike = evaluateAnomalies({
+      amount: usd(50_000n),
+      priorAmounts: [usd(1_000n), usd(1_000n), usd(1_000n)],
+      duplicatesInWindow: 0,
+      approvedAtSetup: true,
+    });
+    expect(spike.checks[0]?.outcome).toBe("review");
+  });
+});

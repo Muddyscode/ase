@@ -1,18 +1,26 @@
 /**
- * Repeating payments over Postgres (migration 0042). The triggers there
- * check every rule again: who may set up or answer, which moves are allowed,
- * that terms are never edited and that nothing is deleted.
+ * Repeating payments over Postgres (migrations 0042 and 0043). The triggers
+ * there check every rule again: who may set up or answer, which moves are
+ * allowed, that terms are never edited and that nothing is deleted. The
+ * runner claims due payments across workspaces through 0043's
+ * security-definer function, then works inside each workspace as ase_app.
  */
 import type {
+  ClaimedRepeating,
   DateAmount,
   MemberRole,
+  OpenRun,
+  OpenRunState,
   RepeatingPayee,
   RepeatingRecord,
   RepeatingStore,
   RepeatingTransaction,
+  RunnerStore,
+  RunnerTransaction,
   StoredTerms,
   TermsState,
 } from "@ase/application";
+import { AgentId, WorkspaceId } from "@ase/domain";
 import type {
   AmountKind,
   GivenAnswer,
@@ -24,7 +32,7 @@ import type {
   RepeatingStatus,
 } from "@ase/domain";
 import { approvalsScope } from "./approvals-store";
-import { ms, toInstant } from "./intent-store";
+import { at, ms, toInstant } from "./intent-store";
 import type { Database, Sql } from "./sql";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -329,6 +337,238 @@ export function postgresRepeatingStore(db: Database): RepeatingStore {
       return db.transaction(async (sql) => {
         await approvalsScope(sql, workspaceId);
         return fn(transaction(sql, workspaceId));
+      });
+    },
+  };
+}
+
+interface OpenRunRow {
+  id: string;
+  due_on: LocalDay;
+  state: OpenRunState;
+  amount_minor: string | null;
+  attempts: number;
+  first_ms: string | null;
+  next_ms: string | null;
+  terms_id: string;
+  rail: RepeatingRail;
+  payee_id: string;
+  amount_kind: AmountKind;
+  terms_amount_minor: string;
+  ceiling_minor: string | null;
+  proposed_by: string;
+  intent_id: string | null;
+  intent_status: string | null;
+  failure_code: string | null;
+}
+
+function runnerTransaction(sql: Sql, workspaceId: string): RunnerTransaction {
+  const base = transaction(sql, workspaceId);
+  return {
+    find: (id, lock) => base.find(id, lock),
+    answerer: (userId) => base.answerer(userId),
+    setStatus: (id, status, reason, reset) => base.setStatus(id, status, reason, reset),
+
+    async desk() {
+      const rows = await sql.query<{ id: string }>(
+        `select id::text from public.agents where workspace_id = $1 and is_desk limit 1`,
+        [workspaceId],
+      );
+      return rows[0] === undefined ? null : AgentId(rows[0].id);
+    },
+
+    async openRun(repeatingId) {
+      const rows = await sql.query<OpenRunRow>(
+        `select r.id::text, ${day("r.due_on")} as due_on, r.state, r.amount_minor::text,
+                r.attempts,
+                case when r.first_attempt_at is null then null else ${ms("r.first_attempt_at")} end
+                  as first_ms,
+                case when r.next_attempt_at is null then null else ${ms("r.next_attempt_at")} end
+                  as next_ms,
+                t.id::text as terms_id, t.rail, t.payee_id::text, t.amount_kind,
+                t.amount_minor::text as terms_amount_minor, t.ceiling_minor::text,
+                t.proposed_by::text,
+                i.id::text as intent_id, i.status as intent_status, f.code as failure_code
+         from public.repeating_payment_runs r
+         join public.repeating_payment_terms t
+           on t.workspace_id = r.workspace_id and t.id = r.terms_id
+         left join lateral (
+           select a.intent_id from public.repeating_payment_attempts a
+           where a.workspace_id = r.workspace_id and a.run_id = r.id
+           order by a.attempt_no desc limit 1
+         ) last on true
+         left join public.spend_intents i
+           on i.workspace_id = r.workspace_id and i.id = last.intent_id
+         left join public.intent_failures f
+           on f.workspace_id = r.workspace_id and f.intent_id = i.id
+         where r.workspace_id = $1 and r.repeating_id = $2
+           and r.state in ('upcoming', 'paying', 'retry_wait')
+         order by r.due_on limit 1`,
+        [workspaceId, repeatingId],
+      );
+      const r = rows[0];
+      if (r === undefined) return null;
+      const run: OpenRun = {
+        id: r.id,
+        dueOn: r.due_on,
+        state: r.state,
+        amountMinor: r.amount_minor === null ? null : BigInt(r.amount_minor),
+        attempts: r.attempts,
+        firstAttemptAt: r.first_ms === null ? null : toInstant(r.first_ms),
+        nextAttemptAt: r.next_ms === null ? null : toInstant(r.next_ms),
+        terms: {
+          id: r.terms_id,
+          rail: r.rail,
+          payeeId: r.payee_id,
+          amountKind: r.amount_kind,
+          amountMinor: BigInt(r.terms_amount_minor),
+          ceilingMinor: r.ceiling_minor === null ? null : BigInt(r.ceiling_minor),
+          proposedBy: r.proposed_by,
+        },
+        lastIntent:
+          r.intent_id === null || r.intent_status === null
+            ? null
+            : { id: r.intent_id, status: r.intent_status, failureCode: r.failure_code },
+      };
+      return run;
+    },
+
+    async lastDue(repeatingId) {
+      const rows = await sql.query<{ due_on: LocalDay }>(
+        `select ${day("max(r.due_on)")} as due_on from public.repeating_payment_runs r
+         where r.workspace_id = $1 and r.repeating_id = $2`,
+        [workspaceId, repeatingId],
+      );
+      return rows[0]?.due_on ?? null;
+    },
+
+    async dateAmount(repeatingId, dueOn) {
+      const rows = await sql.query<{ amount_minor: string }>(
+        `select d.amount_minor::text from public.repeating_payment_date_amounts d
+         where d.workspace_id = $1 and d.repeating_id = $2 and d.due_on = $3::date
+         order by d.created_at desc, d.id desc limit 1`,
+        [workspaceId, repeatingId, dueOn],
+      );
+      return rows[0] === undefined ? null : BigInt(rows[0].amount_minor);
+    },
+
+    async intentByKey(desk, key) {
+      const rows = await sql.query<{ id: string }>(
+        `select id::text from public.spend_intents
+         where workspace_id = $1 and agent_id = $2 and idempotency_key = $3`,
+        [workspaceId, desk, key],
+      );
+      return rows[0]?.id ?? null;
+    },
+
+    async addRun({ repeatingId, termsId, dueOn, amountMinor }) {
+      const rows = await sql.query<{ id: string }>(
+        `insert into public.repeating_payment_runs
+           (workspace_id, repeating_id, terms_id, due_on, amount_minor, state)
+         values ($1, $2, $3, $4::date, $5::bigint, 'upcoming') returning id::text`,
+        [workspaceId, repeatingId, termsId, dueOn, String(amountMinor)],
+      );
+      return rows[0]!.id;
+    },
+
+    async updateRun(runId, u) {
+      const has = (v: unknown) => v !== undefined;
+      await sql.query(
+        `update public.repeating_payment_runs set
+           state = $3,
+           amount_minor = case when $4 then $5::bigint else amount_minor end,
+           attempts = case when $6 then $7::smallint else attempts end,
+           first_attempt_at = case when $8 then ${at("$9")} else first_attempt_at end,
+           next_attempt_at = case when $10 then
+${at("$11")} else next_attempt_at end,
+           failure_code = case when $12 then $13 else failure_code end
+         where workspace_id = $1 and id = $2`,
+        [
+          workspaceId,
+          runId,
+          u.state,
+          has(u.amountMinor),
+          u.amountMinor === undefined ? null : String(u.amountMinor),
+          has(u.attempts),
+          u.attempts ?? null,
+          has(u.firstAttemptAt),
+          u.firstAttemptAt === undefined ? null : String(u.firstAttemptAt),
+          has(u.nextAttemptAt),
+          u.nextAttemptAt === undefined || u.nextAttemptAt === null
+            ? null
+            : String(u.nextAttemptAt),
+          has(u.failureCode),
+          u.failureCode ?? null,
+        ],
+      );
+    },
+
+    async addAttempt(runId, attemptNo) {
+      await sql.query(
+        `insert into public.repeating_payment_attempts (workspace_id, run_id, attempt_no)
+         values ($1, $2, $3)`,
+        [workspaceId, runId, attemptNo],
+      );
+    },
+
+    async linkAttempt(runId, attemptNo, intentId) {
+      await sql.query(
+        `update public.repeating_payment_attempts set intent_id = $4
+         where workspace_id = $1 and run_id = $2 and attempt_no = $3 and intent_id is null`,
+        [workspaceId, runId, attemptNo, intentId],
+      );
+    },
+
+    async setCounters(repeatingId, paidCount, failuresInRow) {
+      await sql.query(
+        `update public.repeating_payments set paid_count = $3, failures_in_row = $4
+         where workspace_id = $1 and id = $2`,
+        [workspaceId, repeatingId, paidCount, failuresInRow],
+      );
+    },
+
+    async notify(repeatingId, title, body) {
+      await sql.query(`select app.notify_repeating($1, $2, $3)`, [repeatingId, title, body]);
+    },
+
+    async release(repeatingId, next, seen) {
+      await sql.query(`select app.release_repeating($1, ${at("$2")}, ${at("$3")})`, [
+        repeatingId,
+        next === null ? null : String(next),
+        seen === null ? null : String(seen),
+      ]);
+    },
+  };
+}
+
+/**
+ * The runner's store. `claim` runs outside any workspace through 0043's
+ * function; everything else runs in one workspace as ase_app under RLS.
+ */
+export function postgresRepeatingRunnerStore(db: Database): RunnerStore {
+  return {
+    async claim(limit, leaseMs, now) {
+      const rows = await db.query<{
+        id: string;
+        workspace_id: string;
+        seen_ms: string | null;
+      }>(
+        `select c.id::text, c.workspace_id::text,
+                case when c.seen_next_run_at is null then null
+                     else ${ms("c.seen_next_run_at")} end as seen_ms
+         from app.claim_repeating($1, $2, ${at("$3")}) c`,
+        [limit, leaseMs, String(now)],
+      );
+      return rows.map((r): ClaimedRepeating => ({
+        id: r.id,
+        workspaceId: WorkspaceId(r.workspace_id),
+        seenNextRunAt: r.seen_ms === null ? null : toInstant(r.seen_ms),
+      }));
+    },
+    inWorkspace(workspaceId, fn) {
+      return db.transaction(async (sql) => {
+        await approvalsScope(sql, workspaceId);
+        return fn(runnerTransaction(sql, workspaceId));
       });
     },
   };

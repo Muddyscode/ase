@@ -63,6 +63,7 @@ const notice = (id: string, at: number, userId = "me"): Row => ({
   title: "News",
   body: "Something new",
   intentId: null,
+  repeatingId: null,
   createdAt: instant(at),
   readAt: null,
 });
@@ -107,12 +108,14 @@ describe("notices", () => {
       dailySummary: true,
       paymentProblems: true,
       productNews: false,
+      repeatingPayments: true,
     });
     const next = {
       approvalsWaiting: true,
       dailySummary: false,
       paymentProblems: true,
       productNews: true,
+      repeatingPayments: false,
     };
     expect(await setNoticePreferences(store)(me, next)).toEqual(next);
     expect(await getNoticePreferences(store)(me)).toEqual(next);

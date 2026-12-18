@@ -101,6 +101,11 @@ export interface StoredIntent {
   /** Card intents: the locked quote, or else the newest. null if never quoted. */
   readonly fx: StoredQuote | null;
   readonly createdAt: Instant;
+  /**
+   * A repeating payment's standing approval, in the intent's currency (0043):
+   * it replaces the approval threshold for this one payment. None otherwise.
+   */
+  readonly standingApproval?: Money | null;
 }
 
 export interface NewIntent {
@@ -126,6 +131,8 @@ export interface NewIntent {
   readonly apiKeyId?: string | null;
   /** The person who prepared it on the payments desk (0028). None for an agent's own payment. */
   readonly preparedBy?: string | null;
+  /** A repeating payment's standing approval (0043). Only with preparedBy. */
+  readonly standingApproval?: Money | null;
 }
 
 /** Where a payment goes: a card merchant, or a saved payee. */

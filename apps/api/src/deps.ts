@@ -34,6 +34,7 @@ import {
   postgresPublicKeyRequests,
   postgresNoticesStore,
   postgresPayeesStore,
+  postgresRepeatingRunnerStore,
   postgresRepeatingStore,
   postgresWebhookOutbox,
   postgresWebhooksStore,
@@ -74,6 +75,7 @@ import {
   listRepeating,
   pauseRepeating,
   resumeRepeating,
+  runRepeating,
   setDateAmount,
   setUpRepeating,
   stopRepeating,
@@ -135,6 +137,7 @@ import {
   memberAction,
   relockFxQuote,
   type ExpiryReport,
+  type RunnerReport,
   type MemberStore,
   type TokenVerifier,
   getBudget,
@@ -308,6 +311,8 @@ export interface RepeatingRouteDeps {
   readonly pause: ReturnType<typeof pauseRepeating>;
   readonly resume: ReturnType<typeof resumeRepeating>;
   readonly stop: ReturnType<typeof stopRepeating>;
+  /** The worker tick's part: remind, pay and settle each date (migration 0043). */
+  readonly run: () => Promise<RunnerReport>;
 }
 
 export interface PayeesDeps {
@@ -551,6 +556,20 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         pause: pauseRepeating(r),
         resume: resumeRepeating(r),
         stop: stopRepeating(r),
+        run: runRepeating({
+          store: postgresRepeatingRunnerStore(db),
+          clock,
+          submit,
+          hasher: nodeKeyHasher,
+          onError: (repeatingId, error) =>
+            console.error(
+              JSON.stringify({
+                event: "repeating_failed",
+                repeatingId,
+                error: error instanceof Error ? error.message : String(error),
+              }),
+            ),
+        }),
       };
     })(),
     notices: (() => {

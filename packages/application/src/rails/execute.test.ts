@@ -14,6 +14,7 @@ import { authoriseCardCharge } from "./authorise-card-charge";
 import {
   CONFIRM_GIVE_UP_MS,
   NOT_FOUND_TRUSTED_AFTER_MS,
+  PAYOUT_REFUSED,
   SWEEP_DELAYS_MS,
   closeCard,
   confirmPayout,
@@ -45,7 +46,7 @@ const RATE = 160_000_000_000n;
 const TRANSFER_NGN = 25_000_00n;
 
 /** What the fake did when asked. "lost" means it acted but the answer never came back. */
-type Act = "ok" | "fail" | "lost" | "silent" | "throw" | "hang";
+type Act = "ok" | "fail" | "lost" | "silent" | "throw" | "hang" | "refuse";
 
 /** A card issuer whose next answers the test scripts, and that keeps its own truth. */
 function fakeIssuer(id: string, script: Act[] = []) {
@@ -80,6 +81,8 @@ function fakeIssuer(id: string, script: Act[] = []) {
         }
         case "fail":
           return { status: "failed", retryable: true, reason: "issuer said no" };
+        case "refuse":
+          return { status: "failed", retryable: false, reason: "issuer refused" };
         case "lost":
           issue(key, req);
           adapter.created++;
@@ -132,6 +135,8 @@ function fakeTransfers(id: string, script: Act[] = []) {
           return { status: "succeeded", providerRef: sent.get(req.reference) ?? null };
         case "fail":
           return { status: "failed", retryable: true, reason: "bank offline" };
+        case "refuse":
+          return { status: "failed", retryable: false, reason: "account closed" };
         case "lost":
           sent.set(req.reference, `${id}-ref-${sent.size + 1}`);
           return { status: "unknown" };
@@ -422,6 +427,19 @@ describe("executeIntent, transfers", () => {
     expect(status(PAYOUT)).toBe("settled");
     expect(q.moved()).toBe(1);
     expect(mem.state.attempts.map((a) => a.status)).toEqual(["failed", "succeeded"]);
+  });
+
+  it("a refusal is the same at every provider: it fails at once, marked refused", async () => {
+    const p = fakeTransfers("apay", ["refuse"]);
+    const q = fakeTransfers("bpay");
+    mem.approve(transferIntent(), clock.now());
+    await executeIntent(deps([], [p, q]), WS, PAYOUT);
+    expect(status(PAYOUT)).toBe("failed");
+    expect(failure(PAYOUT)).toBe(PAYOUT_REFUSED);
+    expect(q.sends).toBe(0);
+    expect(wallet()).toBe(NAIRA_TOPUP);
+    expect(hold()).toBe(0n);
+    ledgerBalances();
   });
 
   it("an unanswered transfer waits, then goes to a person after 30 minutes, holding the money", async () => {

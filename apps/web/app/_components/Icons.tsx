@@ -107,6 +107,18 @@ export function BellIcon({ className = "" }: { className?: string }) {
   );
 }
 
+/** Two arrows chasing each other: a payment that repeats. */
+export function RepeatIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <path d="M5 11a7 7 0 0 1 12-4.9L19 8" />
+      <path d="M19 4v4h-4" />
+      <path d="M19 13a7 7 0 0 1-12 4.9L5 16" />
+      <path d="M5 20v-4h4" />
+    </svg>
+  );
+}
+
 export function SearchIcon({ className = "" }: { className?: string }) {
   return (
     <svg {...common} className={className}>

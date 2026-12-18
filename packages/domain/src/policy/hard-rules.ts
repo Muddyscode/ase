@@ -112,6 +112,14 @@ export interface HardRuleInput {
   readonly payee: Payee | null;
   readonly usage: Usage;
   readonly now: Instant;
+  /**
+   * The most a person already approved for this exact payment: a repeating
+   * payment's approved terms (rules 3 and 5 of the repeating payment rules).
+   * It replaces the approval threshold: up to it the payment passes, above it
+   * a person approves even below the threshold. Every other rule still
+   * applies. Omitted or null: no standing approval.
+   */
+  readonly standingApproval?: Money | null;
 }
 
 /** The request itself is unusable: refused before any rule runs. */
@@ -386,10 +394,31 @@ function checkTimeWindow({ now }: HardRuleInput, m: Mandate): CheckResult {
   return pass("time_window", "Inside the allowed hours.", details);
 }
 
-function checkThreshold({ request }: HardRuleInput, m: Mandate): CheckResult {
+function checkThreshold({ request, standingApproval }: HardRuleInput, m: Mandate): CheckResult {
   if (request.amount.currency !== m.currency)
     return wrongCurrency("approval_threshold", m, request.amount);
   const details = { amount: money(request.amount), threshold: money(m.approvalThreshold) };
+  const standing = standingApproval ?? null;
+  // A repeating payment: what a person approved replaces the threshold, both
+  // ways. Up to it, no one is asked again (rule 3); above it, a person is,
+  // even below the threshold (rule 5).
+  if (standing !== null && standing.currency === request.amount.currency) {
+    const withStanding = { ...details, standing_approval: money(standing) };
+    if (request.amount.greaterThan(standing)) {
+      return fail(
+        "approval_threshold",
+        "review",
+        "over_approval_threshold",
+        "Above the amount approved for this repeating payment; a person must approve.",
+        withStanding,
+      );
+    }
+    return pass(
+      "approval_threshold",
+      "Within the amount a person approved for this repeating payment.",
+      withStanding,
+    );
+  }
   if (request.amount.greaterThan(m.approvalThreshold)) {
     return fail(
       "approval_threshold",
