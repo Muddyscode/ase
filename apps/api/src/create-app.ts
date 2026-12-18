@@ -12,9 +12,13 @@ import { intentRoutes } from "./v1/intents.js";
 import { memberRoutes } from "./v1/member.js";
 import { receiptRoutes } from "./v1/receipts.js";
 import { webhookRoutes } from "./v1/webhooks.js";
+import { meRoutes, workspaceRoutes } from "./v1/workspace.js";
 
 /** lock_not_available, query_canceled, too_many_connections. */
 const RETRYABLE_PG_CODES = new Set(["55P03", "57014", "53300"]);
+
+/** undefined_function, undefined_table, undefined_column. */
+const MISSING_SCHEMA_PG_CODES = new Set(["42883", "42P01", "42703"]);
 
 /** The SQLSTATE on a Postgres error from postgres.js or PGlite, else "". */
 function pgCode(error: unknown): string {
@@ -49,6 +53,8 @@ export function createApp(deps?: ApiDeps, tickSecret: string | null = null): Hon
     app.route("/v1/account", accountRoutes(deps));
     app.route("/v1/admin", adminRoutes(deps));
     app.route("/v1", agentRoutes(deps));
+    app.route("/v1", meRoutes(deps));
+    app.route("/v1", workspaceRoutes(deps));
     app.route("/internal/worker", workerRoutes(deps, tickSecret));
   }
 
@@ -61,6 +67,11 @@ export function createApp(deps?: ApiDeps, tickSecret: string | null = null): Hon
     if (RETRYABLE_PG_CODES.has(pgCode(error))) {
       c.header("Retry-After", "1");
       return fail(c, 503, "unavailable", "Busy. Retry with the same Idempotency-Key.");
+    }
+    // A route whose database update is not applied yet (ADR 0018,
+    // assumption 4): undefined_function, undefined_table, undefined_column.
+    if (MISSING_SCHEMA_PG_CODES.has(pgCode(error))) {
+      return fail(c, 503, "unavailable", "This feature needs a database update.");
     }
     // The client learns only an id; the details stay in our logs.
     const requestId = randomUUID();
