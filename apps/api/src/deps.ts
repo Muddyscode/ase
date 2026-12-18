@@ -27,6 +27,7 @@ import {
   postgresRulesStore,
   postgresApprovalsStore,
   postgresPaymentsStore,
+  postgresNoticesStore,
   postgresPayeesStore,
   randomInvitationTokens,
 } from "@ase/adapters";
@@ -49,6 +50,10 @@ import {
   getPayment,
   listPayments,
   listWorkspacePayees,
+  listNotices,
+  markNoticesRead,
+  getNoticePreferences,
+  setNoticePreferences,
   addWorkspacePayee,
   changeWorkspacePayee,
   verifyIntentReceipt,
@@ -131,6 +136,7 @@ export interface ApiDeps {
   readonly approvals: ApprovalsDeps;
   readonly payments: PaymentsDeps;
   readonly payees: PayeesDeps;
+  readonly notices: NoticesDeps;
   /** A key's requests a minute (ADR 0018, 4.1). None: not counted. */
   readonly keyRate?: ReturnType<typeof keyRequestRate>;
   /** The API request log (ADR 0018, section 5). None: nothing is logged. */
@@ -147,6 +153,13 @@ export interface PaymentsDeps {
   readonly list: ReturnType<typeof listPayments>;
   readonly get: ReturnType<typeof getPayment>;
   readonly verify: (member: Member, intentId: string) => ReturnType<typeof verifyIntentReceipt>;
+}
+
+export interface NoticesDeps {
+  readonly list: ReturnType<typeof listNotices>;
+  readonly markRead: ReturnType<typeof markNoticesRead>;
+  readonly preferences: ReturnType<typeof getNoticePreferences>;
+  readonly setPreferences: ReturnType<typeof setNoticePreferences>;
 }
 
 export interface PayeesDeps {
@@ -361,6 +374,15 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         list: listWorkspacePayees({ store, clock }),
         add: addWorkspacePayee({ store, clock, nameCheck }),
         change: changeWorkspacePayee({ store, clock, nameCheck }),
+      };
+    })(),
+    notices: (() => {
+      const store = postgresNoticesStore(db);
+      return {
+        list: listNotices(store),
+        markRead: markNoticesRead(store),
+        preferences: getNoticePreferences(store),
+        setPreferences: setNoticePreferences(store),
       };
     })(),
     keyRate: keyRequestRate({

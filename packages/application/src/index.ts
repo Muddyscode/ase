@@ -276,3 +276,24 @@ export type {
   PayeesStore,
   PayeesTransaction,
 } from "./payees/ports";
+export {
+  MARK_READ_MAX,
+  NOTICES_PAGE_MAX,
+  getNoticePreferences,
+  listNotices,
+  markNoticesRead,
+  setNoticePreferences,
+  type MarkRead,
+  type MarkReadOutcome,
+  type NoticesPage,
+} from "./notices/notices";
+export {
+  DEFAULT_NOTICE_PREFERENCES,
+  NOTICE_KINDS,
+  type NoticeCursor,
+  type NoticeKind,
+  type NoticePreferences,
+  type NoticeRecord,
+  type NoticesStore,
+  type NoticesTransaction,
+} from "./notices/ports";
