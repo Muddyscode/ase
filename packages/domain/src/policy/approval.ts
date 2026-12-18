@@ -52,7 +52,10 @@ export function nextStep(payment: HeldPayment, singleApproverMaxMinor: bigint): 
   const approved = payment.answers.filter((a) => a.answer === "approve").length;
   if (approved >= needed) return { kind: "complete" };
   const step = approved === 0 ? 1 : 2;
-  return { kind: "open", step, ownerOnly: needed === 2 && step === 1 };
+  // With no price yet the size is unknown, so anyone may answer step 1: only
+  // a decline can pass (an approve needs the price), as in the 0023 trigger.
+  const ownerOnly = payment.nairaMinor !== null && needed === 2 && step === 1;
+  return { kind: "open", step, ownerOnly };
 }
 
 export type AnswerRefusal =

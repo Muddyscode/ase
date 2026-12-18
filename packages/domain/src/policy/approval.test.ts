@@ -71,6 +71,13 @@ describe("who may answer a held payment", () => {
 
   it("a dollar payment with no locked price can't be approved; a declined one is over", () => {
     expect(check(pay(null), owner)).toMatchObject({ why: "no_price" });
+    expect(check(pay(null), approver)).toMatchObject({ why: "no_price" });
+    // Its size is unknown, so any approver may turn it down at step 1 (0023).
+    expect(check(pay(null), approver, "decline")).toEqual({
+      kind: "ok",
+      step: 1,
+      completes: false,
+    });
     const declined = pay(1n, { answers: [{ userId: "x", step: 1, answer: "decline" }] });
     expect(check(declined, owner)).toMatchObject({ why: "declined" });
     expect(check(pay(1n), { userId: "p", role: "payer", limitMinor: null })).toMatchObject({
