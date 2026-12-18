@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { accountApi, workspaceApi } from "../_lib/member-api";
+import { signUpHints } from "../_lib/sign-up-hints";
 import "./welcome.css";
 import { WelcomeFlow } from "./WelcomeFlow";
 
@@ -20,5 +21,6 @@ export default async function WelcomePage() {
   if (m.role !== "owner") redirect("/app");
   const w = await workspaceApi.get(m.workspaceId);
   if (w.ok && w.value.onboardedAt !== null) redirect("/app");
-  return <WelcomeFlow />;
+  const hints = await signUpHints();
+  return <WelcomeFlow suggested={hints.kind} />;
 }

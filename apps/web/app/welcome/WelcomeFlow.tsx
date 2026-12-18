@@ -56,7 +56,8 @@ const POWER_ICON: Record<string, () => ReactNode> = {
  * from the spec and the design system while Figma can't be read; to be
  * checked against the frames once it can.
  */
-export function WelcomeFlow() {
+/** `suggested` is what they picked at sign-up, if they did; they can change it. */
+export function WelcomeFlow({ suggested = null }: { suggested?: Audience | null }) {
   const [state, setState] = useState<FlowState>(EMPTY);
   const [tried, setTried] = useState(0);
   const [dir, setDir] = useState<"forward" | "back">("forward");
@@ -68,8 +69,11 @@ export function WelcomeFlow() {
   // Pick up where the person left off. Read after the first paint, so the
   // server's markup and the browser's first render agree.
   useEffect(() => {
-    setState(restore(window.localStorage.getItem(STORAGE_KEY)));
-  }, []);
+    const saved = restore(window.localStorage.getItem(STORAGE_KEY));
+    setState(
+      saved.audience === null && suggested !== null ? chooseAudience(saved, suggested) : saved,
+    );
+  }, [suggested]);
   useEffect(() => {
     if (state !== EMPTY) window.localStorage.setItem(STORAGE_KEY, save(state));
   }, [state]);
