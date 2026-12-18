@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { lagos, meter, rider, WS } from "../test-support/fixtures";
 import { instant } from "../time/instant";
 import {
+  bankChangeHoldEnds,
+  bankDetails,
+  payeeLabel,
   createPayee,
   InvalidPayeeError,
   isPayeeUsable,
@@ -122,5 +125,38 @@ describe("payee rules", () => {
 
   it("keeps the payee and workspace fixtures consistent", () => {
     expect(rider().workspaceId).toBe(WS);
+  });
+});
+
+describe("what a person types for a payee", () => {
+  it("trims the name and keeps it to 100 characters", () => {
+    expect(payeeLabel("  Ada's rider  ")).toBe("Ada's rider");
+    expect(() => payeeLabel("   ")).toThrow(InvalidPayeeError);
+    expect(() => payeeLabel("x".repeat(101))).toThrow(InvalidPayeeError);
+    expect(payeeLabel("x".repeat(100))).toHaveLength(100);
+  });
+
+  it("takes a 3 to 6 digit bank code and a 10 digit account number", () => {
+    expect(bankDetails("058", "0123456789")).toEqual({
+      bankCode: "058",
+      accountNumber: "0123456789",
+    });
+    expect(() => bankDetails("58", "0123456789")).toThrow(InvalidPayeeError);
+    expect(() => bankDetails("058", "123456789")).toThrow(InvalidPayeeError);
+    expect(() => bankDetails("058", 123)).toThrow(InvalidPayeeError);
+  });
+});
+
+describe("bank detail change hold (rule 13)", () => {
+  it("ends the ladder's hours after the change", () => {
+    const at = instant(Date.UTC(2026, 11, 18, 9));
+    expect(bankChangeHoldEnds(at, 24)).toBe(Date.UTC(2026, 11, 19, 9));
+    expect(bankChangeHoldEnds(at, 168)).toBe(Date.UTC(2026, 11, 25, 9));
+  });
+
+  it("refuses hours that are not whole and positive", () => {
+    const at = instant(0);
+    expect(() => bankChangeHoldEnds(at, 0)).toThrow(InvalidPayeeError);
+    expect(() => bankChangeHoldEnds(at, 1.5)).toThrow(InvalidPayeeError);
   });
 });

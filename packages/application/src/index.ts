@@ -257,3 +257,22 @@ export {
   type ReceiptSummary,
 } from "./payments/payments";
 export type { PaymentFilter, PaymentsStore, PaymentsTransaction } from "./payments/ports";
+export {
+  addWorkspacePayee,
+  changeWorkspacePayee,
+  listWorkspacePayees,
+  type ChangePayeeOutcome,
+  type ListWorkspacePayeesOutcome,
+  type ManagePayeesDeps,
+  type PayeeView,
+  type PayeesDeps,
+  type SavePayeeOutcome,
+} from "./payees/payees";
+export type {
+  AccountNameCheck,
+  AddPayeeResult,
+  NewBankPayee,
+  PayeeRecord,
+  PayeesStore,
+  PayeesTransaction,
+} from "./payees/ports";

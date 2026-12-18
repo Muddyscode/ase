@@ -9,7 +9,7 @@
  */
 import { DomainError } from "../errors";
 import type { WorkspaceId } from "../ledger/ids";
-import { isInstant, type Instant } from "../time/instant";
+import { instant, isInstant, type Instant } from "../time/instant";
 
 declare const brand: unique symbol;
 export type PayeeId = string & { readonly [brand]: "PayeeId" };
@@ -116,6 +116,34 @@ export function validTags(field: string, value: unknown, max: number): readonly 
     if (!out.includes(t)) out.push(t);
   }
   return Object.freeze(out);
+}
+
+/** A payee's name as a person types it: trimmed, 1 to 100 characters. */
+export function payeeLabel(value: unknown): string {
+  return text("label", value, MAX_LABEL_LENGTH);
+}
+
+/** A bank code and a 10-digit account number, as a person types them. */
+export function bankDetails(
+  bankCode: unknown,
+  accountNumber: unknown,
+): { readonly bankCode: string; readonly accountNumber: string } {
+  return {
+    bankCode: matches("bankCode", bankCode, BANK_CODE, "3 to 6 digits"),
+    accountNumber: matches("accountNumber", accountNumber, NUBAN, "10 digits"),
+  };
+}
+
+/**
+ * Rule 13 (ADR 0016): new bank details need a person until this instant.
+ * The hold starts when the new payee replaced the old one.
+ */
+export function bankChangeHoldEnds(changedAt: Instant, holdHours: number): Instant {
+  if (!isInstant(changedAt)) fail("changedAt", "must be an instant");
+  if (!Number.isSafeInteger(holdHours) || holdHours < 1) {
+    fail("holdHours", "must be a whole number of hours");
+  }
+  return instant(changedAt + holdHours * 3_600_000);
 }
 
 /** When a payee added at `createdAt` may first be paid. */
