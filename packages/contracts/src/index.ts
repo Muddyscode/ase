@@ -69,6 +69,34 @@ export const submitIntentRequest = z.discriminatedUnion("rail", [
 ]);
 export type SubmitIntentRequest = z.infer<typeof submitIntentRequest>;
 
+/**
+ * POST /v1/payments: a person prepares a payment on the payments desk
+ * (ADR 0018, 4.5). The same rails as an agent's request. The task is
+ * optional: a person's reason is usually enough, and the desk says the rest.
+ */
+const deskCommon = { task: words.optional(), reason: words };
+export const createPaymentRequest = z.discriminatedUnion("rail", [
+  z.strictObject({
+    rail: z.literal("card"),
+    amount: amountIn("USD"),
+    merchant: z.string().min(1).max(253).refine(safeText, "must not contain control characters"),
+    ...deskCommon,
+  }),
+  z.strictObject({
+    rail: z.literal("transfer"),
+    amount: amountIn("NGN"),
+    payeeId: z.uuid(),
+    ...deskCommon,
+  }),
+  z.strictObject({
+    rail: z.literal("bill"),
+    amount: amountIn("NGN"),
+    payeeId: z.uuid(),
+    ...deskCommon,
+  }),
+]);
+export type CreatePaymentRequest = z.infer<typeof createPaymentRequest>;
+
 /** Printable ASCII, 1 to 255 characters. */
 export const idempotencyKey = z.string().regex(/^[\x21-\x7e]{1,255}$/);
 

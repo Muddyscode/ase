@@ -38,10 +38,15 @@ import type {
 } from "../ports";
 
 export interface MemoryWorld {
-  agents: Map<AgentId, AgentState & { workspaceId: WorkspaceId }>;
+  /** `desk` marks the payments desk (migration 0028); absent means an agent. */
+  agents: Map<AgentId, AgentState & { workspaceId: WorkspaceId; desk?: boolean }>;
   mandates: Mandate[];
   payees: Payee[];
-  intents: (StoredIntent & { workspaceId: WorkspaceId; apiKeyId?: string | null })[];
+  intents: (StoredIntent & {
+    workspaceId: WorkspaceId;
+    apiKeyId?: string | null;
+    preparedBy?: string | null;
+  })[];
   intentChecks: (CachedIntentCheck & {
     workspaceId: WorkspaceId;
     questionHash: string;
@@ -140,7 +145,7 @@ export function memoryStore(world: MemoryWorld): IntentStore & FxStore {
           const a = world.agents.get(agentId);
           return Promise.resolve(
             a !== undefined && a.workspaceId === workspaceId
-              ? { id: a.id, status: a.status }
+              ? { id: a.id, status: a.status, desk: a.desk ?? false }
               : null,
           );
         },
@@ -165,9 +170,14 @@ export function memoryStore(world: MemoryWorld): IntentStore & FxStore {
           Promise.resolve(
             view(world.intents.find((i) => i.agentId === agentId && i.idempotencyKey === key)),
           ),
-        mandateInForce: (agentId, now) => {
+        mandateInForce: (agentId, now, currency) => {
           const mine = world.mandates
-            .filter((m) => m.agentId === agentId && m.workspaceId === workspaceId)
+            .filter(
+              (m) =>
+                m.agentId === agentId &&
+                m.workspaceId === workspaceId &&
+                (currency === undefined || m.currency === currency),
+            )
             .sort((x, y) => y.version - x.version);
           return Promise.resolve(mine.find((m) => m.activeFrom <= now) ?? mine[0] ?? null);
         },
@@ -228,6 +238,7 @@ export function memoryStore(world: MemoryWorld): IntentStore & FxStore {
             fx: null,
             createdAt: n.createdAt,
             apiKeyId: n.apiKeyId ?? null,
+            preparedBy: n.preparedBy ?? null,
           };
           world.intents.push(stored);
           if (n.decision !== null)

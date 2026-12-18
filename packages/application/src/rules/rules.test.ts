@@ -65,7 +65,22 @@ function store(): RulesStore {
           { agentId: AGENT, agentName: "Fuel agent", versions: [...versions].reverse() },
         ],
         mandateById: async (id) => versions.find((v) => v.mandate.id === id) ?? null,
-        newestVersion: async () => versions[versions.length - 1]!.mandate.version,
+        newestVersion: async (_agent, currency) =>
+          Math.max(
+            0,
+            ...versions
+              .filter((v) => v.mandate.currency === currency)
+              .map((v) => v.mandate.version),
+          ),
+        newestOverall: async () => {
+          const last = versions.reduce<MandateRecord | null>(
+            (a, v) => (a === null || v.mandate.version > a.mandate.version ? v : a),
+            null,
+          );
+          return last === null
+            ? null
+            : { version: last.mandate.version, activeFrom: last.mandate.activeFrom };
+        },
         addMandate: async (next, allowNight) => {
           const r = {
             mandate: { ...next, id: MandateId(`m${next.version}`) },
@@ -170,5 +185,39 @@ describe("mandates", () => {
     };
     expect((await put(as("owner"), "m2", change)).kind).toBe("revoked");
     expect((await put(as("approver"), "m2", change)).kind).toBe("forbidden");
+  });
+
+  it("keeps one rule set per currency: each edits on its own, numbers count across both", async () => {
+    // A dollar rule set, version 2, that starts later than the naira one.
+    const later = instant(NOW + 3_600_000);
+    versions.push({
+      mandate: {
+        ...first(),
+        id: MandateId("usd2"),
+        version: 2,
+        currency: "USD",
+        periodBudget: Money.of(100_000n, "USD"),
+        singlePaymentCap: Money.of(50_000n, "USD"),
+        approvalThreshold: Money.of(10_000n, "USD"),
+        payees: {},
+        activeFrom: later,
+      },
+      allowNight: false,
+      createdAt: NOW,
+    });
+    const put = putMandate({ store: store(), clock });
+    // m1 is still the newest naira version, so it is not stale.
+    const out = await put(as("owner"), "m1", change);
+    expect(out).toMatchObject({
+      kind: "saved",
+      record: { mandate: { version: 3, currency: "NGN", activeFrom: later } },
+    });
+    // A rule set keeps its currency.
+    const usd = { ...change, currency: "USD" as const };
+    expect(await put(as("owner"), "m3", usd)).toMatchObject({ kind: "invalid", field: "currency" });
+    expect(await put(as("owner"), "usd2", change)).toMatchObject({
+      kind: "invalid",
+      field: "currency",
+    });
   });
 });
