@@ -26,6 +26,7 @@ import {
   postgresTeamStore,
   postgresRulesStore,
   postgresApprovalsStore,
+  postgresPaymentsStore,
   randomInvitationTokens,
 } from "@ase/adapters";
 import {
@@ -44,6 +45,9 @@ import {
   agentKeys,
   answerPayment,
   listApprovals,
+  getPayment,
+  listPayments,
+  verifyIntentReceipt,
   authenticateAgent,
   dailyLimitFrom,
   getAccount,
@@ -78,12 +82,13 @@ import {
   submitSpendIntent,
   type MerchantCheckout,
   type Clock,
+  type Member,
   type ExecutionDeps,
   type FxProvider,
   type IntentChecker,
   type VerifyDeps,
 } from "@ase/application";
-import { instant, type FxUnavailableReason } from "@ase/domain";
+import { IntentId, instant, type FxUnavailableReason } from "@ase/domain";
 import { receiptKeyring, sha256Hex, workerDeps } from "@ase/worker/wiring";
 
 /** A person's own workspace (ADR 0018, 4.2). */
@@ -119,6 +124,7 @@ export interface ApiDeps {
   readonly team: TeamDeps;
   readonly rules: RulesDeps;
   readonly approvals: ApprovalsDeps;
+  readonly payments: PaymentsDeps;
   /** A key's requests a minute (ADR 0018, 4.1). None: not counted. */
   readonly keyRate?: ReturnType<typeof keyRequestRate>;
   /** The API request log (ADR 0018, section 5). None: nothing is logged. */
@@ -129,6 +135,12 @@ export interface ApprovalsDeps {
   readonly list: ReturnType<typeof listApprovals>;
   readonly answer: ReturnType<typeof answerPayment>;
   readonly clock: Clock;
+}
+
+export interface PaymentsDeps {
+  readonly list: ReturnType<typeof listPayments>;
+  readonly get: ReturnType<typeof getPayment>;
+  readonly verify: (member: Member, intentId: string) => ReturnType<typeof verifyIntentReceipt>;
 }
 
 export interface RulesDeps {
@@ -307,6 +319,20 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         list: listApprovals({ store: approvals, clock }),
         answer: answerPayment({ store: approvals, clock, relock: (ws, id) => relock(ws, id) }),
         clock,
+      };
+    })(),
+    payments: (() => {
+      const payments = postgresPaymentsStore(db);
+      return {
+        list: listPayments(payments),
+        get: getPayment({
+          payments,
+          members,
+          execution: execution.store,
+          receiptOf: (ws, id) => receipts.receipts.receiptOf(ws, id),
+        }),
+        verify: (m: Member, id: string) =>
+          verifyIntentReceipt(receipts, m.workspaceId, IntentId(id)),
       };
     })(),
     keyRate: keyRequestRate({

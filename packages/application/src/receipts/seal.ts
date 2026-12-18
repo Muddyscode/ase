@@ -6,6 +6,7 @@ import {
   planEntry,
   receiptHashInput,
   verifyChain,
+  verifyIntentEntries,
   type ChainResult,
   type IntentId,
   type SealedEntry,
@@ -96,6 +97,30 @@ export async function verifyReceiptChain(
     },
     current,
   );
+}
+
+/**
+ * GET /v1/receipts/{intentId}/verify: one payment's entries, checked on
+ * their own (hash, signature, body, receipt then addenda). Not found when
+ * the intent isn't in this workspace. The links between intents are the
+ * whole-chain check's job (verifyReceiptChain).
+ */
+export async function verifyIntentReceipt(
+  deps: VerifyDeps,
+  workspaceId: WorkspaceId,
+  intentId: IntentId,
+): Promise<
+  { readonly kind: "not_found" } | { readonly kind: "checked"; readonly result: ChainResult }
+> {
+  const found = await deps.receipts.receiptOf(workspaceId, intentId);
+  if (found === null) return { kind: "not_found" };
+  return {
+    kind: "checked",
+    result: verifyIntentEntries(workspaceId, intentId, found.entries, {
+      sha256Hex: deps.sha256Hex,
+      verifySignature: (keyId, message, signature) => deps.keys.verify(keyId, message, signature),
+    }),
+  };
 }
 
 export interface WorkspaceVerdict {
