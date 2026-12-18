@@ -9,6 +9,7 @@ import {
   createPayee,
   instant,
   sellMinorFor,
+  type IntentStatus,
   type Mandate,
 } from "@ase/domain";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -325,6 +326,7 @@ describe("SubmitSpendIntent: the API key's per-payment limit (ADR 0018, 4.1)", (
     const r = await submit(card({ key: grant(limit) }));
     expect(r).toEqual({
       kind: "key_limit",
+      window: "payment",
       limitMinor: limit,
       amountMinor: twentyDollarsInNaira(),
     });
@@ -351,6 +353,119 @@ describe("SubmitSpendIntent: the API key's per-payment limit (ADR 0018, 4.1)", (
     const first = await outcomeOf(card({ idempotencyKey: "before-limit", key: grant(null) }));
     const again = await submit(card({ idempotencyKey: "before-limit", key: grant(1n) }));
     expect(again).toEqual({ kind: "replayed", intent: first });
+  });
+});
+
+describe("SubmitSpendIntent: the API key's per-day limit (ADR 0018, 4.1)", () => {
+  const grant = (limitPerDayMinor: bigint | null, keyId = "key_a"): KeyGrant => ({
+    keyId,
+    environment: "live",
+    scopes: ["payments:create"],
+    limitPerPaymentMinor: null,
+    limitPerDayMinor,
+    limitRequestsPerMinute: null,
+  });
+  const twentyDollarsInNaira = () => sellMinorFor(2_000n, fx.rateMicro);
+  // NOW is 12:00 in Lagos on 2 Dec; the Lagos day began at 23:00 UTC on 1 Dec.
+  const LAGOS_MIDNIGHT = instant(Date.UTC(2026, 11, 1, 23, 0));
+
+  /** An earlier payment by a key, straight into the world. */
+  function earlier(
+    amount: Money,
+    over: { status?: IntentStatus; at?: number; keyId?: string | null } = {},
+  ) {
+    const id = IntentId(`earlier_${world.intents.length}`);
+    world.intents.push({
+      id,
+      workspaceId: WS,
+      agentId: AGENT,
+      mandateId: MandateId("m_usd"),
+      idempotencyKey: `earlier-${world.intents.length}`,
+      requestHash: "0".repeat(64),
+      rail: "transfer",
+      amount,
+      merchant: null,
+      payeeId: RIDER,
+      task: "Earlier payment",
+      reason: "Earlier payment",
+      status: over.status ?? "approved",
+      decision: null,
+      fx: null,
+      createdAt: instant(over.at ?? LAGOS_MIDNIGHT),
+      apiKeyId: over.keyId === undefined ? "key_a" : over.keyId,
+    });
+    return id;
+  }
+
+  it("records which key asked", async () => {
+    const intent = await outcomeOf(card({ key: grant(null) }));
+    expect(world.intents.find((i) => i.id === intent.id)?.apiKeyId).toBe("key_a");
+  });
+
+  it("refuses a payment that takes today's total above the limit, and records nothing", async () => {
+    earlier(ngn(50_000n));
+    earlier(ngn(30_000n), { status: "awaiting_approval" });
+    const total = 80_000n + twentyDollarsInNaira();
+    const before = world.intents.length;
+    const r = await submit(card({ key: grant(total - 1n) }));
+    expect(r).toEqual({
+      kind: "key_limit",
+      window: "day",
+      limitMinor: total - 1n,
+      amountMinor: total,
+    });
+    expect(world.intents).toHaveLength(before);
+    expect(checker.calls).toBe(0);
+  });
+
+  it("lets a payment that reaches the limit exactly go on", async () => {
+    earlier(ngn(50_000n));
+    const r = await outcomeOf(card({ key: grant(50_000n + twentyDollarsInNaira()) }));
+    expect(r.status).toBe("approved");
+  });
+
+  it("counts only this key, today in Lagos, and only payments that may still move money", async () => {
+    earlier(ngn(9_000_000n), { at: LAGOS_MIDNIGHT - 1 });
+    earlier(ngn(9_000_000n), { status: "blocked" });
+    earlier(ngn(9_000_000n), { status: "rejected" });
+    earlier(ngn(9_000_000n), { keyId: "key_b" });
+    earlier(ngn(9_000_000n), { keyId: null });
+    const r = await outcomeOf(card({ key: grant(twentyDollarsInNaira()) }));
+    expect(r.status).toBe("approved");
+  });
+
+  it("counts a dollar payment with no quote at today's rate", async () => {
+    earlier(usd(2_000n), { status: "awaiting_approval" });
+    const r = await submit(card({ key: grant(2n * twentyDollarsInNaira() - 1n) }));
+    expect(r).toMatchObject({ kind: "key_limit", window: "day" });
+  });
+
+  it("with no usable rate, sends a dollar payment on, where fx_rate asks a person", async () => {
+    earlier(ngn(50_000n));
+    fx.answer = "throw";
+    const intent = await outcomeOf(card({ key: grant(50_000n) }));
+    expect(intent.status).toBe("awaiting_approval");
+  });
+
+  it("refuses a naira payment over the day even with no rate", async () => {
+    earlier(ngn(50_000n));
+    fx.answer = "throw";
+    const r = await submit(
+      card({
+        rail: "transfer",
+        currency: "NGN",
+        amountMinor: 1_000n,
+        merchant: null,
+        payeeId: RIDER,
+        key: grant(50_500n),
+      }),
+    );
+    expect(r).toEqual({
+      kind: "key_limit",
+      window: "day",
+      limitMinor: 50_500n,
+      amountMinor: 51_000n,
+    });
   });
 });
 

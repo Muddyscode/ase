@@ -3,6 +3,7 @@ import type { HealthResponse } from "@ase/contracts";
 import { Hono } from "hono";
 import type { ApiDeps } from "./deps.js";
 import { fail } from "./http.js";
+import { requestLogger } from "./request-log.js";
 import { workerRoutes } from "./internal/worker.js";
 import { accountRoutes } from "./v1/account.js";
 import { adminRoutes } from "./v1/admin.js";
@@ -39,6 +40,8 @@ export function createApp(deps?: ApiDeps, tickSecret: string | null = null): Hon
     app.all("/v1/*", (c) => fail(c, 503, "unavailable", none));
     app.all("/internal/*", (c) => fail(c, 503, "unavailable", none));
   } else {
+    // First, so it sees every /v1 answer, errors included.
+    app.use("/v1/*", requestLogger(deps.requestLog));
     app.route("/v1/intents", intentRoutes(deps));
     app.route("/v1/receipts", receiptRoutes(deps));
     app.route("/v1/webhooks", webhookRoutes(deps));
