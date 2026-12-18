@@ -239,6 +239,7 @@ export const mandateVersion = z.object({
   activeFrom: isoTime,
   createdAt: isoTime,
 });
+/** One rule set: an agent's mandate in one currency (unit 34). */
 export const mandateItem = z.object({
   agentId: z.uuid(),
   agentName: z.string(),

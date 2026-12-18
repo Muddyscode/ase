@@ -64,6 +64,7 @@ import {
   listApprovals,
   getPayment,
   listPayments,
+  preparePayment,
   listWorkspacePayees,
   getWorkspaceInvoice,
   getWorkspacePlan,
@@ -219,6 +220,8 @@ export interface ApprovalsDeps {
 
 export interface PaymentsDeps {
   readonly list: ReturnType<typeof listPayments>;
+  /** The payments desk: a person prepares a payment (ADR 0018, 4.5). */
+  readonly prepare: ReturnType<typeof preparePayment>;
   readonly get: ReturnType<typeof getPayment>;
   readonly verify: (member: Member, intentId: string) => ReturnType<typeof verifyIntentReceipt>;
 }
@@ -436,19 +439,21 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
     store: members,
     expireHeld: () => expireHeldIntents({ store: postgresExpiryStore(db), clock })(),
   };
+  // One engine for agents and the payments desk (ADR 0018, 4.5).
+  const submit = submitSpendIntent({
+    store,
+    clock,
+    checker,
+    hasher: nodeKeyHasher,
+    timer: systemTimer,
+    fx,
+    onFxUnavailable: logFxUnavailable,
+    meter: postgresClaudeMeter(db),
+    dailyLimit: dailyLimitFrom(sandboxes),
+  });
   return {
     authenticate: authenticateAgent(postgresAgentDirectory(db), nodeKeyHasher),
-    submit: submitSpendIntent({
-      store,
-      clock,
-      checker,
-      hasher: nodeKeyHasher,
-      timer: systemTimer,
-      fx,
-      onFxUnavailable: logFxUnavailable,
-      meter: postgresClaudeMeter(db),
-      dailyLimit: dailyLimitFrom(sandboxes),
-    }),
+    submit,
     getIntent: getSpendIntent(store, clock),
     execution,
     sha256Hex,
@@ -479,6 +484,7 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
       const payments = postgresPaymentsStore(db);
       return {
         list: listPayments(payments),
+        prepare: preparePayment({ payments, submit }),
         get: getPayment({
           payments,
           members,

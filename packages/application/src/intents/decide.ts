@@ -51,6 +51,7 @@ import type {
   PaymentTarget,
   StoredIntent,
   Timer,
+  LockedAgent,
 } from "../ports";
 
 const HOUR_MS = 3_600_000;
@@ -160,7 +161,8 @@ export async function judge(
   now: Instant,
   excluding: IntentId | null,
 ): Promise<Judged> {
-  const mandate = await tx.mandateInForce(agent.id, now);
+  // One rule set per currency: a naira payment is judged by the naira rules.
+  const mandate = await tx.mandateInForce(agent.id, now, request.amount.currency);
   const payee = request.rail === "card" ? null : await tx.findPayee(request.payeeId);
   const requestsInLastHour = await tx.countRequestsSince(
     agent.id,
@@ -327,7 +329,7 @@ function sanitise(answer: IntentCheck): IntentCheck {
  */
 export async function finishEvaluation(
   tx: IntentTransaction,
-  agent: AgentState,
+  agent: LockedAgent,
   intent: StoredIntent,
   check: IntentCheck,
   rate: RateAnswer,
@@ -349,6 +351,7 @@ export async function finishEvaluation(
   if (fx.unavailable !== null && fx.unavailable !== "not_quoted") onFxUnavailable?.(fx.unavailable);
   const decision = await lastWord(
     tx,
+    agent,
     mergeDecision(hard, asked, anomaly, fx.check),
     mandate?.id ?? null,
     request,
@@ -366,9 +369,14 @@ export async function finishEvaluation(
  * What applies after the thirteen checks, read at the decision's own clock:
  * the payments that always need a person (ADR 0016 rule 13), then a pause in
  * force now (rule 21). Both can only make a decision stricter.
+ *
+ * A pause stops agents, not people: a payment a person prepared on the desk
+ * is not held by it, and still goes to a person by the ladder (ADR 0018, 7,
+ * assumption 2).
  */
 export async function lastWord(
   tx: IntentTransaction,
+  agent: LockedAgent,
   merged: Decision,
   mandateId: MandateId | null,
   request: SpendRequest,
@@ -376,7 +384,8 @@ export async function lastWord(
 ): Promise<Decision> {
   const payeeId = request.rail === "card" ? null : request.payeeId;
   const facts = await tx.personRuleFacts(mandateId, payeeId);
-  return withPause(withPersonRules(merged, facts, now), await tx.pauseState(now));
+  const ruled = withPersonRules(merged, facts, now);
+  return agent.desk ? ruled : withPause(ruled, await tx.pauseState(now));
 }
 
 /** A stored intent back into the request the rules judge. */

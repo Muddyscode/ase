@@ -160,19 +160,27 @@ describe("the approval ladder", () => {
 });
 
 describe("mandates", () => {
-  it("lists each agent's mandate with every version, newest first; not for developers", async () => {
+  it("lists one rule set per agent and currency, every version newest first; not for developers", async () => {
     const viewer = await memberOfA("finance_viewer");
     const res = await call(viewer, "GET", "/v1/mandates", undefined, a.workspaceId);
     expect(res.status).toBe(200);
     const list = v1.mandatesResponse.parse(await res.json());
-    // Every workspace also has the payments desk's agent (migration 0028).
-    const ops = list.items.find((i) => i.agentId === a.agentId);
-    expect(ops).toMatchObject({
+    // The seeded agent has a dollar rule set (v1) and a naira one (v2): two
+    // rule sets, not one replacing the other. Every workspace also has the
+    // payments desk's agent (migration 0028), with one of each too.
+    const ops = list.items.filter((i) => i.agentId === a.agentId);
+    expect(ops.map((i) => i.current.budget.currency).sort()).toEqual(["NGN", "USD"]);
+    const naira = ops.find((i) => i.current.budget.currency === "NGN");
+    expect(naira).toMatchObject({
       agentId: a.agentId,
       agentName: "Ops agent",
       current: { id: a.ngnMandateId, version: 2, allowNight: false },
     });
-    expect(ops!.versions.map((v) => v.version)).toEqual([2, 1]);
+    expect(naira!.versions.map((v) => v.version)).toEqual([2]);
+    const dollars = ops.find((i) => i.current.budget.currency === "USD");
+    expect(dollars?.current).toMatchObject({ id: a.usdMandateId, version: 1 });
+    const desk = list.items.filter((i) => i.agentName === "Payments desk");
+    expect(desk.map((i) => i.current.budget.currency).sort()).toEqual(["NGN", "USD"]);
     const dev = await memberOfA("developer");
     expect((await call(dev, "GET", "/v1/mandates", undefined, a.workspaceId)).status).toBe(403);
   });

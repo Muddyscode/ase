@@ -95,18 +95,25 @@ function transaction(sql: Sql, workspaceId: string): RulesTransaction {
         `select ${MANDATE_COLUMNS}, a.name as agent_name
          from public.mandates m join public.agents a on a.id = m.agent_id
          where m.workspace_id = $1
-         order by a.created_at, a.id, m.version desc`,
+         order by a.created_at, a.id, m.currency, m.version desc`,
         [workspaceId],
       );
+      // One entry per rule set: an agent and a currency.
       const out: { agentId: AgentId; agentName: string; versions: MandateRecord[] }[] = [];
       for (const r of rows) {
         const last = out[out.length - 1];
-        if (last !== undefined && last.agentId === r.agent_id) last.versions.push(toRecord(r));
+        const record = toRecord(r);
+        if (
+          last !== undefined &&
+          last.agentId === r.agent_id &&
+          last.versions[0]?.mandate.currency === record.mandate.currency
+        )
+          last.versions.push(record);
         else
           out.push({
             agentId: AgentId(r.agent_id),
             agentName: r.agent_name,
-            versions: [toRecord(r)],
+            versions: [record],
           });
       }
       return out satisfies AgentMandates[];
@@ -121,12 +128,24 @@ function transaction(sql: Sql, workspaceId: string): RulesTransaction {
       return rows[0] === undefined ? null : toRecord(rows[0]);
     },
 
-    async newestVersion(agentId) {
-      const rows = await sql.query<{ version: number }>(
-        "select max(version) as version from public.mandates where agent_id = $1",
-        [agentId],
+    async newestVersion(agentId, currency) {
+      const rows = await sql.query<{ version: number | null }>(
+        "select max(version) as version from public.mandates where agent_id = $1 and currency = $2",
+        [agentId, currency],
       );
       return rows[0]?.version ?? 0;
+    },
+
+    async newestOverall(agentId) {
+      const rows = await sql.query<{ version: number; active_from: string }>(
+        `select version, ${ms("active_from")} as active_from from public.mandates
+         where agent_id = $1 order by version desc limit 1`,
+        [agentId],
+      );
+      const row = rows[0];
+      return row === undefined
+        ? null
+        : { version: row.version, activeFrom: toInstant(row.active_from) };
     },
 
     async addMandate(next: Mandate, allowNight) {

@@ -258,6 +258,14 @@ export {
 } from "./payments/payments";
 export type { PaymentFilter, PaymentsStore, PaymentsTransaction } from "./payments/ports";
 export {
+  DESK_KEY_MAX,
+  DESK_TASK,
+  preparePayment,
+  type DeskPayment,
+  type PreparePaymentDeps,
+  type PreparePaymentOutcome,
+} from "./payments/desk";
+export {
   addWorkspacePayee,
   changeWorkspacePayee,
   listWorkspacePayees,
