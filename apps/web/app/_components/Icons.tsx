@@ -157,3 +157,14 @@ export function BankIcon({ className = "" }: { className?: string }) {
     </svg>
   );
 }
+
+/** An agent: a small rounded head with two eyes and an antenna. */
+export function AgentIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <rect x="4.5" y="8" width="15" height="11" rx="3.5" />
+      <path d="M12 8V4.5M9.5 13h.01M14.5 13h.01" />
+      <circle cx="12" cy="3.5" r="1" />
+    </svg>
+  );
+}

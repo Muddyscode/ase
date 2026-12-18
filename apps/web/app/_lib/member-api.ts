@@ -247,6 +247,8 @@ export type WorkspaceResponse = z.infer<typeof v1.workspaceResponse>;
 export type MemberItem = z.infer<typeof v1.memberItem>;
 export type InvitationsResponse = z.infer<typeof v1.invitationsResponse>;
 export type InvitationItem = z.infer<typeof v1.invitationItem>;
+export type MandateVersion = z.infer<typeof v1.mandateVersion>;
+export type MandateItem = z.infer<typeof v1.mandateItem>;
 
 /** A 204 answer: the body is empty, which reads as null. */
 const NO_CONTENT = z.null();
@@ -309,6 +311,29 @@ export const workspaceApi = {
   ): Promise<ApiResult<v1.PayeeItem>> =>
     call(v1.payeeItem, `/payees/${encodeURIComponent(payeeId)}`, {
       method: "PATCH",
+      body,
+      workspaceId,
+    }),
+  /** Screen 50. Anyone in the workspace. */
+  ladder: (workspaceId: string): Promise<ApiResult<v1.Ladder>> =>
+    call(v1.ladder, "/ladder", { workspaceId }),
+  /** Owners only. Each save is a new version of the ladder. */
+  putLadder: (
+    workspaceId: string,
+    body: z.input<typeof v1.putLadderRequest>,
+  ): Promise<ApiResult<v1.Ladder>> =>
+    call(v1.ladder, "/ladder", { method: "PUT", body, workspaceId }),
+  /** Screens 25 and 26: each agent's rule set per currency. Not developers. */
+  mandates: (workspaceId: string): Promise<ApiResult<v1.MandatesResponse>> =>
+    call(v1.mandatesResponse, "/mandates", { workspaceId }),
+  /** Owners only. `id` is the current version; a stale one is refused (409). */
+  putMandate: (
+    workspaceId: string,
+    id: string,
+    body: z.input<typeof v1.putMandateRequest>,
+  ): Promise<ApiResult<MandateVersion>> =>
+    call(v1.mandateVersion, `/mandates/${encodeURIComponent(id)}`, {
+      method: "PUT",
       body,
       workspaceId,
     }),

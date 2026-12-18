@@ -28,6 +28,13 @@ function fixedSearch(isOwner: boolean, isOperator: boolean, managesPayees: boole
     page("home", "Home", "What needs you today", "/app", "inbox approvals"),
     page("receipts", "Receipts", "Every payment the agent made", "/app/receipts", "paid history"),
     page("notifications", "Notifications", "Notices and what reaches you", "/app/notifications"),
+    page(
+      "rules",
+      "Rules",
+      "Who approves, and what agents may spend",
+      "/app/rules",
+      "ladder mandate limit budget night",
+    ),
     page("people", "People", "Who is in this workspace", "/app/people", "team invite role member"),
     page("developers", "Developers", "Keys and the agent's access", "/app/developers", "api key"),
   ];
@@ -87,6 +94,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
           {member && <Link href="/app">Home</Link>}
           {member && <Link href="/app/receipts">Receipts</Link>}
           {managesPayees && <Link href="/app/payees">Payees</Link>}
+          {member && <Link href="/app/rules">Rules</Link>}
           {member && <Link href="/app/people">People</Link>}
           {member && <Link href="/app/developers">Developers</Link>}
           {operator && <Link href="/app/admin">Admin</Link>}
