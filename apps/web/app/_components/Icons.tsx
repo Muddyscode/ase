@@ -97,3 +97,37 @@ export function GitHubIcon({ className = "" }: { className?: string }) {
     </svg>
   );
 }
+
+export function BellIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15L6 16Z" />
+      <path d="M10 20.5a2.2 2.2 0 0 0 4 0" />
+    </svg>
+  );
+}
+
+export function SearchIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="m16 16 4.5 4.5" />
+    </svg>
+  );
+}
+
+export function PauseIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <path d="M9 6v12M15 6v12" />
+    </svg>
+  );
+}
+
+export function PlayIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <path d="M8 5.5v13l10.5-6.5L8 5.5Z" />
+    </svg>
+  );
+}

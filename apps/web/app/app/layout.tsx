@@ -1,18 +1,56 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
+import { BellIcon } from "../_components/Icons";
 import { ThemeToggle } from "../_components/ThemeToggle";
 import { Wordmark } from "../_components/Wordmark";
-import { accountApi } from "../_lib/member-api";
+import { accountApi, currentWorkspace, workspaceApi } from "../_lib/member-api";
+import type { SearchItem } from "./_shell/format";
+import { PauseControl } from "./_shell/PauseControl";
+import { Search } from "./_shell/Search";
 import "./dashboard.css";
+import "./_shell/shell.css";
 
-export const metadata = { title: "Inbox · àṣẹ", robots: { index: false, follow: false } };
+export const metadata = { title: "àṣẹ", robots: { index: false, follow: false } };
+
+/** What search finds before anyone types: the pages, then what you can do. */
+function fixedSearch(isOwner: boolean, isOperator: boolean): SearchItem[] {
+  const page = (id: string, title: string, detail: string, href: string, words = "") => ({
+    id,
+    group: "Pages" as const,
+    title,
+    detail,
+    words,
+    href,
+    action: null,
+  });
+  const items: SearchItem[] = [
+    page("home", "Home", "What needs you today", "/app", "inbox approvals"),
+    page("receipts", "Receipts", "Every payment the agent made", "/app/receipts", "paid history"),
+    page("notifications", "Notifications", "Notices and what reaches you", "/app/notifications"),
+    page("developers", "Developers", "Keys and the agent's access", "/app/developers", "api key"),
+  ];
+  if (isOperator) items.push(page("admin", "Admin", "Operator tools", "/app/admin"));
+  if (isOwner) {
+    items.push({
+      id: "pause",
+      group: "Actions",
+      title: "Pause the agent",
+      detail: "Stop new payments for a while",
+      words: "stop resume halt",
+      href: null,
+      action: "pause",
+    });
+  }
+  return items;
+}
 
 /**
  * Every dashboard page. Asks the API who the person is first (which also
  * counts them as signed in for the console): no workspace sends them to ask
  * for sandbox access, and the Admin link shows only for operators. Hiding
- * the link is not the protection: the API checks every admin call.
+ * a link or the pause button is not the protection: the API checks every
+ * call, and only owners can pause (rule 20).
  */
 export default async function DashboardLayout({ children }: { children: ReactNode }) {
   const r = await accountApi.get();
@@ -20,20 +58,51 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   const account = r.ok ? r.value : null;
   if (account !== null && account.membership === null && !account.operator) redirect("/access");
   const member = account === null || account.membership !== null;
+  const operator = account?.operator === true;
+
+  const current = await currentWorkspace();
+  const isOwner = current?.role === "owner";
+  // One notice is enough: the answer carries the unread count.
+  const notices =
+    current === null ? null : await workspaceApi.notifications(current.workspace.id, 1);
+  const unread = notices?.ok === true ? notices.value.unread : 0;
 
   return (
     <div className="dash">
       <header className="dash-nav">
-        <Link href="/app" className="nav-home" aria-label="àṣẹ inbox">
+        <Link href="/app" className="nav-home" aria-label="àṣẹ home">
           <Wordmark />
         </Link>
         <nav aria-label="Dashboard">
-          {member && <Link href="/app">Inbox</Link>}
+          {member && <Link href="/app">Home</Link>}
           {member && <Link href="/app/receipts">Receipts</Link>}
           {member && <Link href="/app/developers">Developers</Link>}
-          {account?.operator === true && <Link href="/app/admin">Admin</Link>}
+          {operator && <Link href="/app/admin">Admin</Link>}
         </nav>
         <div className="dash-nav-end">
+          {current !== null && (
+            <PauseControl
+              initial={current.workspace.pause}
+              canPause={isOwner}
+              // The server's clock, so the words match the first paint.
+              nowMs={Date.now()}
+            />
+          )}
+          {member && <Search fixed={fixedSearch(isOwner, operator)} />}
+          {current !== null && (
+            <Link
+              href="/app/notifications"
+              className={`sh-bell${unread > 0 ? " has-unread" : ""}`}
+              aria-label={unread > 0 ? `Notifications, ${unread} new` : "Notifications"}
+            >
+              <BellIcon />
+              {unread > 0 && (
+                <span className="sh-badge" aria-hidden="true">
+                  {unread > 9 ? "9+" : unread}
+                </span>
+              )}
+            </Link>
+          )}
           <ThemeToggle />
           <form action="/auth/sign-out" method="post">
             <button type="submit" className="link-button">

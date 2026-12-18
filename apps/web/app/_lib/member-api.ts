@@ -68,7 +68,7 @@ async function call<S extends z.ZodType>(
   schema: S,
   path: string,
   init: {
-    method?: "GET" | "POST" | "PATCH" | "DELETE";
+    method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
     body?: unknown;
     idempotencyKey?: string;
     /** Names the workspace for the rebuild's routes (ADR 0018). */
@@ -289,4 +289,45 @@ export const workspaceApi = {
     call(v1.approvalsResponse, "/approvals", { workspaceId }),
   payees: (workspaceId: string): Promise<ApiResult<v1.PayeesResponse>> =>
     call(v1.payeesResponse, "/payees", { workspaceId }),
+  /** Owners only (rule 20). The answer is the new pause state. */
+  pause: (
+    workspaceId: string,
+    until: (typeof v1.PAUSE_FOR)[number],
+  ): Promise<ApiResult<WorkspaceResponse["pause"]>> =>
+    call(v1.pauseState, "/workspace/pause", { method: "POST", body: { for: until }, workspaceId }),
+  resume: (workspaceId: string): Promise<ApiResult<WorkspaceResponse["pause"]>> =>
+    call(v1.pauseState, "/workspace/resume", { method: "POST", workspaceId }),
+  /** Screen 60: this person's notices, newest first, and how many are unread. */
+  notifications: (workspaceId: string, limit = 50): Promise<ApiResult<v1.NotificationsResponse>> =>
+    call(v1.notificationsResponse, `/notifications?limit=${limit}`, { workspaceId }),
+  markRead: (
+    workspaceId: string,
+    body: v1.MarkReadRequest,
+  ): Promise<ApiResult<v1.MarkReadResponse>> =>
+    call(v1.markReadResponse, "/notifications/read", { method: "POST", body, workspaceId }),
+  preferences: (workspaceId: string): Promise<ApiResult<v1.NotificationPreferences>> =>
+    call(v1.notificationPreferences, "/notification-preferences", { workspaceId }),
+  setPreferences: (
+    workspaceId: string,
+    body: v1.NotificationPreferences,
+  ): Promise<ApiResult<v1.NotificationPreferences>> =>
+    call(v1.notificationPreferences, "/notification-preferences", {
+      method: "PUT",
+      body,
+      workspaceId,
+    }),
 };
+
+/**
+ * The person's workspace and role, once per request. Null for an operator
+ * with no workspace, or when the API could not say.
+ */
+export const currentWorkspace = cache(
+  async (): Promise<{ workspace: WorkspaceResponse; role: v1.Membership["role"] } | null> => {
+    const account = await accountApi.get();
+    if (!account.ok || account.value.membership === null) return null;
+    const { workspaceId, role } = account.value.membership;
+    const workspace = await workspaceApi.get(workspaceId);
+    return workspace.ok ? { workspace: workspace.value, role } : null;
+  },
+);

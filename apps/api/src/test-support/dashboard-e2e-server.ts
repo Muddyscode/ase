@@ -40,6 +40,13 @@ const founder = await seedWorkspace(pg, "Ledgerline");
 await pg.query("update workspaces set audience = 'founder', onboarded_at = now() where id = $1", [
   founder.workspaceId,
 ]);
+// One unread notice for the founder's owner, for the bell and screen 60 (unit 39).
+await pg.query(
+  `insert into notifications (workspace_id, user_id, kind, title, body, summary_day)
+   values ($1, $2, 'daily_summary', 'Your agent paid 3 bills today',
+     'All three were inside your rules.', (now() at time zone 'Africa/Lagos')::date)`,
+  [founder.workspaceId, founder.ownerId],
+);
 
 const twelve = randomUUID().replace(/-/g, "").slice(0, 12);
 const agentKey = `ase_sk_${twelve}_${randomUUID().replace(/-/g, "")}`;
