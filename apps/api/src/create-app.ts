@@ -45,7 +45,12 @@ function pgCode(error: unknown): string {
  * rather than pretending; /health still answers. Without a tick secret the
  * worker route refuses every call.
  */
-export function createApp(deps?: ApiDeps, tickSecret: string | null = null): Hono {
+export function createApp(
+  deps?: ApiDeps,
+  tickSecret: string | null = null,
+  /** Lets the website name its visitor on the public form (unit 51). */
+  siteKey: string | null = null,
+): Hono {
   const app = new Hono();
 
   app.get("/health", (c) => c.json<HealthResponse>({ ok: true }));
@@ -78,7 +83,7 @@ export function createApp(deps?: ApiDeps, tickSecret: string | null = null): Hon
     app.route("/v1", developersRoutes(deps));
     app.route("/v1", documentsRoutes(deps));
     app.route("/v1", webhookEndpointRoutes(deps));
-    app.route("/v1/public", publicDevelopersRoutes(deps));
+    app.route("/v1/public", publicDevelopersRoutes(deps, siteKey));
     app.route("/internal/worker", workerRoutes(deps, tickSecret));
   }
 

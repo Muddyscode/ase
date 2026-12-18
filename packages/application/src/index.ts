@@ -350,6 +350,8 @@ export {
   type KeyRequestState,
   type KeyScope,
   type KeyWrite,
+  type MonthlyPayments,
+  MONTHLY_PAYMENT_BANDS,
   type PublicKeyRequest,
   type PublicKeyRequests,
 } from "./developers/ports";
