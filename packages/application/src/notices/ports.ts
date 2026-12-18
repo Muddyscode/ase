@@ -10,6 +10,7 @@ export const NOTICE_KINDS = [
   "daily_summary",
   "payment_problem",
   "product_news",
+  "repeating_payment",
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
@@ -20,6 +21,8 @@ export interface NoticeRecord {
   readonly body: string;
   /** The payment it is about, for approvals waiting and payment problems. */
   readonly intentId: string | null;
+  /** The repeating payment it is about (migration 0043). */
+  readonly repeatingId: string | null;
   readonly createdAt: Instant;
   readonly readAt: Instant | null;
 }
@@ -30,12 +33,13 @@ export interface NoticeCursor {
   readonly id: string;
 }
 
-/** The four switches (rule 30). No saved row: the defaults. */
+/** The switches (rule 30; repeating payments, 0043). No saved row: the defaults. */
 export interface NoticePreferences {
   readonly approvalsWaiting: boolean;
   readonly dailySummary: boolean;
   readonly paymentProblems: boolean;
   readonly productNews: boolean;
+  readonly repeatingPayments: boolean;
 }
 
 export const DEFAULT_NOTICE_PREFERENCES: NoticePreferences = Object.freeze({
@@ -43,6 +47,7 @@ export const DEFAULT_NOTICE_PREFERENCES: NoticePreferences = Object.freeze({
   dailySummary: true,
   paymentProblems: true,
   productNews: false,
+  repeatingPayments: true,
 });
 
 export interface NoticesTransaction {

@@ -569,6 +569,7 @@ export const NOTICE_KINDS = [
   "daily_summary",
   "payment_problem",
   "product_news",
+  "repeating_payment",
 ] as const;
 
 export const notificationItem = z.object({
@@ -577,6 +578,7 @@ export const notificationItem = z.object({
   title: z.string(),
   body: z.string(),
   intentId: z.uuid().nullable(),
+  repeatingId: z.uuid().nullable(),
   createdAt: isoTime,
   readAt: isoTime.nullable(),
 });
@@ -604,6 +606,7 @@ export const notificationPreferences = z.strictObject({
   dailySummary: z.boolean(),
   paymentProblems: z.boolean(),
   productNews: z.boolean(),
+  repeatingPayments: z.boolean(),
 });
 export type NotificationPreferences = z.infer<typeof notificationPreferences>;
 

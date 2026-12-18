@@ -37,6 +37,8 @@ export function workerRoutes(deps: ApiDeps, tickSecret: string | null): Hono {
     }
     // First, so an intent that expires now is sealed in this same tick.
     const expiry = await deps.member.expireHeld();
+    // Before the jobs, so a repeating payment made now is paid in this same tick.
+    const repeating = await deps.repeating.run();
     const report = await tickWorker(deps.execution);
     // Webhooks last: a job run above may have just settled a payment.
     const hooks = (await deps.webhooks.deliver?.()) ?? { delivered: 0, failed: 0 };
@@ -54,6 +56,11 @@ export function workerRoutes(deps: ApiDeps, tickSecret: string | null): Hono {
       jobs: report.jobs.length,
       failed: failed.length,
       expired: expiry.expired,
+      repeatingLooked: repeating.looked,
+      repeatingPaid: repeating.paid,
+      repeatingFailed: repeating.failed,
+      repeatingReminded: repeating.reminded,
+      repeatingErrors: repeating.errors,
       webhooksDelivered: hooks.delivered,
       webhooksFailed: hooks.failed,
       papersRead: papers.read,

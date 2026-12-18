@@ -239,6 +239,7 @@ export function memoryStore(world: MemoryWorld): IntentStore & FxStore {
             createdAt: n.createdAt,
             apiKeyId: n.apiKeyId ?? null,
             preparedBy: n.preparedBy ?? null,
+            standingApproval: n.standingApproval ?? null,
           };
           world.intents.push(stored);
           if (n.decision !== null)
