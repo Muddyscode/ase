@@ -27,7 +27,7 @@ import type { AuthenticatedAgent } from "../intents/authenticate-agent";
 import type { Clock, IntentStore, StoredIntent } from "../ports";
 import type { ExecutionStore, Rails, StoredCard } from "../rails/ports";
 import type { RelockResult } from "../fx/relock-fx-quote";
-import type { AgentViewStore, ApprovalStore, MerchantCheckout } from "./ports";
+import type { AgentViewStore, ApprovalStore, ApprovalTransaction, MerchantCheckout } from "./ports";
 
 // --- Budget -------------------------------------------------------------------
 
@@ -316,29 +316,45 @@ export function approveIntent(deps: ApproveDeps) {
       await tx.lockAgent(first.agentId);
       const intent = await tx.findIntentById(id);
       if (intent === null) return { kind: "not_found" };
-      if (intent.status !== "awaiting_approval" || intent.decision === null) {
-        return { kind: "not_awaiting_approval", status: intent.status };
-      }
-      const now = deps.clock.now();
-      const mandate = await tx.mandateInForce(intent.agentId, now);
-      if (mandate === null || !isMandateActive(mandate, now)) return { kind: "no_mandate" };
-      // The rules judged the intent against one mandate version. A person approves that
-      // judgement, not whatever the mandate says now (each version is its own row).
-      if (mandate.id !== intent.mandateId) return { kind: "mandate_changed" };
-      // The period the intent counts in is the one it was created in.
-      const window = periodWindow(mandate.period, intent.createdAt);
-      const committed = await tx.committedSpend(intent.agentId, mandate.currency, window);
-      const remaining = mandate.periodBudget.minus(committed);
-      if (intent.amount.currency !== mandate.currency || intent.amount.greaterThan(remaining)) {
-        return {
-          kind: "over_budget",
-          remaining: remaining.isNegative() ? Money.zero(mandate.currency) : remaining,
-        };
-      }
-      const decision = { outcome: "approve" as const, checks: intent.decision.checks };
-      const moved = await tx.approve(id, decision, userId, note);
-      if (!moved) return { kind: "not_awaiting_approval", status: intent.status };
-      return { kind: "approved", intent: { ...intent, status: "approved", decision } };
+      return approveHeld(tx, intent, userId, note, deps.clock.now());
     });
   };
+}
+
+/**
+ * The last yes on a held intent, inside a transaction that holds the
+ * agent's lock: the mandate is the one the intent was judged against and
+ * still active, and approving keeps the period within budget. Then a human
+ * decision is written and the intent moves to `approved`; the outbox
+ * trigger queues its execution in the same transaction.
+ */
+export async function approveHeld(
+  tx: ApprovalTransaction,
+  intent: StoredIntent,
+  userId: string,
+  note: string | null,
+  now: Instant,
+): Promise<ApproveOutcome> {
+  if (intent.status !== "awaiting_approval" || intent.decision === null) {
+    return { kind: "not_awaiting_approval", status: intent.status };
+  }
+  const mandate = await tx.mandateInForce(intent.agentId, now);
+  if (mandate === null || !isMandateActive(mandate, now)) return { kind: "no_mandate" };
+  // The rules judged the intent against one mandate version. A person approves that
+  // judgement, not whatever the mandate says now (each version is its own row).
+  if (mandate.id !== intent.mandateId) return { kind: "mandate_changed" };
+  // The period the intent counts in is the one it was created in.
+  const window = periodWindow(mandate.period, intent.createdAt);
+  const committed = await tx.committedSpend(intent.agentId, mandate.currency, window);
+  const remaining = mandate.periodBudget.minus(committed);
+  if (intent.amount.currency !== mandate.currency || intent.amount.greaterThan(remaining)) {
+    return {
+      kind: "over_budget",
+      remaining: remaining.isNegative() ? Money.zero(mandate.currency) : remaining,
+    };
+  }
+  const decision = { outcome: "approve" as const, checks: intent.decision.checks };
+  const moved = await tx.approve(intent.id, decision, userId, note);
+  if (!moved) return { kind: "not_awaiting_approval", status: intent.status };
+  return { kind: "approved", intent: { ...intent, status: "approved", decision } };
 }

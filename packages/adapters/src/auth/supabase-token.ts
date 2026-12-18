@@ -12,6 +12,7 @@
  * caller never learns why, and neither does whoever sent the token.
  */
 import type { Identity, IdentityVerifier, TokenVerifier } from "@ase/application";
+import { instant } from "@ase/domain";
 import {
   createRemoteJWKSet,
   decodeProtectedHeader,
@@ -69,7 +70,18 @@ export function supabaseTokenVerifier(
     const email = payload["email"];
     // Shown to the operator only; never used to decide anything.
     const ok = typeof email === "string" && email.length <= 320 && /^[^\s@]+@[^\s@]+$/.test(email);
-    return { userId: sub, email: ok ? email : null };
+    // Supabase lists each way the person signed in, in seconds; the newest counts.
+    const amr = payload["amr"];
+    const times = Array.isArray(amr)
+      ? amr
+          .map((m: unknown) => (m as { timestamp?: unknown } | null)?.timestamp)
+          .filter((t): t is number => typeof t === "number" && Number.isFinite(t) && t > 0)
+      : [];
+    const signedInAt = times.length === 0 ? null : instant(Math.max(...times) * 1000);
+    const issuedAt = instant(
+      (typeof payload.iat === "number" ? payload.iat : payload.exp - 3600) * 1000,
+    );
+    return { userId: sub, email: ok ? email : null, signedInAt, issuedAt };
   };
 
   const identify = async (token: string): Promise<Identity | null> => {
