@@ -16,6 +16,11 @@ export interface Identity {
   readonly signedInAt?: Instant | null;
   /** When the token was issued (iat). */
   readonly issuedAt?: Instant;
+  /**
+   * How strongly the person signed in: aal2 after the authenticator-app
+   * code, aal1 with the email link alone. The console needs aal2 (rule 45).
+   */
+  readonly aal?: "aal1" | "aal2" | null;
 }
 
 /** Like TokenVerifier.verify, but keeps the email (ADR 0015, rule 12a). */
