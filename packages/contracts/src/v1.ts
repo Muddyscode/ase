@@ -715,12 +715,30 @@ export const keyRequestsResponse = page(keyRequestItem);
 export type KeyRequestsResponse = z.infer<typeof keyRequestsResponse>;
 
 /** The public Developers page form. Rate limited per address. */
+/** How many payments a month a developer expects (screen 52). */
+export const MONTHLY_PAYMENT_BANDS = [
+  "under_100",
+  "100_to_1000",
+  "1000_to_10000",
+  "over_10000",
+] as const;
+export type MonthlyPaymentBand = (typeof MONTHLY_PAYMENT_BANDS)[number];
+
 export const publicKeyRequestBody = z.strictObject({
   name: line(120),
   email,
   company: line(120).optional(),
   purpose: line(1000),
+  /** The agent or framework they build with. */
+  framework: line(120),
+  monthlyPayments: z.enum(MONTHLY_PAYMENT_BANDS),
+  /** Kept for the console to read. Àṣẹ never calls it. */
+  callbackUrl: z
+    .url({ protocol: /^https$/ })
+    .max(2000)
+    .optional(),
 });
+export type PublicKeyRequestBody = z.infer<typeof publicKeyRequestBody>;
 /** Nothing about the request comes back: the page answers the same for everyone. */
 export const publicKeyRequestResponse = z.object({ received: z.literal(true) });
 export type PublicKeyRequestResponse = z.infer<typeof publicKeyRequestResponse>;
@@ -832,6 +850,9 @@ export const consoleKeyRequestItem = keyRequestItem.extend({
   contactEmail: z.string().nullable(),
   contactName: z.string().nullable(),
   company: z.string().nullable(),
+  framework: z.string().nullable(),
+  monthlyPayments: z.enum(MONTHLY_PAYMENT_BANDS).nullable(),
+  callbackUrl: z.string().nullable(),
 });
 export type ConsoleKeyRequestItem = z.infer<typeof consoleKeyRequestItem>;
 export const consoleKeyRequestsResponse = page(consoleKeyRequestItem);

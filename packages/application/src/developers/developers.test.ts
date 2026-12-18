@@ -227,7 +227,15 @@ describe("developers", () => {
       },
     };
     const send = askFromPublicPage(pub);
-    const req = { name: "Ada", email: "ada@example.com", company: null, purpose: "Try it" };
+    const req = {
+      name: "Ada",
+      email: "ada@example.com",
+      company: null,
+      purpose: "Try it",
+      framework: "Claude Agent SDK",
+      monthlyPayments: "under_100" as const,
+      callbackUrl: null,
+    };
     for (let i = 0; i < 5; i++)
       expect(await send("a".repeat(64), req)).toEqual({ kind: "received" });
     expect(await send("a".repeat(64), req)).toEqual({ kind: "rate_limited" });

@@ -18,6 +18,7 @@ import { bearsAgentKey, memberAuth, type MemberEnv } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { fail } from "../http.js";
 import { readBody } from "./body.js";
+import { sameSecret } from "../same-secret.js";
 
 const CURSOR = /^(\d{1,15})_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 const KEYS_ONLY = "Only owners and developers work with keys.";
@@ -56,13 +57,35 @@ export const keyRequestWire = (r: KeyRequestRecord): v1.KeyRequestItem => ({
   keyId: r.keyId,
 });
 
+/** Headers the Àṣẹ website sends when it asks on a visitor's behalf (unit 51). */
+export const SITE_KEY_HEADER = "x-ase-site-key";
+export const VISITOR_HEADER = "x-ase-visitor";
+/** An IPv4 or IPv6 address, loosely: digits, hex letters, dots and colons. */
+const ADDRESS = /^[0-9a-fA-F.:]{2,45}$/;
+
 /**
  * The caller's address, hashed. On Vercel, x-forwarded-for starts with the
- * address Vercel saw, not one the caller wrote (assumption, unit 26).
+ * address Vercel saw, not one the caller wrote (assumption, unit 26). The
+ * website's server calls from Vercel's own addresses, so it names the
+ * visitor in x-ase-visitor; that is believed only with the shared site key,
+ * or every visitor to the website would share one limit (unit 51).
  */
-const addressHash = (c: Context): string => {
-  const first = (c.req.header("x-forwarded-for") ?? "").split(",")[0]?.trim() ?? "";
-  const address = first !== "" ? first : (c.req.header("x-real-ip") ?? "unknown");
+const addressHash = (c: Context, siteKey: string | null): string => {
+  let address: string | null = null;
+  const given = c.req.header(SITE_KEY_HEADER);
+  if (
+    siteKey !== null &&
+    siteKey.length >= 32 &&
+    given !== undefined &&
+    sameSecret(given, siteKey)
+  ) {
+    const visitor = c.req.header(VISITOR_HEADER)?.trim() ?? "";
+    if (ADDRESS.test(visitor)) address = `site:${visitor}`;
+  }
+  if (address === null) {
+    const first = (c.req.header("x-forwarded-for") ?? "").split(",")[0]?.trim() ?? "";
+    address = first !== "" ? first : (c.req.header("x-real-ip") ?? "unknown");
+  }
   return createHash("sha256").update(address, "utf8").digest("hex");
 };
 
@@ -183,18 +206,21 @@ export function developersRoutes(deps: ApiDeps): Hono<MemberEnv> {
 }
 
 /** The public Developers page form: no sign-in, so no workspace either. */
-export function publicDevelopersRoutes(deps: ApiDeps): Hono {
+export function publicDevelopersRoutes(deps: ApiDeps, siteKey: string | null = null): Hono {
   const app = new Hono();
   app.post("/key-requests", async (c) => {
     c.header("Cache-Control", "no-store");
     const body = await readBody(c, v1.publicKeyRequestBody);
     if (!body.ok) return body.response;
     const b = body.value;
-    const out = await deps.developers.askPublic(addressHash(c), {
+    const out = await deps.developers.askPublic(addressHash(c, siteKey), {
       name: b.name.trim(),
       email: b.email,
       company: b.company === undefined ? null : b.company.trim(),
       purpose: b.purpose.trim(),
+      framework: b.framework.trim(),
+      monthlyPayments: b.monthlyPayments,
+      callbackUrl: b.callbackUrl ?? null,
     });
     if (out.kind === "rate_limited") {
       c.header("Retry-After", "3600");

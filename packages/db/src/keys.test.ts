@@ -140,6 +140,38 @@ describe("asking for a key", () => {
     expect(await requestKey("public_page", null, null, "sandbox")).toMatch(/[0-9a-f-]{36}/);
   });
 
+  it("from the public page keeps the framework, the band and the callback (0044)", async () => {
+    const ask = (band: string, callback: string | null) =>
+      commit(async (tx) => {
+        const r = await tx.query<{ id: string }>(
+          `select app.request_key_public('bisi@example.com', 'Bisi', null, 'Pay riders',
+             'LangGraph', $1, $2, array['payments:create']) as id`,
+          [band, callback],
+        );
+        return r.rows[0]?.id ?? "";
+      });
+    await expect(ask("lots", null)).rejects.toThrow(/monthly_payments/);
+    await expect(ask("under_100", "http://bisi.example.com")).rejects.toThrow(/callback_url/);
+    const id = await ask("over_10000", "https://bisi.example.com/ase");
+    const row = await db.query<Record<string, string>>(
+      `select source, environment, framework, monthly_payments, callback_url
+         from key_requests where id = $1`,
+      [id],
+    );
+    expect(row.rows[0]).toEqual({
+      source: "public_page",
+      environment: "sandbox",
+      framework: "LangGraph",
+      monthly_payments: "over_10000",
+      callback_url: "https://bisi.example.com/ase",
+    });
+    // Only the public page may carry these answers.
+    const inApp = await requestKey("app", live.workspaceId, developer);
+    await expect(
+      db.query("update key_requests set framework = 'x' where id = $1", [inApp]),
+    ).rejects.toThrow(/key_requests_public_details/);
+  });
+
   it("in the app is for owners and developers only", async () => {
     await expect(requestKey("app", live.workspaceId, approver)).rejects.toThrow(
       /only an owner or developer/,
