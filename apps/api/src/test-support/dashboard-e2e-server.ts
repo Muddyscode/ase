@@ -40,6 +40,8 @@ const founder = await seedWorkspace(pg, "Ledgerline");
 await pg.query("update workspaces set audience = 'founder', onboarded_at = now() where id = $1", [
   founder.workspaceId,
 ]);
+// A third, not yet set up, whose owner renames it and chooses who it's for (unit 42).
+const fresh = await seedWorkspace(pg, "Settings trial");
 // One unread notice for the founder's owner, for the bell and screen 60 (unit 39).
 await pg.query(
   `insert into notifications (workspace_id, user_id, kind, title, body, summary_day)
@@ -106,6 +108,7 @@ writeFileSync(
     userId: ws.approverId,
     ownerId: ws.ownerId,
     founderOwnerId: founder.ownerId,
+    settingsOwnerId: fresh.ownerId,
     workspaceId: ws.workspaceId,
     approveId,
     rejectId,
