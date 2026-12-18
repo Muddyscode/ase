@@ -87,6 +87,18 @@ export const COMMITTED_STATUSES: readonly IntentStatus[] = [
   "settled",
 ];
 
+/**
+ * Statuses that count against an API key's per-day limit (ADR 0018, 4.1):
+ * approved or still waiting. Blocked, rejected, expired, failed and voided
+ * payments moved no money and never will.
+ */
+export const KEY_DAY_STATUSES: readonly IntentStatus[] = [
+  "submitted",
+  "evaluating",
+  "awaiting_approval",
+  ...COMMITTED_STATUSES,
+];
+
 /** Where an intent goes once the engine has decided. */
 export function statusForOutcome(outcome: Outcome): "approved" | "awaiting_approval" | "blocked" {
   switch (outcome) {

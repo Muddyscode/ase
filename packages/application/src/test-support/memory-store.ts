@@ -6,6 +6,7 @@
 import {
   COMMITTED_STATUSES,
   IntentId,
+  KEY_DAY_STATUSES,
   Money,
   type AgentId,
   type AgentState,
@@ -39,7 +40,7 @@ export interface MemoryWorld {
   agents: Map<AgentId, AgentState & { workspaceId: WorkspaceId }>;
   mandates: Mandate[];
   payees: Payee[];
-  intents: (StoredIntent & { workspaceId: WorkspaceId })[];
+  intents: (StoredIntent & { workspaceId: WorkspaceId; apiKeyId?: string | null })[];
   intentChecks: (CachedIntentCheck & {
     workspaceId: WorkspaceId;
     questionHash: string;
@@ -162,6 +163,21 @@ export function memoryStore(world: MemoryWorld): IntentStore & FxStore {
               (i) => i.agentId === agentId && i.createdAt >= since && i.id !== excluding,
             ).length,
           ),
+        keySpendSince: (keyId, since) => {
+          let nairaMinor = 0n;
+          let unquotedUsdMinor = 0n;
+          for (const i of world.intents) {
+            if (i.workspaceId !== workspaceId || i.apiKeyId !== keyId) continue;
+            if (i.createdAt < since || !KEY_DAY_STATUSES.includes(i.status)) continue;
+            if (i.amount.currency === "NGN") nairaMinor += i.amount.minor;
+            else {
+              const q = quoteOf(world, i.id);
+              if (q === null) unquotedUsdMinor += i.amount.minor;
+              else nairaMinor += q.sell.minor;
+            }
+          }
+          return Promise.resolve({ nairaMinor, unquotedUsdMinor });
+        },
         committedSpend: (agentId, currency, window) =>
           Promise.resolve(
             world.intents
@@ -193,6 +209,7 @@ export function memoryStore(world: MemoryWorld): IntentStore & FxStore {
             decision: n.decision,
             fx: null,
             createdAt: n.createdAt,
+            apiKeyId: n.apiKeyId ?? null,
           };
           world.intents.push(stored);
           if (n.decision !== null)

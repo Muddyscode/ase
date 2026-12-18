@@ -772,3 +772,114 @@ describe("Unit 7: FX quote and lock (ADR 0008)", () => {
     });
   });
 });
+
+describe("the API key's limits (ADR 0018, 4.1) and the request log (section 5)", () => {
+  const prefixOf = (key: string) => `ase_${key.slice(7, 19)}`;
+  /** A second key for the agent, with limits (a key's limits never change). */
+  async function limitedKey(
+    agentId: string,
+    limits: { perDay?: number; perMinute?: number },
+  ): Promise<string> {
+    const twelve = randomAlnum(12);
+    const key = `ase_sk_${twelve}_${randomAlnum(32)}`;
+    await db.query(
+      `insert into api_keys (workspace_id, agent_id, key_prefix, key_hash, environment, scopes,
+         limit_per_day_minor, limit_requests_per_minute)
+       values ($1, $2, $3, $4, 'sandbox', '{payments:create,receipts:read}', $5, $6)`,
+      [
+        a.workspaceId,
+        agentId,
+        `ase_${twelve}`,
+        createHash("sha256").update(key).digest("hex"),
+        limits.perDay ?? null,
+        limits.perMinute ?? null,
+      ],
+    );
+    return key;
+  }
+  const transfer = (minor: string) => ({
+    rail: "transfer",
+    amount: { minor, currency: "NGN" },
+    payeeId: a.payeeId,
+    task: "Pay rider for order 5001",
+    reason: "Delivered",
+  });
+
+  it("records which key asked for a payment", async () => {
+    const { key } = await makeAgent();
+    const res = await post(key, card("2000"));
+    expect(res.status).toBe(201);
+    const id = intentResponse.parse(await res.json()).id;
+    const row = await db.query<{ prefix: string }>(
+      `select k.key_prefix as prefix from spend_intents i join api_keys k on k.id = i.api_key_id
+       where i.id = $1`,
+      [id],
+    );
+    expect(row.rows[0]?.prefix).toBe(prefixOf(key));
+  });
+
+  it("refuses a payment that takes today's total above the key's daily limit", async () => {
+    const { agentId } = await makeAgent({ mandate: "ngn-payouts" });
+    const key = await limitedKey(agentId, { perDay: 150000 });
+    expect((await post(key, transfer("100000"))).status).toBe(201);
+    const refused = await post(key, transfer("60000"));
+    expect(refused.status).toBe(422);
+    const body = errorResponse.parse(await refused.json());
+    expect(body.error.code).toBe("key_limit_exceeded");
+    expect(body.error.details).toMatchObject({ window: "day" });
+    expect((await post(key, transfer("50000"))).status).toBe(201);
+    expect(await intentsFor(agentId)).toBe(2);
+  });
+
+  it("answers 429 with Retry-After above the key's requests a minute", async () => {
+    const { agentId } = await makeAgent();
+    const key = await limitedKey(agentId, { perMinute: 2 });
+    const statuses: number[] = [];
+    let retryAfter: string | null = null;
+    // Five requests can span at most two minutes, so one minute sees three.
+    for (let i = 0; i < 5; i++) {
+      const res = await app.request("/v1/budget", { headers: { authorization: `Bearer ${key}` } });
+      statuses.push(res.status);
+      if (res.status === 429) {
+        retryAfter = res.headers.get("retry-after");
+        expect(await errorCode(res)).toBe("rate_limited");
+      }
+    }
+    expect(statuses).toContain(429);
+    expect(Number(retryAfter)).toBeGreaterThanOrEqual(1);
+    expect(Number(retryAfter)).toBeLessThanOrEqual(60);
+  });
+
+  it("logs each request with who asked, the path, the status and the error code", async () => {
+    const { key } = await makeAgent();
+    const ok = await app.request("/v1/budget?x=secret", {
+      headers: { authorization: `Bearer ${key}` },
+    });
+    expect(ok.status).toBe(200);
+    const anon = await app.request("/v1/budget");
+    expect(anon.status).toBe(401);
+    const rows = await db.query<{
+      caller: string;
+      workspace_id: string | null;
+      method: string;
+      path: string;
+      status: number;
+      error_code: string | null;
+    }>(
+      `select caller, workspace_id, method, path, status, error_code from api_requests
+       where caller in ($1, 'anonymous') and path = '/v1/budget' order by id`,
+      [prefixOf(key)],
+    );
+    const mine = rows.rows.find((r) => r.caller === prefixOf(key));
+    expect(mine).toMatchObject({
+      workspace_id: a.workspaceId,
+      method: "GET",
+      path: "/v1/budget",
+      status: 200,
+      error_code: null,
+    });
+    const theirs = rows.rows.find((r) => r.caller === "anonymous");
+    expect(theirs).toMatchObject({ workspace_id: null, status: 401 });
+    expect(theirs?.error_code).toMatch(/^[a-z_]+$/);
+  });
+});
