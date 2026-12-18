@@ -27,6 +27,7 @@ import {
   postgresRulesStore,
   postgresApprovalsStore,
   postgresPaymentsStore,
+  postgresBillingStore,
   postgresNoticesStore,
   postgresPayeesStore,
   randomInvitationTokens,
@@ -50,7 +51,10 @@ import {
   getPayment,
   listPayments,
   listWorkspacePayees,
+  getWorkspaceInvoice,
+  getWorkspacePlan,
   listNotices,
+  listWorkspaceInvoices,
   markNoticesRead,
   getNoticePreferences,
   setNoticePreferences,
@@ -137,6 +141,7 @@ export interface ApiDeps {
   readonly payments: PaymentsDeps;
   readonly payees: PayeesDeps;
   readonly notices: NoticesDeps;
+  readonly billing: BillingDeps;
   /** A key's requests a minute (ADR 0018, 4.1). None: not counted. */
   readonly keyRate?: ReturnType<typeof keyRequestRate>;
   /** The API request log (ADR 0018, section 5). None: nothing is logged. */
@@ -160,6 +165,12 @@ export interface NoticesDeps {
   readonly markRead: ReturnType<typeof markNoticesRead>;
   readonly preferences: ReturnType<typeof getNoticePreferences>;
   readonly setPreferences: ReturnType<typeof setNoticePreferences>;
+}
+
+export interface BillingDeps {
+  readonly plan: ReturnType<typeof getWorkspacePlan>;
+  readonly invoices: ReturnType<typeof listWorkspaceInvoices>;
+  readonly invoice: ReturnType<typeof getWorkspaceInvoice>;
 }
 
 export interface PayeesDeps {
@@ -383,6 +394,14 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         markRead: markNoticesRead(store),
         preferences: getNoticePreferences(store),
         setPreferences: setNoticePreferences(store),
+      };
+    })(),
+    billing: (() => {
+      const store = postgresBillingStore(db);
+      return {
+        plan: getWorkspacePlan(store),
+        invoices: listWorkspaceInvoices(store),
+        invoice: getWorkspaceInvoice(store),
       };
     })(),
     keyRate: keyRequestRate({
