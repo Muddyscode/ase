@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { accountApi, memberApi, workspaceApi } from "../_lib/member-api";
+import { accountApi, currentWorkspace, memberApi } from "../_lib/member-api";
 import { Home } from "./_home/Home";
 import { Inbox } from "./_components/Inbox";
 import { Poll } from "./_components/Poll";
@@ -72,13 +72,10 @@ function OperatorHome() {
 
 /** The person's workspace, when onboarding is finished; null keeps the inbox. */
 async function setUpWorkspace() {
-  const account = await accountApi.get();
-  if (!account.ok || account.value.membership === null) return null;
-  const { workspaceId, role } = account.value.membership;
-  const workspace = await workspaceApi.get(workspaceId);
-  if (!workspace.ok) return null;
-  const w = workspace.value;
-  return w.audience !== null && w.onboardedAt !== null ? { workspace: w, role } : null;
+  const current = await currentWorkspace();
+  if (current === null) return null;
+  const w = current.workspace;
+  return w.audience !== null && w.onboardedAt !== null ? current : null;
 }
 
 async function operatorWithoutWorkspace(): Promise<boolean> {
