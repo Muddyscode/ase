@@ -1,0 +1,632 @@
+/*
+ * The app bar every /app page shares: the agent's state (screen 61),
+ * search (screen 62) and the bell (screen 60). Same tokens as globals.css.
+ * Hover 120–160ms, panels 240–320ms; all motion stops for reduced motion.
+ */
+
+.sh-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --- The agent's state ------------------------------------------------- */
+
+.sh-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.sh-chip--button {
+  cursor: pointer;
+  transition:
+    border-color 140ms var(--ease),
+    background-color 140ms var(--ease),
+    transform 140ms var(--ease);
+}
+
+.sh-chip--button:hover {
+  border-color: var(--brass);
+}
+
+.sh-chip--button:active {
+  transform: scale(0.97);
+}
+
+.sh-chip--button:focus-visible,
+.sh-search-button:focus-visible,
+.sh-bell:focus-visible,
+.sh-icon-button:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+
+/* Working: a paid-gold dot that breathes. Paused: a still wait-blue square. */
+.sh-pulse {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--paid);
+  transition:
+    border-radius 240ms var(--ease),
+    background-color 240ms var(--ease);
+}
+
+.sh-pulse::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  animation: sh-breathe 2.4s var(--ease) infinite;
+}
+
+.sh-pulse.is-paused {
+  border-radius: 2px;
+  background: var(--wait);
+}
+
+.sh-pulse.is-paused::after {
+  animation: none;
+  opacity: 0;
+}
+
+@keyframes sh-breathe {
+  0% {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  70%,
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+/* --- Dialogs ------------------------------------------------------------- */
+
+.sh-dialog {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 64px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.35);
+}
+
+.sh-dialog[open] {
+  animation: sh-rise 280ms var(--ease);
+}
+
+.sh-dialog::backdrop {
+  background: rgb(4 6 20 / 0.55);
+  backdrop-filter: blur(4px);
+}
+
+.sh-dialog[open]::backdrop {
+  animation: sh-fade 240ms var(--ease);
+}
+
+@keyframes sh-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+
+@keyframes sh-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.sh-dialog-body {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+}
+
+.sh-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sh-dialog-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.sh-dialog-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--brass);
+}
+
+.sh-dialog-icon svg,
+.sh-icon-button svg {
+  width: 18px;
+  height: 18px;
+}
+
+.sh-icon-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--ease),
+    color 140ms var(--ease);
+}
+
+.sh-icon-button:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.sh-dialog-lede {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.sh-choices {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sh-choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+  transition:
+    border-color 140ms var(--ease),
+    background-color 140ms var(--ease);
+}
+
+.sh-choice:hover {
+  background: var(--surface-2);
+}
+
+.sh-choice input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sh-choice:has(input:checked) {
+  border-color: var(--brass);
+}
+
+.sh-choice:has(input:focus-visible) {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+
+.sh-choice-mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--muted);
+  border-radius: 999px;
+  transition: border-color 140ms var(--ease);
+}
+
+.sh-choice-mark::after {
+  content: "";
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: 3.5px;
+  border-radius: 999px;
+  background: var(--brass);
+  transform: scale(0);
+  transition: transform 200ms var(--spring);
+}
+
+.sh-choice:has(input:checked) .sh-choice-mark {
+  border-color: var(--brass);
+}
+
+.sh-choice:has(input:checked) .sh-choice-mark::after {
+  transform: scale(1);
+}
+
+.sh-choice-words {
+  display: grid;
+  gap: 2px;
+  font-size: 15px;
+}
+
+.sh-choice-words .muted {
+  font-size: 13px;
+}
+
+.sh-problem {
+  margin: 0;
+  color: var(--blocked);
+  font-size: 14px;
+}
+
+.sh-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* --- Search --------------------------------------------------------------- */
+
+.sh-search-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 6px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  transition:
+    border-color 140ms var(--ease),
+    color 140ms var(--ease);
+}
+
+.sh-search-button:hover {
+  border-color: var(--brass);
+  color: var(--text);
+}
+
+.sh-search-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.sh-kbd {
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.sh-dialog--search {
+  width: min(560px, calc(100vw - 32px));
+  margin-top: 12vh;
+}
+
+.sh-search {
+  display: grid;
+}
+
+.sh-search-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.sh-search-field svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.sh-search-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  outline: none;
+}
+
+.sh-search-field input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.sh-results {
+  max-height: min(420px, 55dvh);
+  margin: 0;
+  padding: 8px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.sh-results-group {
+  margin: 10px 10px 4px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.sh-result {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  animation: sh-in 240ms var(--ease) both;
+  transition: background-color 120ms var(--ease);
+}
+
+.sh-result[aria-selected="true"] {
+  background: var(--surface-2);
+}
+
+.sh-result-words {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sh-result-words > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sh-result-words .muted {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.sh-result-arrow {
+  width: 16px;
+  height: 16px;
+  color: var(--brass);
+  opacity: 0;
+  transform: translateX(-4px);
+  transition:
+    opacity 140ms var(--ease),
+    transform 160ms var(--ease);
+}
+
+.sh-result[aria-selected="true"] .sh-result-arrow {
+  opacity: 1;
+  transform: none;
+}
+
+@keyframes sh-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.sh-search-empty {
+  margin: 0;
+  padding: 24px 16px 28px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.sh-search .sh-problem {
+  padding: 0 16px 16px;
+}
+
+/* --- The bell ------------------------------------------------------------ */
+
+.sh-bell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  color: var(--muted);
+  transition:
+    background-color 140ms var(--ease),
+    color 140ms var(--ease);
+}
+
+.sh-bell:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.sh-bell svg {
+  width: 18px;
+  height: 18px;
+  transform-origin: 50% 10%;
+}
+
+.sh-bell.has-unread svg {
+  animation: sh-ring 900ms var(--ease) 600ms 1;
+}
+
+.sh-badge {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--vermilion);
+  color: #fff;
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+  animation: sh-pop 320ms var(--spring) both;
+}
+
+@keyframes sh-ring {
+  20% {
+    transform: rotate(14deg);
+  }
+  40% {
+    transform: rotate(-10deg);
+  }
+  60% {
+    transform: rotate(6deg);
+  }
+  80% {
+    transform: rotate(-2deg);
+  }
+}
+
+@keyframes sh-pop {
+  from {
+    transform: scale(0);
+  }
+}
+
+/* --- The switch (notification choices) ----------------------------------- */
+
+.sh-switch {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  cursor: pointer;
+  transition:
+    background-color 200ms var(--ease),
+    border-color 200ms var(--ease);
+}
+
+.sh-switch-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--muted);
+  transition:
+    transform 240ms var(--spring),
+    background-color 200ms var(--ease);
+}
+
+.sh-switch[aria-checked="true"] {
+  border-color: var(--brass);
+  background: color-mix(in srgb, var(--brass) 28%, var(--surface));
+}
+
+.sh-switch[aria-checked="true"] .sh-switch-knob {
+  background: var(--brass);
+  transform: translateX(18px);
+}
+
+.sh-switch:active .sh-switch-knob {
+  width: 22px;
+}
+
+.sh-switch:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+
+/* --- Small screens --------------------------------------------------------- */
+
+@media (max-width: 640px) {
+  .sh-search-label,
+  .sh-search-button .sh-kbd {
+    display: none;
+  }
+
+  .sh-search-button {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .sh-dialog--search {
+    margin-top: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sh-pulse::after,
+  .sh-dialog[open],
+  .sh-dialog[open]::backdrop,
+  .sh-result,
+  .sh-bell.has-unread svg,
+  .sh-badge {
+    animation: none;
+  }
+
+  .sh-chip--button,
+  .sh-choice,
+  .sh-choice-mark::after,
+  .sh-result-arrow,
+  .sh-switch,
+  .sh-switch-knob {
+    transition: none;
+  }
+}
+
+/* The bar wraps on phones: the links take their own row under the tools. */
+@media (max-width: 640px) {
+  .dash-nav {
+    flex-wrap: wrap;
+    row-gap: 12px;
+  }
+
+  .dash-nav nav {
+    order: 3;
+    width: 100%;
+  }
+
+  .dash-nav-end {
+    gap: 8px;
+  }
+}
