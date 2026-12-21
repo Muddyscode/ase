@@ -527,3 +527,98 @@ p.small {
     transition: none;
   }
 }
+
+/* --- Payments (screen 58) --------------------------------------------------- */
+.small-link {
+  font-size: 13px;
+  font-weight: 400;
+}
+.stage-tiles {
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  margin-bottom: 20px;
+}
+.stage-tile {
+  color: inherit;
+  text-decoration: none;
+  animation: rise 260ms var(--ease) both;
+  transition:
+    border-color 160ms var(--ease),
+    transform 160ms var(--ease);
+}
+.stage-tile:hover {
+  transform: translateY(-1px);
+  border-color: var(--ash);
+}
+.stage-tile[aria-current="page"] {
+  border-color: var(--bone);
+}
+.stage-tile.stage-needs_attention .value {
+  color: #f3b3a7;
+}
+.stage-tile.stage-paid .value {
+  color: #b9e0c7;
+}
+table.counts tr[aria-current="true"] {
+  background: color-mix(in srgb, var(--bone) 6%, transparent);
+}
+td.num.attention {
+  color: #f3b3a7;
+  font-weight: 500;
+}
+.pill .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.pill.stage-waiting {
+  color: #f0cf8d;
+}
+.pill.stage-moving {
+  color: var(--bone);
+}
+.pill.stage-moving .dot {
+  animation: pulse 1.6s var(--ease) infinite;
+}
+.pill.stage-paid {
+  color: #b9e0c7;
+}
+.pill.stage-needs_attention {
+  color: #f3b3a7;
+}
+.open-pay {
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 0;
+  min-width: 220px;
+}
+.opened {
+  min-width: 240px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px;
+  background: var(--night);
+  animation: rise 220ms var(--ease) both;
+}
+.opened-amount {
+  font-size: 20px;
+  margin-bottom: 8px;
+}
+.opened dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.opened dt {
+  color: var(--ash);
+}
+.opened dd {
+  margin: 0;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}

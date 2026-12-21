@@ -6,8 +6,9 @@
  * X-Console-Session header, and the database ends it after 8 hours, or 30
  * minutes without a request (rule 46). Every write records an admin_actions
  * row in the same transaction (rule 47). The console reads every workspace
- * but never sees a key or a payment's money: approving a key request does
- * not make the key (unit 26).
+ * but never sees a key: approving a key request does not make the key (unit
+ * 26). It sees payments as counts and states; one payment's amount and payee
+ * open only with a reason the log keeps (0045, screen 58).
  */
 import type {
   AdminRefusal,
@@ -15,6 +16,8 @@ import type {
   ConsoleApiRequest,
   ConsoleCursor,
   ConsoleKeyRequest,
+  ConsoleOpenedPayment,
+  ConsolePayment,
   ConsolePlan,
   ConsoleWorkspace,
   ConsoleWrite,
@@ -104,6 +107,26 @@ const actionWire = (a: ConsoleAction): v1.ConsoleActionItem => ({
   action: a.action,
   targetId: a.targetId,
   details: { ...a.details },
+});
+
+const paymentWire = (p: ConsolePayment): v1.ConsolePaymentItem => ({
+  id: p.id,
+  workspaceId: p.workspaceId,
+  workspaceName: p.workspaceName,
+  mode: p.kind,
+  status: p.status,
+  stage: p.stage,
+  rail: p.rail,
+  createdAt: new Date(p.createdAt).toISOString(),
+  accountLast4: p.accountLast4,
+});
+const openedWire = (p: ConsoleOpenedPayment): v1.ConsoleOpenedPaymentResponse => ({
+  id: p.id,
+  workspaceId: p.workspaceId,
+  amount: { minor: p.amountMinor.toString(), currency: p.currency },
+  rail: p.rail,
+  payee: p.payee === null ? null : { ...p.payee },
+  merchant: p.merchant,
 });
 
 /** Micro-dollars to US cents, rounded down. */
@@ -239,6 +262,9 @@ export function consoleRoutes(deps: ApiDeps): Hono<ConsoleEnv> {
   for (const path of ["/key-requests/*", "/plans", "/plans/*", "/requests", "/actions"]) {
     app.use(path, session);
   }
+  for (const path of ["/payments", "/payments/*"]) {
+    app.use(path, session);
+  }
   for (const path of ["/sandbox-requests", "/sandbox-requests/*", "/sandboxes", "/sandboxes/*"]) {
     app.use(path, session);
   }
@@ -362,6 +388,51 @@ export function consoleRoutes(deps: ApiDeps): Hono<ConsoleEnv> {
       items: out.items.map(apiRequestWire),
       next: nextCursor(out.next),
     });
+  });
+
+  app.get("/payments/counts", async (c) => {
+    const q = v1.consolePaymentCountsQuery.safeParse(c.req.query());
+    if (!q.success) return fail(c, 400, "validation_failed", "Use days 1, 7 or 30.");
+    const days = Number(q.data.days) as 1 | 7 | 30;
+    const items = await c0.paymentCounts(c.get("operatorId"), days);
+    return c.json<v1.ConsolePaymentCountsResponse>({
+      days,
+      items: items.map((w) => ({
+        workspaceId: w.workspaceId,
+        name: w.name,
+        mode: w.kind,
+        waiting: w.waiting,
+        moving: w.moving,
+        paid: w.paid,
+        stopped: w.stopped,
+        needsAttention: w.needsAttention,
+      })),
+    });
+  });
+
+  app.get("/payments", async (c) => {
+    const p = pageOf(c, v1.consolePaymentsQuery, UUID_CURSOR);
+    if (!p.ok) return p.response;
+    const out = await c0.payments(
+      c.get("operatorId"),
+      { workspaceId: p.query.workspaceId ?? null, stage: p.query.stage ?? null },
+      p.before,
+      p.query.limit,
+    );
+    return c.json<v1.ConsolePaymentsResponse>({
+      items: out.items.map(paymentWire),
+      next: nextCursor(out.next),
+    });
+  });
+
+  // A POST, not a GET: it writes the reason to the log before it answers.
+  app.post("/payments/:id/open", async (c) => {
+    const body = await readBody(c, v1.consoleOpenPaymentRequest);
+    if (!body.ok) return body.response;
+    const out = await c0.openPayment(c.get("operatorId"), c.req.param("id"), body.value.reason);
+    if (out.kind !== "opened") return refused(c, out);
+    c.header("Cache-Control", "no-store");
+    return c.json<v1.ConsoleOpenedPaymentResponse>(openedWire(out.payment));
   });
 
   app.get("/actions", async (c) => {

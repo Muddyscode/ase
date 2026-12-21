@@ -502,3 +502,80 @@ describe("sandbox requests, sandboxes and Claude in the console (screens 35 to 3
     expect(res.status).toBe(401);
   });
 });
+
+describe("payments in the console (screen 58)", () => {
+  it("counts and lists payments with no amount and no payee name", async () => {
+    const id = await session();
+    const counts = await call(operator, "GET", "/v1/console/payments/counts?days=7", {
+      session: id,
+    });
+    expect(counts.status).toBe(200);
+    const c = v1.consolePaymentCountsResponse.parse(await counts.json());
+    expect(c.days).toBe(7);
+    expect(c.items.map((w) => w.name).sort()).toEqual(["Ada Stores", "Kola Foods"]);
+    expect(
+      (await call(operator, "GET", "/v1/console/payments/counts?days=9", { session: id })).status,
+    ).toBe(400);
+
+    const list = await call(
+      operator,
+      "GET",
+      `/v1/console/payments?workspaceId=${ws.workspaceId}&limit=2`,
+      { session: id },
+    );
+    expect(list.status).toBe(200);
+    const raw = (await list.json()) as { items: Record<string, unknown>[]; next: string | null };
+    const page = v1.consolePaymentsResponse.parse(raw);
+    expect(page.items).toHaveLength(2);
+    expect(page.next).not.toBeNull();
+    for (const item of raw.items) {
+      expect(item).not.toHaveProperty("amount");
+      expect(item).not.toHaveProperty("payee");
+      expect(item).not.toHaveProperty("task");
+    }
+    const transfer = page.items.find((p) => p.id === ws.transferIntentId);
+    if (transfer !== undefined) expect(transfer.accountLast4).toMatch(/^\d{4}$/);
+  });
+
+  it("opens one payment only with a reason, and the log keeps it", async () => {
+    const id = await session();
+    const path = `/v1/console/payments/${ws.transferIntentId}/open`;
+    const noSession = await call(operator, "POST", path, {
+      body: { reason: "Kola Foods asked about order 4821" },
+    });
+    expect(noSession.status).toBe(401);
+    expect((await call(operator, "GET", "/v1/console/payments")).status).toBe(401);
+    const short = await call(operator, "POST", path, { session: id, body: { reason: "look" } });
+    expect(short.status).toBe(400);
+
+    const res = await call(operator, "POST", path, {
+      session: id,
+      body: { reason: "Kola Foods asked about order 4821" },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const opened = v1.consoleOpenedPaymentResponse.parse(await res.json());
+    expect(opened.amount).toEqual({ minor: "350000", currency: "NGN" });
+    expect(opened.payee).toMatchObject({ kind: "bank_account", label: "Rider: Emeka O." });
+
+    const actions = v1.consoleActionsResponse.parse(
+      await (await call(operator, "GET", "/v1/console/actions?limit=1", { session: id })).json(),
+    );
+    expect(actions.items[0]).toMatchObject({
+      action: "open_payment",
+      targetId: ws.transferIntentId,
+      details: { reason: "Kola Foods asked about order 4821" },
+    });
+
+    const missing = await call(operator, "POST", `/v1/console/payments/${randomUUID()}/open`, {
+      session: id,
+      body: { reason: "Kola Foods asked about order 4821" },
+    });
+    expect(missing.status).toBe(404);
+    const outsider = await call(ws.ownerId, "POST", path, {
+      session: id,
+      body: { reason: "Kola Foods asked about order 4821" },
+    });
+    expect([401, 403]).toContain(outsider.status);
+  });
+});

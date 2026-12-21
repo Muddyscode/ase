@@ -97,6 +97,9 @@ import {
   consoleKeyRequests,
   decideConsoleKeyRequest,
   consolePlans,
+  consolePaymentCounts,
+  consolePayments,
+  openConsolePayment,
   setConsolePlan,
   consoleApiRequests,
   consoleActions,
@@ -295,6 +298,9 @@ export interface ConsoleDeps {
   readonly setPlan: ReturnType<typeof setConsolePlan>;
   readonly apiRequests: ReturnType<typeof consoleApiRequests>;
   readonly actions: ReturnType<typeof consoleActions>;
+  readonly paymentCounts: ReturnType<typeof consolePaymentCounts>;
+  readonly payments: ReturnType<typeof consolePayments>;
+  readonly openPayment: ReturnType<typeof openConsolePayment>;
 }
 
 export interface WebhooksDeps {
@@ -692,6 +698,9 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         setPlan: setConsolePlan(store),
         apiRequests: consoleApiRequests(store),
         actions: consoleActions(store),
+        paymentCounts: consolePaymentCounts({ store, clock }),
+        payments: consolePayments(store),
+        openPayment: openConsolePayment(store),
       };
     })(),
     keyRate: keyRequestRate({
