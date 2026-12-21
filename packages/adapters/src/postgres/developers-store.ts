@@ -161,6 +161,26 @@ function transaction(sql: Sql, workspaceId: string): DevelopersTransaction {
       return rows.map(keyRecord);
     },
 
+    async agents() {
+      const rows = await sql.query<{
+        id: string;
+        name: string;
+        status: "active" | "paused";
+        created_at: string;
+      }>(
+        `select id, name, status, ${ms("created_at")} as created_at from public.agents
+         where workspace_id = $1 and not is_desk
+         order by created_at, id`,
+        [workspaceId],
+      );
+      return rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        status: r.status,
+        createdAt: toInstant(r.created_at),
+      }));
+    },
+
     async requests(before, limit, sandboxOnly) {
       const rows = await sql.query<RequestRow>(
         `select ${REQUEST_COLUMNS} from public.key_requests r
@@ -295,11 +315,16 @@ export function postgresPublicKeyRequests(
     },
 
     async ask(request) {
-      await db.query(
-        `select app.request_key('public_page', null, null, $1, $2, $3, $4, 'sandbox',
-           $5::text[])`,
-        [request.email, request.name, request.company, request.purpose, [...scopesAsked]],
-      );
+      await db.query("select app.request_key_public($1, $2, $3, $4, $5, $6, $7, $8::text[])", [
+        request.email,
+        request.name,
+        request.company,
+        request.purpose,
+        request.framework,
+        request.monthlyPayments,
+        request.callbackUrl,
+        [...scopesAsked],
+      ]);
     },
   };
 }

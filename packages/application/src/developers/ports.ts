@@ -72,10 +72,20 @@ export type KeyWrite =
   /** 0027 refused: the role, the request or the workspace's sandbox state. */
   | { readonly kind: "refused" };
 
+/** An agent of the workspace, never the payments desk (screen 27). */
+export interface AgentRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly status: "active" | "paused";
+  readonly createdAt: Instant;
+}
+
 export interface DevelopersTransaction {
   /** A live workspace holds live keys, a sandbox one sandbox keys (0027). */
   workspaceKind(): Promise<KeyEnvironment>;
   keys(): Promise<readonly KeyRecord[]>;
+  /** Oldest first, without the payments desk, which has no keys. */
+  agents(): Promise<readonly AgentRecord[]>;
   /** Newest first. `sandboxOnly` leaves out live requests (developers). */
   requests(
     before: KeyRequestCursor | null,
@@ -110,12 +120,26 @@ export interface DevelopersStore {
   ): Promise<T>;
 }
 
+/** How many payments a month a developer expects, in bands (screen 52). */
+export const MONTHLY_PAYMENT_BANDS = [
+  "under_100",
+  "100_to_1000",
+  "1000_to_10000",
+  "over_10000",
+] as const;
+export type MonthlyPayments = (typeof MONTHLY_PAYMENT_BANDS)[number];
+
 /** The public Developers page form (source `public_page`). */
 export interface PublicKeyRequest {
   readonly name: string;
   readonly email: string;
   readonly company: string | null;
   readonly purpose: string;
+  /** The agent or framework they build with. */
+  readonly framework: string;
+  readonly monthlyPayments: MonthlyPayments;
+  /** Kept for the console to read; Àṣẹ never calls it. */
+  readonly callbackUrl: string | null;
 }
 
 export interface PublicKeyRequests {

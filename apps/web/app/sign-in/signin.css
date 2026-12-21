@@ -390,6 +390,11 @@
   text-align: center;
 }
 
+.signin-foot a {
+  color: var(--text);
+  text-underline-offset: 3px;
+}
+
 /* Art panel */
 
 .signin-art {

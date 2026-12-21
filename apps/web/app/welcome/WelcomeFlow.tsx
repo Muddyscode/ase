@@ -56,8 +56,28 @@ const POWER_ICON: Record<string, () => ReactNode> = {
  * from the spec and the design system while Figma can't be read; to be
  * checked against the frames once it can.
  */
-export function WelcomeFlow() {
+/** What screen 19 says before the questions start. */
+export interface Arrival {
+  readonly workspace: string;
+  /** The day the sandbox request was approved, already worded; null if there was no request. */
+  readonly approvedOn: string | null;
+}
+
+/**
+ * `suggested` is what they picked at sign-up, if they did; they can change it.
+ * `arrival` feeds screen 19, the welcome shown before the first question.
+ */
+export function WelcomeFlow({
+  suggested = null,
+  arrival = null,
+}: {
+  suggested?: Audience | null;
+  arrival?: Arrival | null;
+}) {
   const [state, setState] = useState<FlowState>(EMPTY);
+  // Screen 19 shows until they start. Someone coming back mid-way skips it.
+  const [started, setStarted] = useState(arrival === null);
+  const [ready, setReady] = useState(false);
   const [tried, setTried] = useState(0);
   const [dir, setDir] = useState<"forward" | "back">("forward");
   const [result, setResult] = useState<FinishResult | null>(null);
@@ -68,8 +88,13 @@ export function WelcomeFlow() {
   // Pick up where the person left off. Read after the first paint, so the
   // server's markup and the browser's first render agree.
   useEffect(() => {
-    setState(restore(window.localStorage.getItem(STORAGE_KEY)));
-  }, []);
+    const saved = restore(window.localStorage.getItem(STORAGE_KEY));
+    if (saved.audience !== null || saved.at > 0) setStarted(true);
+    setReady(true);
+    setState(
+      saved.audience === null && suggested !== null ? chooseAudience(saved, suggested) : saved,
+    );
+  }, [suggested]);
   useEffect(() => {
     if (state !== EMPTY) window.localStorage.setItem(STORAGE_KEY, save(state));
   }, [state]);
@@ -77,7 +102,7 @@ export function WelcomeFlow() {
   // A new step: move focus to its title so a screen reader hears where it is.
   useEffect(() => {
     if (moved.current) heading.current?.focus({ preventScroll: true });
-  }, [state.at]);
+  }, [state.at, started]);
 
   const steps = state.audience === null ? null : stepsFor(state.audience);
   const step = steps?.[state.at];
@@ -118,6 +143,19 @@ export function WelcomeFlow() {
   }
 
   if (result?.ok === true) return <Done result={result} />;
+  if (!started && arrival !== null) {
+    return (
+      <Approved
+        arrival={arrival}
+        ready={ready}
+        onStart={() => {
+          moved.current = true;
+          setStarted(true);
+          window.scrollTo({ top: 0 });
+        }}
+      />
+    );
+  }
 
   return (
     <main className="wl" data-step={stepId}>
@@ -568,6 +606,75 @@ function NairaField({
       </span>
       <Err id={id} error={error} />
     </div>
+  );
+}
+
+/** What each step asks, in the order setup asks it. */
+const STEP_LINE: Record<(typeof STEP_ORDER)[number], string> = {
+  who: "Who Àṣẹ works for",
+  about: "A little about you",
+  payFor: "What you pay for",
+  power: "How much the agent may do alone",
+  approves: "Who approves payments",
+};
+
+/**
+ * Screen 19: the welcome after the sandbox request is approved. The seal
+ * closes once, the way it does on an approval, and the five steps ahead are
+ * named so nothing that follows is a surprise.
+ */
+function Approved({
+  arrival,
+  ready,
+  onStart,
+}: {
+  arrival: Arrival;
+  ready: boolean;
+  onStart: () => void;
+}) {
+  const [closed, setClosed] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setClosed(true), 320);
+    return () => window.clearTimeout(t);
+  }, []);
+  return (
+    <main className="wl wl--done wl--approved" data-ready={ready}>
+      <section className="wl-panel">
+        <header className="wl-top">
+          <Link href="/" className="wl-home" aria-label="àṣẹ home">
+            <Wordmark />
+          </Link>
+        </header>
+        <div className="wl-step wl-done wl-approved">
+          <Seal closed={closed} className="wl-approved-seal" />
+          <p className="wl-approved-eyebrow">
+            {arrival.approvedOn === null
+              ? "Your sandbox is open"
+              : `Sandbox approved · ${arrival.approvedOn}`}
+          </p>
+          <h1>Welcome to Àṣẹ</h1>
+          <p className="wl-lede">
+            {arrival.workspace} starts in the sandbox. It&apos;s free, and no real money moves while
+            you try things out.
+          </p>
+          <h2 className="wl-approved-label">Five short steps to set it up</h2>
+          <ol className="wl-approved-steps">
+            {STEP_ORDER.map((id, i) => (
+              <li key={id} style={{ "--i": i } as React.CSSProperties}>
+                <span className="wl-approved-n" aria-hidden="true">
+                  {String(i + 1).padStart(2, "0")}
+                </span>
+                {STEP_LINE[id]}
+              </li>
+            ))}
+          </ol>
+          <button type="button" className="wl-next" onClick={onStart}>
+            <span>Set up your workspace</span>
+            <ArrowIcon className="wl-next-arrow" />
+          </button>
+        </div>
+      </section>
+    </main>
   );
 }
 

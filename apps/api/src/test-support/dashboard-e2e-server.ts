@@ -42,6 +42,21 @@ await pg.query("update workspaces set audience = 'founder', onboarded_at = now()
 ]);
 // A third, not yet set up, whose owner renames it and chooses who it's for (unit 42).
 const fresh = await seedWorkspace(pg, "Settings trial");
+// A fourth, set up as a household but with nothing in it yet: no agent, no
+// payee, no limits and no payment, for the first day home (screen 63).
+const firstDay = { workspaceId: randomUUID(), ownerId: randomUUID() };
+await pg.transaction(async (tx) => {
+  await tx.query(
+    `insert into workspaces (id, name, audience, onboarded_at)
+     values ($1, 'First light', 'household', now())`,
+    [firstDay.workspaceId],
+  );
+  await tx.query("insert into auth.users (id) values ($1)", [firstDay.ownerId]);
+  await tx.query(
+    "insert into members (workspace_id, user_id, role, approval_limit_minor) values ($1, $2, 'owner', null)",
+    [firstDay.workspaceId, firstDay.ownerId],
+  );
+});
 // One unread notice for the founder's owner, for the bell and screen 60 (unit 39).
 await pg.query(
   `insert into notifications (workspace_id, user_id, kind, title, body, summary_day)
@@ -126,6 +141,7 @@ writeFileSync(
     ownerId: ws.ownerId,
     founderOwnerId: founder.ownerId,
     settingsOwnerId: fresh.ownerId,
+    firstDayOwnerId: firstDay.ownerId,
     workspaceId: ws.workspaceId,
     approveId,
     rejectId,

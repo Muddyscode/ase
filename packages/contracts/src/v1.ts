@@ -662,6 +662,21 @@ export type KeyItem = z.infer<typeof keyItem>;
 export const keysResponse = z.object({ items: z.array(keyItem) });
 export type KeysResponse = z.infer<typeof keysResponse>;
 
+/** GET /v1/agents (screen 27): never the payments desk, never a key. */
+export const agentItem = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  status: z.enum(["active", "paused"]),
+  /** Keys not yet revoked. None: the agent is disconnected. */
+  activeKeys: z.number().int().min(0),
+  /** The latest request from any of its keys in the last 30 days. */
+  lastUsedAt: isoTime.nullable(),
+  createdAt: isoTime,
+});
+export type AgentItem = z.infer<typeof agentItem>;
+export const agentsResponse = z.object({ items: z.array(agentItem) });
+export type AgentsResponse = z.infer<typeof agentsResponse>;
+
 /** The key itself, answered once, in the answer that makes it (rule 42). */
 export const newKeyResponse = z.object({ key: keyItem, secret: z.string().min(20) });
 export type NewKeyResponse = z.infer<typeof newKeyResponse>;
@@ -718,12 +733,30 @@ export const keyRequestsResponse = page(keyRequestItem);
 export type KeyRequestsResponse = z.infer<typeof keyRequestsResponse>;
 
 /** The public Developers page form. Rate limited per address. */
+/** How many payments a month a developer expects (screen 52). */
+export const MONTHLY_PAYMENT_BANDS = [
+  "under_100",
+  "100_to_1000",
+  "1000_to_10000",
+  "over_10000",
+] as const;
+export type MonthlyPaymentBand = (typeof MONTHLY_PAYMENT_BANDS)[number];
+
 export const publicKeyRequestBody = z.strictObject({
   name: line(120),
   email,
   company: line(120).optional(),
   purpose: line(1000),
+  /** The agent or framework they build with. */
+  framework: line(120),
+  monthlyPayments: z.enum(MONTHLY_PAYMENT_BANDS),
+  /** Kept for the console to read. Àṣẹ never calls it. */
+  callbackUrl: z
+    .url({ protocol: /^https$/ })
+    .max(2000)
+    .optional(),
 });
+export type PublicKeyRequestBody = z.infer<typeof publicKeyRequestBody>;
 /** Nothing about the request comes back: the page answers the same for everyone. */
 export const publicKeyRequestResponse = z.object({ received: z.literal(true) });
 export type PublicKeyRequestResponse = z.infer<typeof publicKeyRequestResponse>;
@@ -835,6 +868,9 @@ export const consoleKeyRequestItem = keyRequestItem.extend({
   contactEmail: z.string().nullable(),
   contactName: z.string().nullable(),
   company: z.string().nullable(),
+  framework: z.string().nullable(),
+  monthlyPayments: z.enum(MONTHLY_PAYMENT_BANDS).nullable(),
+  callbackUrl: z.string().nullable(),
 });
 export type ConsoleKeyRequestItem = z.infer<typeof consoleKeyRequestItem>;
 export const consoleKeyRequestsResponse = page(consoleKeyRequestItem);

@@ -4,13 +4,11 @@
  * constant time over fixed-length digests so neither its value nor its
  * length leaks through timing.
  */
-import { createHash, timingSafeEqual } from "node:crypto";
 import { tickWorker } from "@ase/application";
 import { Hono } from "hono";
 import type { ApiDeps } from "../deps.js";
 import { fail } from "../http.js";
-
-const digest = (text: string) => createHash("sha256").update(text, "utf8").digest();
+import { sameSecret } from "../same-secret.js";
 
 /**
  * The whole tick stays under pg_net's 30 s wait (db/ops/worker-tick.sql).
@@ -20,10 +18,6 @@ const digest = (text: string) => createHash("sha256").update(text, "utf8").diges
 export const TICK_END_MS = 26_000;
 export const PAPER_MIN_MS = 10_000;
 export const PAPER_ROUND_MS = 20_000;
-
-export function sameSecret(given: string, secret: string): boolean {
-  return timingSafeEqual(digest(given), digest(secret));
-}
 
 export function workerRoutes(deps: ApiDeps, tickSecret: string | null): Hono {
   const app = new Hono();
