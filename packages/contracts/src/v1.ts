@@ -397,6 +397,8 @@ export type BalancesResponse = z.infer<typeof balancesResponse>;
 
 /** The receipt in short; the full text is GET /v1/member/receipts/{intentId}. */
 export const paymentReceipt = z.object({
+  /** The receipt's place in the workspace chain, which gives it its number. */
+  seq: z.string().regex(/^[0-9]+$/),
   /** The receipt and its addenda. */
   entries: z.number().int().min(1),
   /** The newest entry's hash. */

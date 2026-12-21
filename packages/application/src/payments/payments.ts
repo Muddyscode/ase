@@ -61,6 +61,8 @@ export function listPayments(store: PaymentsStore) {
 
 /** What the receipt says, in short; the full text is GET /v1/member/receipts/{id}. */
 export interface ReceiptSummary {
+  /** The receipt's own place in the workspace chain: its number. */
+  readonly seq: bigint;
   /** The receipt and any addenda. */
   readonly entries: number;
   /** The newest entry's hash: what verify checks against. */
@@ -100,11 +102,13 @@ export function getPayment(deps: GetPaymentDeps) {
     if (story === null) return { kind: "not_found" };
     const sealed = await deps.receiptOf(member.workspaceId, IntentId(intentId));
     const entries = sealed?.entries ?? [];
+    const first = entries[0];
     const last = entries.at(-1);
     const receipt =
-      last === undefined
+      first === undefined || last === undefined
         ? null
         : {
+            seq: first.seq,
             entries: entries.length,
             head: last.hash,
             keyIds: [...new Set(entries.map((e) => e.keyId))],

@@ -248,6 +248,7 @@ describe("GET /v1/payments/:id and the receipt check", () => {
       await (await call(a.ownerId, `/v1/payments/${id}`)).json(),
     );
     expect(after.receipt).toMatchObject({ entries: 1 });
+    expect(after.receipt?.seq).toMatch(/^[0-9]+$/);
     expect(after.receipt?.keyIds).toHaveLength(1);
 
     const res = await call(a.ownerId, `/v1/receipts/${id}/verify`);
