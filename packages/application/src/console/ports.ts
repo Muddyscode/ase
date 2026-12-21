@@ -83,6 +83,67 @@ export interface ConsoleAction {
   readonly details: Readonly<Record<string, unknown>>;
 }
 
+/** The five stages a payment shows in the console, as on the homes (0045). */
+export const CONSOLE_PAYMENT_STAGES = [
+  "waiting",
+  "moving",
+  "paid",
+  "stopped",
+  "needs_attention",
+] as const;
+export type ConsolePaymentStage = (typeof CONSOLE_PAYMENT_STAGES)[number];
+
+/** How many payments a workspace has in each stage. No amounts. */
+export interface ConsolePaymentCount {
+  readonly workspaceId: string;
+  readonly name: string;
+  readonly kind: KeyEnvironment;
+  readonly waiting: number;
+  readonly moving: number;
+  readonly paid: number;
+  readonly stopped: number;
+  readonly needsAttention: number;
+}
+
+/** One payment in the list: no amount, no payee name, no task (0045). */
+export interface ConsolePayment {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly workspaceName: string;
+  readonly kind: KeyEnvironment;
+  readonly status: string;
+  readonly stage: ConsolePaymentStage;
+  readonly rail: "card" | "transfer" | "bill";
+  readonly createdAt: Instant;
+  /** A bank payee's last 4 digits; null for a bill or a card. */
+  readonly accountLast4: string | null;
+}
+
+/** One payment opened with a logged reason: the amount and who is paid. */
+export interface ConsoleOpenedPayment {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly amountMinor: bigint;
+  readonly currency: "NGN" | "USD";
+  readonly rail: "card" | "transfer" | "bill";
+  readonly payee:
+    | {
+        readonly kind: "bank_account";
+        readonly label: string;
+        readonly verifiedName: string;
+        readonly bankCode: string;
+        readonly accountNumber: string;
+      }
+    | {
+        readonly kind: "biller";
+        readonly label: string;
+        readonly billerId: string;
+        readonly customerRef: string;
+      }
+    | null;
+  readonly merchant: string | null;
+}
+
 /** What a console write answers. The database's own words go in `message`. */
 export type ConsoleWrite =
   | { readonly kind: "done" }
@@ -138,4 +199,21 @@ export interface ConsoleStore {
     before: ConsoleCursor<string> | null,
     limit: number,
   ): Promise<readonly ConsoleAction[]>;
+  paymentCounts(operatorId: string, since: Instant): Promise<readonly ConsolePaymentCount[]>;
+  payments(
+    operatorId: string,
+    workspaceId: string | null,
+    stage: ConsolePaymentStage | null,
+    before: ConsoleCursor<string> | null,
+    limit: number,
+  ): Promise<readonly ConsolePayment[]>;
+  /** Writes the reason to admin_actions in the same transaction as the read. */
+  openPayment(
+    operatorId: string,
+    id: string,
+    reason: string,
+  ): Promise<
+    | Exclude<ConsoleWrite, { kind: "done" }>
+    | { readonly kind: "opened"; readonly payment: ConsoleOpenedPayment }
+  >;
 }

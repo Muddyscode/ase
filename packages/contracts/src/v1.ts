@@ -931,6 +931,89 @@ export const consolePlanRequest = z.strictObject({
 export const consolePlansResponse = z.object({ items: z.array(planResponse) });
 export type ConsolePlansResponse = z.infer<typeof consolePlansResponse>;
 
+/**
+ * Payments in the console (screen 58, 0045). Counts and states for every
+ * workspace; the list shows no amount, no payee name and only a bank
+ * account's last 4 digits. Opening one payment needs a reason, which the
+ * activity log keeps with the operator's name.
+ */
+export const CONSOLE_PAYMENT_STAGES = [
+  "waiting",
+  "moving",
+  "paid",
+  "stopped",
+  "needs_attention",
+] as const;
+export const consolePaymentCountsQuery = z.strictObject({
+  days: z.enum(["1", "7", "30"]).default("7"),
+});
+export const consolePaymentCountItem = z.object({
+  workspaceId: z.uuid(),
+  name: z.string(),
+  mode: z.enum(["sandbox", "live"]),
+  waiting: z.number().int(),
+  moving: z.number().int(),
+  paid: z.number().int(),
+  stopped: z.number().int(),
+  needsAttention: z.number().int(),
+});
+export type ConsolePaymentCountItem = z.infer<typeof consolePaymentCountItem>;
+export const consolePaymentCountsResponse = z.object({
+  days: z.number().int(),
+  items: z.array(consolePaymentCountItem),
+});
+export type ConsolePaymentCountsResponse = z.infer<typeof consolePaymentCountsResponse>;
+export const consolePaymentsQuery = pageQuery.extend({
+  workspaceId: z.uuid().optional(),
+  stage: z.enum(CONSOLE_PAYMENT_STAGES).optional(),
+});
+export const consolePaymentItem = z.object({
+  id: z.uuid(),
+  workspaceId: z.uuid(),
+  workspaceName: z.string(),
+  mode: z.enum(["sandbox", "live"]),
+  status: z.string(),
+  stage: z.enum(CONSOLE_PAYMENT_STAGES),
+  rail: z.enum(["card", "transfer", "bill"]),
+  createdAt: isoTime,
+  accountLast4: z.string().nullable(),
+});
+export type ConsolePaymentItem = z.infer<typeof consolePaymentItem>;
+export const consolePaymentsResponse = page(consolePaymentItem);
+export type ConsolePaymentsResponse = z.infer<typeof consolePaymentsResponse>;
+export const consoleOpenPaymentRequest = z.strictObject({
+  reason: z
+    .string()
+    .trim()
+    .min(10, "Say why you are opening this payment, in 10 characters or more.")
+    .max(500),
+});
+export const consoleOpenedPaymentResponse = z.object({
+  id: z.uuid(),
+  workspaceId: z.uuid(),
+  amount,
+  rail: z.enum(["card", "transfer", "bill"]),
+  payee: z
+    .discriminatedUnion("kind", [
+      z.object({
+        kind: z.literal("bank_account"),
+        label: z.string(),
+        verifiedName: z.string(),
+        bankCode: z.string(),
+        accountNumber: z.string(),
+      }),
+      z.object({
+        kind: z.literal("biller"),
+        label: z.string(),
+        billerId: z.string(),
+        customerRef: z.string(),
+      }),
+    ])
+    .nullable(),
+  merchant: z.string().nullable(),
+});
+export type ConsoleOpenedPaymentResponse = z.infer<typeof consoleOpenedPaymentResponse>;
+
 /** Section 5: no bodies, no addresses, no amounts. Kept 30 days. */
 export const apiRequestItem = z.object({
   id: z.string(),

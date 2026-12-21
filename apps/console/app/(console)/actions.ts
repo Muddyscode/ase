@@ -1,5 +1,6 @@
 "use server";
 
+import type { v1 } from "@ase/contracts";
 import { revalidatePath } from "next/cache";
 import { consoleApi, requireSession, settle, isError } from "../_lib/console-api";
 import { centsFromUsd, koboFromNaira, ngn } from "../_lib/format";
@@ -141,4 +142,33 @@ export async function changePlan(_prev: Done, form: FormData): Promise<Done> {
   return done(
     `Saved: ${ngn(out.monthlyPrice.minor)} a month and ${ngn(out.perPaymentFee.minor)} a paid payment, from the next invoice.`,
   );
+}
+
+export interface Opened {
+  readonly error: string | null;
+  readonly payment: v1.ConsoleOpenedPaymentResponse | null;
+}
+
+/**
+ * Opening one payment's amount and payee (Michael, 21 December). The
+ * reason goes to the activity log with the operator's name before the API
+ * answers; nothing is opened without one.
+ */
+export async function openPayment(_prev: Opened, form: FormData): Promise<Opened> {
+  const id = text(form, "id");
+  const reason = text(form, "reason");
+  if (!UUID.test(id)) {
+    return { error: "That payment is not in the list any more. Reload the page.", payment: null };
+  }
+  if (reason.length < 10) {
+    return {
+      error:
+        "Say why you need to see it, in a line of 10 characters or more. It goes in the activity log.",
+      payment: null,
+    };
+  }
+  if (reason.length > 500) return { error: "Keep the reason under 500 characters.", payment: null };
+  const out = settle(await consoleApi(await requireSession()).openPayment(id, reason));
+  if (isError(out)) return { error: out.error, payment: null };
+  return { error: null, payment: out };
 }

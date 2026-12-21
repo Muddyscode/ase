@@ -90,3 +90,13 @@ export function monthCost(monthlyMinor: string, feeMinor: string, paid: number):
   const f = /^\d+$/.test(feeMinor) ? BigInt(feeMinor) : 0n;
   return (m + f * BigInt(Math.max(0, Math.trunc(paid)))).toString();
 }
+
+/** An amount in its own currency: "₦3,500" or "$50.00". */
+export function money(minor: string, currency: "NGN" | "USD"): string {
+  return currency === "NGN" ? ngn(minor) : usd(minor);
+}
+
+/** A bank account as the list shows it: "•••• 4821", never more. */
+export function lastFour(last4: string | null): string {
+  return last4 === null || !/^\d{4}$/.test(last4) ? "" : `•••• ${last4}`;
+}

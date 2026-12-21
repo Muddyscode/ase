@@ -3,6 +3,8 @@ import {
   centsFromUsd,
   compact,
   koboFromNaira,
+  lastFour,
+  money,
   monthCost,
   ngn,
   ngnInput,
@@ -97,5 +99,17 @@ describe("naira", () => {
     expect(monthCost("1500000", "5000", 100)).toBe("2000000");
     expect(monthCost("0", "5000", 0)).toBe("0");
     expect(monthCost("0", "5000", -3)).toBe("0");
+  });
+});
+
+describe("money and lastFour", () => {
+  it("writes each currency its own way", () => {
+    expect(money("350000", "NGN")).toBe("₦3,500");
+    expect(money("5000", "USD")).toBe("$50.00");
+  });
+  it("shows only the last 4 digits, and nothing for anything else", () => {
+    expect(lastFour("4821")).toBe("•••• 4821");
+    expect(lastFour(null)).toBe("");
+    expect(lastFour("01234567")).toBe("");
   });
 });

@@ -4,12 +4,16 @@ import type { Identity } from "../platform/ports";
 import {
   consoleKeyRequests,
   consoleOverview,
+  consolePaymentCounts,
+  consolePayments,
   decideConsoleKeyRequest,
   openConsole,
+  openConsolePayment,
   startConsoleSession,
 } from "./console";
 import type { ConsoleKeyRequest, ConsoleStore, ConsoleWrite } from "./ports";
 
+const DAY = 24 * 60 * 60 * 1000;
 const OP = "00000000-0000-4000-8000-0000000000aa";
 const SESSION = "00000000-0000-4000-8000-0000000000bb";
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -67,6 +71,9 @@ function store(extra: Partial<ConsoleStore> = {}) {
     setPlan: () => Promise.resolve({ kind: "done" }),
     apiRequests: () => Promise.resolve([]),
     actions: () => Promise.resolve([]),
+    paymentCounts: () => Promise.resolve([]),
+    payments: () => Promise.resolve([]),
+    openPayment: () => Promise.resolve({ kind: "not_found" }),
     ...extra,
   };
   return { s, decisions };
@@ -143,5 +150,46 @@ describe("console reads and writes", () => {
       kind: "conflict",
       message: "this key request is already decided",
     });
+  });
+});
+
+describe("console payments (screen 58)", () => {
+  it("counts from the chosen number of days back", async () => {
+    const seen: unknown[] = [];
+    const { s } = store({
+      paymentCounts: (op, since) => {
+        seen.push([op, since]);
+        return Promise.resolve([]);
+      },
+    });
+    await consolePaymentCounts({ store: s, clock: { now: () => instant(10 * DAY) } })(OP, 7);
+    expect(seen).toEqual([[OP, instant(3 * DAY)]]);
+  });
+
+  it("lists nothing for a workspace id that isn't one", async () => {
+    const { s } = store({ payments: () => Promise.reject(new Error("not asked")) });
+    expect(await consolePayments(s)(OP, { workspaceId: "nope", stage: null }, null, 10)).toEqual({
+      items: [],
+      next: null,
+    });
+  });
+
+  it("opens a payment only with a reason long enough to say why", async () => {
+    const asked: unknown[] = [];
+    const { s } = store({
+      openPayment: (...args) => {
+        asked.push(args);
+        return Promise.resolve({ kind: "not_found" });
+      },
+    });
+    const open = openConsolePayment(s);
+    expect(await open(OP, id(1), "  look   ")).toMatchObject({ kind: "invalid" });
+    expect(await open(OP, id(1), "x".repeat(501))).toMatchObject({ kind: "invalid" });
+    expect(await open(OP, "not-an-id", "A customer asked about it")).toEqual({
+      kind: "not_found",
+    });
+    expect(asked).toEqual([]);
+    await open(OP, id(1).toUpperCase(), "  A customer asked about it  ");
+    expect(asked).toEqual([[OP, id(1), "A customer asked about it"]]);
   });
 });
