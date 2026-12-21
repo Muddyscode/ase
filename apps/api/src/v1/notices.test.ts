@@ -216,12 +216,14 @@ describe("/v1/notification-preferences", () => {
       dailySummary: true,
       paymentProblems: true,
       productNews: false,
+      repeatingPayments: true,
     });
     const next = {
       approvalsWaiting: false,
       dailySummary: true,
       paymentProblems: true,
       productNews: true,
+      repeatingPayments: false,
     };
     const put = await call(me, "PUT", "/v1/notification-preferences", next);
     expect(put.status).toBe(200);

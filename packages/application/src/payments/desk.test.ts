@@ -161,3 +161,66 @@ describe("preparePayment", () => {
     expect(await prepare(as("owner"), card())).toEqual({ kind: "no_desk" });
   });
 });
+
+describe("a repeating payment's standing approval", () => {
+  const onDesk = (amountMinor: bigint, standingApprovalMinor?: bigint, key = "rep-1") =>
+    submit({
+      agent: { agentId: DESK, workspaceId: WS },
+      idempotencyKey: key,
+      requestHash: "c".repeat(64),
+      rail: "card",
+      amountMinor,
+      currency: "USD",
+      merchant: "vercel.com",
+      payeeId: null,
+      task: DESK_TASK,
+      reason: "Monthly hosting",
+      preparedBy: "u_owner",
+      ...(standingApprovalMinor === undefined ? {} : { standingApprovalMinor }),
+    });
+  const threshold = (out: Awaited<ReturnType<typeof onDesk>>) => {
+    if (out.kind !== "created") throw new Error(out.kind);
+    return out.intent.decision?.checks.find((c) => c.rule === "approval_threshold");
+  };
+
+  it("lets a payment above the threshold through when it is within the standing approval", async () => {
+    const out = await onDesk(12_000n, 12_000n);
+    expect(threshold(out)?.outcome).toBe("pass");
+    if (out.kind !== "created") throw new Error(out.kind);
+    expect(out.intent.decision?.checks.filter((c) => c.outcome !== "pass")).toEqual([]);
+    const stored = world.intents.find((i) => i.id === out.intent.id);
+    expect(stored?.standingApproval?.minor).toBe(12_000n);
+  });
+
+  it("sends a payment above the standing approval to a person, even below the threshold", async () => {
+    const out = await onDesk(5_000n, 4_000n);
+    expect(threshold(out)?.outcome).toBe("review");
+    if (out.kind !== "created") throw new Error(out.kind);
+    expect(out.intent.status).toBe("awaiting_approval");
+  });
+
+  it("never lifts the single-payment cap", async () => {
+    const out = await onDesk(20_000n, 20_000n);
+    if (out.kind !== "created") throw new Error(out.kind);
+    expect(out.intent.status).toBe("blocked");
+  });
+
+  it("comes only with the payments desk, and is above zero", async () => {
+    await expect(
+      submit({
+        agent: { agentId: AGENT, workspaceId: WS },
+        idempotencyKey: "agent-standing",
+        requestHash: "d".repeat(64),
+        rail: "card",
+        amountMinor: 2_000n,
+        currency: "USD",
+        merchant: "vercel.com",
+        payeeId: null,
+        task: "Pay hosting",
+        reason: "December hosting",
+        standingApprovalMinor: 2_000n,
+      }),
+    ).rejects.toThrow("payments desk");
+    await expect(onDesk(2_000n, 0n, "rep-zero")).rejects.toThrow("above zero");
+  });
+});

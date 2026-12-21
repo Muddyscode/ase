@@ -678,6 +678,9 @@ async function settlePayout(
   });
 }
 
+/** The failure code for a payout the bank refused (not worth trying again). */
+export const PAYOUT_REFUSED = "payout_refused";
+
 async function failPayout(
   deps: ExecutionDeps,
   ws: WorkspaceId,
@@ -855,6 +858,19 @@ async function runPayout(
         await tx.lockIntent(intentId);
         await tx.resolveAttempt(intentId, attemptNo, "failed", null, clip(result.reason), latency);
       });
+      // A refusal about the payment itself (a closed account, a wrong
+      // number) is the same at every provider: stop here, and say so, so a
+      // repeating payment knows not to try again (repeating rule 7).
+      if (!result.retryable) {
+        await failPayout(
+          deps,
+          ws,
+          intentId,
+          PAYOUT_REFUSED,
+          clip(`The bank refused this payment: ${result.reason}`),
+        );
+        return DONE;
+      }
     }
     // unknown: the next pass asks by reference, then waits.
   }

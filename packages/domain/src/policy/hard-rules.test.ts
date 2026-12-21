@@ -604,3 +604,64 @@ describe("payee_allowed, transfers and bills", () => {
     expect(() => evaluateHardRules(bad as HardRuleInput)).toThrow(InvalidSpendRequestError);
   });
 });
+
+describe("a standing approval (repeating payments, rule 3)", () => {
+  const over = { ...input({ amount: usd(7_500n) }) };
+  const threshold = (i: HardRuleInput) =>
+    evaluateHardRules(i).checks.find((c) => c.rule === "approval_threshold");
+
+  it("passes the threshold up to the amount a person approved", () => {
+    const c = threshold({ ...over, standingApproval: usd(7_500n) });
+    expect(c?.outcome).toBe("pass");
+    expect(c?.details["standing_approval"]).toBe("75.00 USD");
+    expect(evaluateHardRules({ ...over, standingApproval: usd(10_000n) }).outcome).toBe("approve");
+  });
+
+  it("one cent above the approved amount still goes to a person", () => {
+    expect(threshold({ ...over, standingApproval: usd(7_499n) })?.code).toBe(
+      "over_approval_threshold",
+    );
+  });
+
+  it("above the approved amount goes to a person even below the threshold (rule 5)", () => {
+    const small = input({ amount: usd(1_000n) });
+    expect(evaluateHardRules(small).outcome).toBe("approve");
+    const c = threshold({ ...small, standingApproval: usd(900n) });
+    expect(c?.outcome).toBe("review");
+    expect(c?.code).toBe("over_approval_threshold");
+  });
+
+  it("an approval in another currency, or none, changes nothing", () => {
+    expect(threshold({ ...over, standingApproval: ngn(1_000_000n) })?.outcome).toBe("review");
+    expect(threshold({ ...over, standingApproval: null })?.outcome).toBe("review");
+  });
+
+  it("never lifts a block: the cap and the budget still apply", () => {
+    const d = evaluateHardRules({
+      ...input({ amount: usd(20_000n) }),
+      standingApproval: usd(20_000n),
+    });
+    expect(d.outcome).toBe("block");
+    expect(d.checks.find((c) => c.rule === "single_payment_cap")?.code).toBe("over_single_cap");
+  });
+
+  it("changes only the threshold, by the approved amount (property)", () => {
+    fc.assert(
+      fc.property(
+        fc.bigInt({ min: 1n, max: 30_000n }),
+        fc.bigInt({ min: 0n, max: 30_000n }),
+        (a, s) => {
+          const base = input({ amount: usd(a) });
+          const with_ = evaluateHardRules({ ...base, standingApproval: usd(s) });
+          const without = evaluateHardRules(base);
+          // Only the threshold may differ, and it follows the approved amount.
+          for (const [i, c] of with_.checks.entries()) {
+            if (c.rule !== "approval_threshold") expect(c).toEqual(without.checks[i]);
+          }
+          const t = with_.checks.find((c) => c.rule === "approval_threshold");
+          expect(t?.outcome).toBe(a > s ? "review" : "pass");
+        },
+      ),
+    );
+  });
+});

@@ -23,6 +23,7 @@ export const noticeWire = (n: NoticeRecord): v1.NotificationItem => ({
   title: n.title,
   body: n.body,
   intentId: n.intentId,
+  repeatingId: n.repeatingId,
   createdAt: iso(n.createdAt),
   readAt: n.readAt === null ? null : iso(n.readAt),
 });
