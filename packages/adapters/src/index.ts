@@ -113,6 +113,7 @@ export { postgresPersonDirectory, postgresWorkspaceStore } from "./postgres/work
 export { postgresRulesStore } from "./postgres/rules-store";
 export { postgresApprovalsStore } from "./postgres/approvals-store";
 export { postgresPaymentsStore } from "./postgres/payments-store";
+export { postgresBalancesStore } from "./postgres/balances-store";
 export { postgresNoticesStore } from "./postgres/notices-store";
 export { postgresBillingStore } from "./postgres/billing-store";
 export { postgresDevelopersStore, postgresPublicKeyRequests } from "./postgres/developers-store";
