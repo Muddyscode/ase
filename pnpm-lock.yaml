@@ -200,12 +200,18 @@ importers:
       '@ase/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@ase/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       '@ase/worker':
         specifier: workspace:*
         version: link:../worker
       '@hono/node-server':
         specifier: ^2.1.11
         version: 2.1.11(hono@4.13.23)
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(zod@4.6.7)
       hono:
         specifier: ^4.13.23
         version: 4.13.23
@@ -219,15 +225,9 @@ importers:
       '@ase/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@ase/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@electric-sql/pglite':
         specifier: 0.5.16
         version: 0.5.16
-      '@modelcontextprotocol/sdk':
-        specifier: 1.32.2
-        version: 1.32.2(zod@4.6.7)
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.4
