@@ -21,6 +21,13 @@ const SOURCE = {
   onboarding: "At sign-up",
 };
 
+const BAND: Record<v1.MonthlyPaymentBand, string> = {
+  under_100: "Under 100 payments a month",
+  "100_to_1000": "100 to 1,000 payments a month",
+  "1000_to_10000": "1,000 to 10,000 payments a month",
+  over_10000: "Over 10,000 payments a month",
+};
+
 /**
  * Screen 56. Approving never makes a key: an owner or developer of the
  * workspace makes it and sees it once (unit 26). A request from the
@@ -66,6 +73,14 @@ export default async function Keys({
                   </td>
                   <td style={{ maxWidth: 340 }}>
                     {r.purpose}
+                    {r.framework !== null && <div className="muted">Builds with {r.framework}</div>}
+                    {r.monthlyPayments !== null && (
+                      <div className="muted">{BAND[r.monthlyPayments]}</div>
+                    )}
+                    {r.callbackUrl !== null && (
+                      // Shown as text, never as a link: nobody has checked it.
+                      <div className="muted mono">Callback {r.callbackUrl}</div>
+                    )}
                     <div className="muted">
                       {r.environment} key, {r.scopes.join(", ")}
                     </div>

@@ -31,6 +31,9 @@ function store(extra: Partial<ConsoleStore> = {}) {
     decidedAt: null,
     decisionNote: null,
     keyId: null,
+    framework: "Claude Agent SDK",
+    monthlyPayments: "under_100",
+    callbackUrl: null,
   }));
   const decisions: unknown[] = [];
   const s: ConsoleStore = {

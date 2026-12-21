@@ -120,12 +120,26 @@ export interface DevelopersStore {
   ): Promise<T>;
 }
 
+/** How many payments a month a developer expects, in bands (screen 52). */
+export const MONTHLY_PAYMENT_BANDS = [
+  "under_100",
+  "100_to_1000",
+  "1000_to_10000",
+  "over_10000",
+] as const;
+export type MonthlyPayments = (typeof MONTHLY_PAYMENT_BANDS)[number];
+
 /** The public Developers page form (source `public_page`). */
 export interface PublicKeyRequest {
   readonly name: string;
   readonly email: string;
   readonly company: string | null;
   readonly purpose: string;
+  /** The agent or framework they build with. */
+  readonly framework: string;
+  readonly monthlyPayments: MonthlyPayments;
+  /** Kept for the console to read; Àṣẹ never calls it. */
+  readonly callbackUrl: string | null;
 }
 
 export interface PublicKeyRequests {

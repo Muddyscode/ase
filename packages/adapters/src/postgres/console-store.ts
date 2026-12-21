@@ -10,6 +10,8 @@ import {
   AUDIENCES,
   KEY_ENVIRONMENTS,
   KEY_REQUEST_SOURCES,
+  MONTHLY_PAYMENT_BANDS,
+  type MonthlyPayments,
   KEY_REQUEST_STATES,
   KEY_SCOPES,
   type Audience,
@@ -46,6 +48,7 @@ const oneOf =
 const audienceOf = oneOf<Audience>(AUDIENCES, "audience");
 const environmentOf = oneOf<KeyEnvironment>(KEY_ENVIRONMENTS, "environment");
 const sourceOf = oneOf<KeyRequestSource>(KEY_REQUEST_SOURCES, "key request source");
+const bandOf = oneOf<MonthlyPayments>(MONTHLY_PAYMENT_BANDS, "monthly payments band");
 const stateOf = oneOf<KeyRequestState>(KEY_REQUEST_STATES, "key request status");
 const scopeOf = oneOf<KeyScope>(KEY_SCOPES, "scope");
 
@@ -111,6 +114,9 @@ interface KeyRequestRow {
   decided_ms: string | null;
   decision_note: string | null;
   key_id: string | null;
+  framework: string | null;
+  monthly_payments: string | null;
+  callback_url: string | null;
 }
 
 const keyRequest = (r: KeyRequestRow): ConsoleKeyRequest => ({
@@ -128,6 +134,9 @@ const keyRequest = (r: KeyRequestRow): ConsoleKeyRequest => ({
   decidedAt: r.decided_ms === null ? null : at(r.decided_ms),
   decisionNote: r.decision_note,
   keyId: r.key_id,
+  framework: r.framework,
+  monthlyPayments: r.monthly_payments === null ? null : bandOf(r.monthly_payments),
+  callbackUrl: r.callback_url,
 });
 
 export function postgresConsoleStore(db: Database): ConsoleStore {

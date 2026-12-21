@@ -315,11 +315,16 @@ export function postgresPublicKeyRequests(
     },
 
     async ask(request) {
-      await db.query(
-        `select app.request_key('public_page', null, null, $1, $2, $3, $4, 'sandbox',
-           $5::text[])`,
-        [request.email, request.name, request.company, request.purpose, [...scopesAsked]],
-      );
+      await db.query("select app.request_key_public($1, $2, $3, $4, $5, $6, $7, $8::text[])", [
+        request.email,
+        request.name,
+        request.company,
+        request.purpose,
+        request.framework,
+        request.monthlyPayments,
+        request.callbackUrl,
+        [...scopesAsked],
+      ]);
     },
   };
 }

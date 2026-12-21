@@ -249,6 +249,9 @@ describe("console writes (rule 47: each one recorded)", () => {
         email: "ada@example.com",
         company: "Ada Stores",
         purpose: "Try the API",
+        framework: "Vercel AI SDK",
+        monthlyPayments: "100_to_1000",
+        callbackUrl: "https://ada.example.com/hooks",
       }),
     });
     expect(publicRes.status).toBe(202);
@@ -264,6 +267,15 @@ describe("console writes (rule 47: each one recorded)", () => {
       contactName: "Ada",
       company: "Ada Stores",
       workspaceId: null,
+      framework: "Vercel AI SDK",
+      monthlyPayments: "100_to_1000",
+      callbackUrl: "https://ada.example.com/hooks",
+    });
+    // A request asked inside a workspace has none of the page's answers.
+    expect(waiting.find((r) => r.id === inside)).toMatchObject({
+      framework: null,
+      monthlyPayments: null,
+      callbackUrl: null,
     });
 
     // A public page request needs the workspace it belongs to.

@@ -1,0 +1,187 @@
+/* Screen 52, request API access. Built on the sign-in fields (signin.css). */
+
+.rq-card {
+  max-width: 640px;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+
+.rq-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+@media (max-width: 640px) {
+  .rq-card {
+    padding: 18px;
+  }
+  .rq-pair {
+    grid-template-columns: 1fr;
+  }
+}
+
+.rq-bands {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.rq-bands legend {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.rq-band-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .rq-band-row {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.rq-band {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 15px;
+  cursor: pointer;
+  transition:
+    border-color 200ms var(--ease),
+    background-color 200ms var(--ease),
+    transform 200ms var(--ease);
+}
+
+.rq-band:hover {
+  border-color: color-mix(in srgb, var(--text) 30%, transparent);
+  transform: translateY(-1px);
+}
+
+.rq-band input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.rq-band:has(input:focus-visible) {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--text) 10%, transparent);
+  border-color: var(--text);
+}
+
+.rq-band:has(input:checked) {
+  border-color: var(--brass);
+  background: color-mix(in srgb, var(--brass) 12%, var(--surface));
+}
+
+.rq-bars {
+  flex: none;
+  width: 24px;
+  height: 16px;
+}
+
+.rq-bars rect {
+  transition:
+    fill 220ms var(--ease),
+    transform 220ms var(--ease);
+  transform-origin: bottom;
+  transform-box: fill-box;
+}
+
+.rq-bars .on {
+  fill: var(--muted);
+}
+
+.rq-bars .off {
+  fill: var(--line);
+}
+
+.rq-band:has(input:checked) .rq-bars .on {
+  fill: var(--brass);
+  animation: rq-grow 360ms var(--ease) both;
+}
+
+.rq-bands[aria-invalid="true"] .rq-band {
+  border-color: var(--vermilion);
+}
+
+.rq-fine {
+  margin-top: 0;
+  text-align: center;
+}
+
+.rq-done {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  animation: si-rise 320ms var(--ease) both;
+}
+
+.rq-seal {
+  width: 64px;
+  height: 64px;
+  fill: none;
+  stroke: var(--brass);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rq-seal-ring,
+.rq-seal-tick {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+}
+
+.rq-seal-ring {
+  animation: rq-draw 700ms var(--ease) forwards;
+}
+
+.rq-seal-tick {
+  animation: rq-draw 360ms var(--ease) 600ms forwards;
+}
+
+@keyframes rq-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes rq-grow {
+  from {
+    transform: scaleY(0.3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rq-band,
+  .rq-bars rect {
+    transition: none;
+  }
+  .rq-band:hover {
+    transform: none;
+  }
+  .rq-band:has(input:checked) .rq-bars .on,
+  .rq-done {
+    animation: none;
+  }
+  .rq-seal-ring,
+  .rq-seal-tick {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
