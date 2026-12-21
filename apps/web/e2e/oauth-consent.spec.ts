@@ -77,13 +77,13 @@ test("the owner reads what the app may do, sets limits and allows it", async ({
   // One payment above the month's budget is stopped here, before the API.
   await page.getByLabel("Monthly budget").fill("200");
   await page.getByLabel("Most per payment").fill("250");
-  await page.getByRole("button", { name: "Allow" }).click();
+  await page.getByRole("button", { name: "Allow", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveText(
     "One payment can't be more than the month's budget.",
   );
 
   await page.getByLabel("Most per payment").fill("40");
-  await page.getByRole("button", { name: "Allow" }).click();
+  await page.getByRole("button", { name: "Allow", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Connected" })).toBeVisible();
   await expect.poll(() => reached()?.searchParams.get("state") ?? null).toBe("e2e-state");
   expect(reached()?.searchParams.get("code")).toMatch(/^ase_cd_/);
@@ -120,7 +120,7 @@ test("someone who owns no workspace can only say no", async ({ page, context }) 
   await context.addCookies([{ ...sessionCookie(seeded().userId), url: E2E.webUrl }]);
   await page.goto(`/oauth/consent?request=${requestId}`);
   await expect(page.getByText("You don't own a workspace yet.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Allow" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Allow", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Don't allow" })).toBeEnabled();
 });
 
