@@ -5,6 +5,7 @@ import { Problem } from "../_components/Problem";
 import { canApprove, canSeePayees, type HomeProps } from "./Home";
 import { count, payments, totals, windowWords } from "./format";
 import { Quiet, Section, StageBar } from "./Parts";
+import { RunwayCard } from "./RunwayCard";
 import { ApprovalRow, PayeeRow, PaymentRow } from "./rows";
 
 /**
@@ -144,6 +145,7 @@ export async function DeskHome({ workspace, role, nowMs }: HomeProps) {
           </Link>
         </Section>
       )}
+      <RunwayCard workspaceId={workspace.id} role={role} index={4} />
     </div>
   );
 }

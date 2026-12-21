@@ -19,6 +19,7 @@ import { billingRoutes } from "./v1/billing.js";
 import { developersRoutes, publicDevelopersRoutes } from "./v1/developers.js";
 import { documentsRoutes } from "./v1/documents.js";
 import { webhookEndpointRoutes } from "./v1/webhook-endpoints.js";
+import { balancesRoutes } from "./v1/balances.js";
 import { noticesRoutes } from "./v1/notices.js";
 import { payeesRoutes } from "./v1/payees.js";
 import { repeatingRoutes } from "./v1/repeating.js";
@@ -81,6 +82,7 @@ export function createApp(
     app.route("/v1", payeesRoutes(deps));
     app.route("/v1", repeatingRoutes(deps));
     app.route("/v1", noticesRoutes(deps));
+    app.route("/v1", balancesRoutes(deps));
     app.route("/v1", billingRoutes(deps));
     app.route("/v1", developersRoutes(deps));
     app.route("/v1", documentsRoutes(deps));

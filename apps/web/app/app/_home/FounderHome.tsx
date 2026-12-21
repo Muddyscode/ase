@@ -5,6 +5,7 @@ import { canApprove, type HomeProps } from "./Home";
 import { count, paidInNaira, payments, totals, windowWords } from "./format";
 import { Quiet, Section, StageBar } from "./Parts";
 import { ApprovalRow, PaymentRow } from "./rows";
+import { RunwayCard } from "./RunwayCard";
 
 /**
  * Screen 46: a founder's month. What went out, what is still in play, the
@@ -62,8 +63,10 @@ export async function FounderHome({ workspace, role, nowMs }: HomeProps) {
         )}
       </header>
 
+      <RunwayCard workspaceId={workspace.id} role={role} index={0} />
+
       {approvals !== null && (
-        <Section title="Waiting for you" index={0}>
+        <Section title="Waiting for you" index={1}>
           {approvals.ok ? (
             waiting.length === 0 ? (
               <Quiet>Nothing is waiting for your answer.</Quiet>
@@ -82,7 +85,7 @@ export async function FounderHome({ workspace, role, nowMs }: HomeProps) {
 
       <Section
         title="Dollar bills this month"
-        index={1}
+        index={2}
         more={{ href: "/app/receipts", label: "Receipts" }}
       >
         {dollars.ok ? (

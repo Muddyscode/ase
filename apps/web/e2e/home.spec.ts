@@ -42,3 +42,20 @@ test("a workspace that is not set up still opens on the inbox", async ({ page, c
   await expect(page.getByRole("heading", { level: 1 })).toContainText(/waiting for you/);
   await expect(page.getByRole("heading", { name: "Dollar bills this month" })).toHaveCount(0);
 });
+
+test("a founder types a balance and sees how long it lasts", async ({ page, context }) => {
+  await context.addCookies([{ ...sessionCookie(seeded().founderOwnerId), url: E2E.webUrl }]);
+  await page.goto("/app");
+
+  await expect(page.getByRole("heading", { name: "Runway" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Balance in the bank" }).fill("abc");
+  await page.getByRole("button", { name: "Save balance" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "as a number" })).toBeVisible();
+
+  await page.getByRole("textbox", { name: "Balance in the bank" }).fill("1,500,000");
+  await page.getByRole("button", { name: "Save balance" }).click();
+  await expect(page.getByText(/Balance saved/)).toBeVisible();
+  await expect(page.getByText("₦1,500,000.00")).toBeVisible();
+  await expect(page.getByText(/^Typed by you on /)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Type a new balance" })).toBeVisible();
+});
