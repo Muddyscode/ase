@@ -210,6 +210,30 @@ describe("a receipt's text", () => {
     expect(text).not.toContain("45012345678");
     expect(text).not.toMatch(/":\d/); // no JSON numbers anywhere
   });
+
+  it("names an owner's yes past a limit, and reads as before without one", () => {
+    const entry = {
+      workspaceId: WS,
+      seq: 1n,
+      kind: "receipt" as const,
+      intentId: "i",
+      receiptSeq: null,
+      sealedAt: "2026-12-09T12:00:00.000Z",
+      changes: [],
+    };
+    const plain = facts("i", "settled");
+    const passed: ReceiptFacts = {
+      ...plain,
+      intent: { ...plain.intent, ownerPass: { limits: ["period_budget"], by: "u-owner" } },
+    };
+    expect(entryCanonical(entry, passed)).toContain(
+      '"owner_pass":{"by":"u-owner","limits":["period_budget"]}',
+    );
+    expect(entryCanonical(entry, plain)).not.toContain("owner_pass");
+    expect(entryCanonical(entry, { ...plain, intent: { ...plain.intent, ownerPass: null } })).toBe(
+      entryCanonical(entry, plain),
+    );
+  });
 });
 
 describe("verifyChain", () => {

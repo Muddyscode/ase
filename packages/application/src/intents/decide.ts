@@ -40,6 +40,7 @@ import {
   type Outcome,
   type Payee,
   type SpendRequest,
+  type OwnerPass,
 } from "@ase/domain";
 import type {
   FxProvider,
@@ -161,6 +162,7 @@ export async function judge(
   now: Instant,
   excluding: IntentId | null,
   standing: Money | null = null,
+  ownerPass: OwnerPass | null = null,
 ): Promise<Judged> {
   // One rule set per currency: a naira payment is judged by the naira rules.
   const mandate = await tx.mandateInForce(agent.id, now, request.amount.currency);
@@ -182,6 +184,7 @@ export async function judge(
     usage: { periodSpent, requestsInLastHour },
     now,
     standingApproval: standing,
+    ownerPass,
   });
   return { mandate, payee, hard };
 }
@@ -348,6 +351,7 @@ export async function finishEvaluation(
     now,
     intent.id,
     intent.standingApproval ?? null,
+    intent.ownerPass ?? null,
   );
   // The purpose Claude judged belongs to the mandate in force when it was
   // asked. If a new version took over meanwhile, its answer is about an old

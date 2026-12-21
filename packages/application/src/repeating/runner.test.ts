@@ -8,6 +8,8 @@ import {
   type Answerer,
   type Instant,
   type LocalDay,
+  type OwnerPass,
+  type PassableLimit,
   type PauseReason,
   type RepeatingStatus,
   type RepeatingTerms,
@@ -24,7 +26,15 @@ import type {
   RunnerTransaction,
   StoredTerms,
 } from "./ports";
-import { DAILY_LIMIT, OWNER_GONE, dayWords, nairaWords, runRepeating } from "./runner";
+import {
+  DAILY_LIMIT,
+  OWNER_GONE,
+  dayWords,
+  limitWords,
+  nairaWords,
+  runRepeating,
+  type CheckSeen,
+} from "./runner";
 
 const WS = WorkspaceId("00000000-0000-4000-8000-000000000001");
 const DESK = AgentId("20000000-0000-4000-8000-000000000001");
@@ -55,6 +65,11 @@ interface Run {
   firstAttemptAt: Instant | null;
   nextAttemptAt: Instant | null;
   failureCode: string | null;
+  remindedAt: Instant | null;
+  heldSince: Instant | null;
+  heldNoticeAt: Instant | null;
+  limitsStopping: PassableLimit[];
+  pass: OwnerPass | null;
 }
 
 interface Intent {
@@ -62,6 +77,7 @@ interface Intent {
   key: string;
   status: string;
   failureCode: string | null;
+  checks: CheckSeen[];
 }
 
 /** One repeating payment, its dates and the payments they made. */
@@ -98,6 +114,8 @@ function world(terms: RepeatingTerms = rent()) {
   const submitted: SubmitCommand[] = [];
   let submitAnswer: ((c: SubmitCommand) => SubmitResult) | null = null;
   let hasDesk = true;
+  let previewAnswer: CheckSeen[] = [];
+  const previewed: { command: SubmitCommand; at: Instant }[] = [];
 
   const record = (): RepeatingRecord => ({
     id: RID,
@@ -116,7 +134,7 @@ function world(terms: RepeatingTerms = rent()) {
   });
 
   const open = (): OpenRun | null => {
-    const r = runs.find((x) => ["upcoming", "paying", "retry_wait"].includes(x.state));
+    const r = runs.find((x) => ["upcoming", "held", "paying", "retry_wait"].includes(x.state));
     if (r === undefined) return null;
     const t = allTerms.get(r.termsId)!;
     const last = attempts.filter((a) => a.runId === r.id).at(-1);
@@ -133,7 +151,17 @@ function world(terms: RepeatingTerms = rent()) {
       lastIntent:
         intent === null
           ? null
-          : { id: intent.id, status: intent.status, failureCode: intent.failureCode },
+          : {
+              id: intent.id,
+              status: intent.status,
+              failureCode: intent.failureCode,
+              checks: intent.checks,
+            },
+      remindedAt: r.remindedAt,
+      heldSince: r.heldSince,
+      heldNoticeAt: r.heldNoticeAt,
+      limitsStopping: [...r.limitsStopping],
+      pass: r.pass,
     };
   };
 
@@ -177,6 +205,11 @@ function world(terms: RepeatingTerms = rent()) {
         firstAttemptAt: null,
         nextAttemptAt: null,
         failureCode: null,
+        remindedAt: null,
+        heldSince: null,
+        heldNoticeAt: null,
+        limitsStopping: [],
+        pass: null,
       });
       return id;
     },
@@ -191,6 +224,10 @@ function world(terms: RepeatingTerms = rent()) {
       if (u.firstAttemptAt !== undefined) r.firstAttemptAt = u.firstAttemptAt;
       if (u.nextAttemptAt !== undefined) r.nextAttemptAt = u.nextAttemptAt;
       if (u.failureCode !== undefined) r.failureCode = u.failureCode;
+      if (u.remindedAt !== undefined) r.remindedAt = u.remindedAt;
+      if (u.heldSince !== undefined) r.heldSince = u.heldSince;
+      if (u.heldNoticeAt !== undefined) r.heldNoticeAt = u.heldNoticeAt;
+      if (u.limitsStopping !== undefined) r.limitsStopping = [...(u.limitsStopping ?? [])];
     },
     async addAttempt(runId, no) {
       attempts.push({ runId, no, intentId: null });
@@ -231,6 +268,7 @@ function world(terms: RepeatingTerms = rent()) {
       key: c.idempotencyKey,
       status: "evaluating",
       failureCode: null,
+      checks: [],
     };
     if (found === undefined) intents.push(intent);
     return {
@@ -245,6 +283,10 @@ function world(terms: RepeatingTerms = rent()) {
     clock: { now: () => now },
     submit,
     hasher: { sha256Hex: (t) => `h:${t.length}`, equal: (a, b) => a === b },
+    preview: async (command, at) => {
+      previewed.push({ command, at });
+      return previewAnswer;
+    },
     onError: (_id, e) => errors.push(e),
   });
 
@@ -267,11 +309,22 @@ function world(terms: RepeatingTerms = rent()) {
       now = t;
       return run();
     },
-    intent: (status: string, failureCode: string | null = null) => {
+    intent: (status: string, failureCode: string | null = null, checks: CheckSeen[] = []) => {
       const i = intents.at(-1)!;
       i.status = status;
       i.failureCode = failureCode;
+      i.checks = checks;
       state.nextRunAt = now; // the payment moving wakes the runner (0043)
+    },
+    previewWith: (checks: CheckSeen[]) => {
+      previewAnswer = checks;
+    },
+    previewed,
+    /** An owner says yes past the limits stopping the open date (0048's function). */
+    pass: (by = "u-owner") => {
+      const r = runs.find((x) => ["upcoming", "held"].includes(x.state))!;
+      r.pass = { rules: [...r.limitsStopping], by };
+      state.nextRunAt = now;
     },
     setTerms: (t: RepeatingTerms, id: string) => {
       current = { ...approved, ...t, id, version: current.version + 1 };
@@ -345,8 +398,8 @@ describe("the reminder and the payment", () => {
       title: "Rent is paid",
       body: "₦150,000.00 went out for 20 December 2026.",
     });
-    // The next date is 20 January; its reminder is the day before.
-    expect(w.state.nextRunAt).toBe(day("2027-01-19"));
+    // The next date is 20 January; it is planned and checked three days before.
+    expect(w.state.nextRunAt).toBe(day("2027-01-17"));
   });
 
   it("waits while the payment is on its way or with a person", async () => {
@@ -430,7 +483,7 @@ describe("failures (rules 7, 8 and 9)", () => {
         "It will not be added to the next date.",
     });
     // Rule 8: the next date is the next one in the schedule, at its own amount.
-    expect(w.state.nextRunAt).toBe(day("2027-01-19"));
+    expect(w.state.nextRunAt).toBe(day("2027-01-17"));
   });
 
   it("never retries a refusal", async () => {
@@ -510,7 +563,7 @@ describe("missed dates, pauses and changes (rules 3, 8 and 11)", () => {
     await w.tickAt(day("2026-12-22"));
     expect(w.runs[0]!.state).toBe("skipped");
     expect(w.submitted).toHaveLength(0);
-    expect(w.state.nextRunAt).toBe(day("2027-01-19"));
+    expect(w.state.nextRunAt).toBe(day("2027-01-17"));
   });
 
   it("skips an upcoming date once paused", async () => {
@@ -549,7 +602,7 @@ describe("missed dates, pauses and changes (rules 3, 8 and 11)", () => {
     w.setTerms(rent({ startsOn: "2026-12-27", every: "week" }), "t2");
     await w.tickAt(day("2026-12-19", 11));
     expect(w.runs[0]!.state).toBe("skipped");
-    expect(w.state.nextRunAt).toBe(day("2026-12-26"));
+    expect(w.state.nextRunAt).toBe(day("2026-12-24"));
   });
 
   it("keeps an upcoming date that newer terms still have, under its own terms", async () => {
@@ -585,5 +638,152 @@ describe("crashes and replays", () => {
     w.state.nextRunAt = day("2026-12-19");
     const report = await w.tickAt(day("2026-12-18"));
     expect(report.looked).toBe(0);
+  });
+});
+
+const CAP: CheckSeen = { rule: "single_payment_cap", outcome: "block", code: "over_single_cap" };
+const BUDGET: CheckSeen = { rule: "period_budget", outcome: "block", code: "over_period_budget" };
+const COOLING: CheckSeen = { rule: "payee_allowed", outcome: "block", code: "payee_cooling_off" };
+
+describe("limits an owner can pass (unit 61)", () => {
+  it("names the limits plainly", () => {
+    expect(limitWords(["single_payment_cap"])).toBe("the one-payment limit");
+    expect(limitWords(["single_payment_cap", "period_budget", "time_window"])).toBe(
+      "the one-payment limit, the budget and the allowed hours",
+    );
+  });
+
+  it("checks three days before, as if paying at 09:00 on the day, and warns of a limit", async () => {
+    w = world();
+    w.at(day("2026-12-17"));
+    w.state.nextRunAt = day("2026-12-17");
+    w.previewWith([CAP]);
+    await w.run();
+    expect(w.previewed[0]!.at).toBe(day("2026-12-20"));
+    expect(w.runs[0]).toMatchObject({ state: "upcoming", limitsStopping: ["single_payment_cap"] });
+    expect(w.notices[0]).toEqual({
+      title: "Rent may be stopped by a limit",
+      body:
+        "As things stand, the one-payment limit would stop the 20 December 2026 payment. " +
+        "An owner can approve this one date past it on the repeating payments screen, or raise the limit on the rules screen.",
+    });
+    // The reminder says so again, the day before.
+    await w.tickAt(day("2026-12-19"));
+    expect(w.notices.at(-1)!.body).toContain("but the one-payment limit would stop it.");
+  });
+
+  it("warns of what no owner can pass, without offering a yes", async () => {
+    w.previewWith([COOLING]);
+    await w.tickAt(day("2026-12-19"));
+    expect(w.notices[0]).toEqual({
+      title: "Rent may not go out",
+      body: "As things stand, the 20 December 2026 payment would be stopped because its payee is still in its waiting period.",
+    });
+    expect(w.runs[0]!.limitsStopping).toEqual([]);
+  });
+
+  it("looks first on its day, so a held date leaves no blocked payment", async () => {
+    w = world();
+    w.previewWith([CAP]);
+    await w.tickAt(day("2026-12-20"));
+    expect(w.submitted).toHaveLength(0);
+    expect(w.runs[0]).toMatchObject({
+      state: "held",
+      attempts: 0,
+      heldSince: day("2026-12-20"),
+      limitsStopping: ["single_payment_cap"],
+    });
+    expect(w.notices.at(-1)!.title).toBe("Rent is waiting for an owner");
+    w.at(instant(day("2026-12-20") + HOUR));
+    w.pass();
+    await w.run();
+    expect(w.submitted).toHaveLength(1);
+    expect(w.submitted[0]).toMatchObject({
+      idempotencyKey: `repeating:${RID}:2026-12-20:1`,
+      ownerPass: { rules: ["single_payment_cap"], by: "u-owner" },
+    });
+  });
+
+  it("holds a date a limit stops on its day, and doesn't count it as a failure", async () => {
+    await w.tickAt(day("2026-12-20"));
+    w.intent("blocked", null, [CAP]);
+    await w.run();
+    expect(w.runs[0]).toMatchObject({
+      state: "held",
+      heldSince: day("2026-12-20"),
+      limitsStopping: ["single_payment_cap"],
+    });
+    expect(w.state.failuresInRow).toBe(0);
+    expect(w.notices.at(-1)!.title).toBe("Rent is waiting for an owner");
+    expect(w.state.nextRunAt).toBe(instant(day("2026-12-20") + 4 * HOUR));
+  });
+
+  it("pays at once when an owner says yes, past exactly those limits", async () => {
+    await w.tickAt(day("2026-12-20"));
+    w.intent("blocked", null, [CAP]);
+    await w.run();
+    w.at(instant(day("2026-12-20") + HOUR));
+    w.pass();
+    await w.run();
+    expect(w.runs[0]).toMatchObject({ state: "paying", attempts: 2 });
+    expect(w.submitted.at(-1)).toMatchObject({
+      idempotencyKey: `repeating:${RID}:2026-12-20:2`,
+      ownerPass: { rules: ["single_payment_cap"], by: "u-owner" },
+    });
+  });
+
+  it("pays when the limit was raised, at the next look", async () => {
+    await w.tickAt(day("2026-12-20"));
+    w.intent("blocked", null, [CAP]);
+    await w.run();
+    w.previewWith([]);
+    await w.tickAt(instant(day("2026-12-20") + 4 * HOUR));
+    expect(w.runs[0]).toMatchObject({ state: "paying", attempts: 2 });
+    expect(w.submitted.at(-1)!.ownerPass).toBeUndefined();
+  });
+
+  it("reminds every 4 hours while still stopped, then declines at 72 hours", async () => {
+    await w.tickAt(day("2026-12-20"));
+    w.intent("blocked", null, [CAP]);
+    await w.run();
+    w.previewWith([CAP, BUDGET]);
+    await w.tickAt(instant(day("2026-12-20") + 4 * HOUR));
+    expect(w.runs[0]).toMatchObject({
+      state: "held",
+      heldNoticeAt: instant(day("2026-12-20") + 4 * HOUR),
+      limitsStopping: ["single_payment_cap", "period_budget"],
+    });
+    expect(w.notices.at(-1)!.body).toContain("the one-payment limit and the budget still stops");
+    w.state.nextRunAt = instant(day("2026-12-20") + 72 * HOUR);
+    await w.tickAt(instant(day("2026-12-20") + 72 * HOUR));
+    expect(w.runs[0]!.state).toBe("declined");
+    expect(w.state.failuresInRow).toBe(0);
+    expect(w.notices.at(-1)!.body).toContain("waited 72 hours for an owner's yes and was declined");
+  });
+
+  it("fails a held date that something no owner can pass now stops", async () => {
+    await w.tickAt(day("2026-12-20"));
+    w.intent("blocked", null, [CAP]);
+    await w.run();
+    w.previewWith([CAP, COOLING]);
+    await w.tickAt(instant(day("2026-12-20") + 4 * HOUR));
+    expect(w.runs[0]).toMatchObject({ state: "failed", failureCode: "blocked" });
+  });
+
+  it("skips a held date once paused", async () => {
+    await w.tickAt(day("2026-12-20"));
+    w.intent("blocked", null, [CAP]);
+    await w.run();
+    w.state.status = "paused";
+    w.state.nextRunAt = day("2026-12-20", 10);
+    await w.tickAt(day("2026-12-20", 10));
+    expect(w.runs[0]!.state).toBe("skipped");
+  });
+
+  it("fails as before when something no owner can pass stops it on the day", async () => {
+    await w.tickAt(day("2026-12-20"));
+    w.intent("blocked", null, [CAP, COOLING]);
+    await w.run();
+    expect(w.runs[0]).toMatchObject({ state: "failed", failureCode: "blocked" });
   });
 });

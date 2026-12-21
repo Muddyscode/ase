@@ -53,7 +53,9 @@ export type CheckCode =
   | "payee_cooling_off"
   | "velocity_exceeded"
   | "outside_time_window"
-  | "over_approval_threshold";
+  | "over_approval_threshold"
+  /** A limit an owner approved this one payment past (unit 61). The check passes. */
+  | "passed_by_owner";
 
 export type CheckDetails = Readonly<Record<string, string | number | boolean | null>>;
 
@@ -120,6 +122,34 @@ export interface HardRuleInput {
    * applies. Omitted or null: no standing approval.
    */
   readonly standingApproval?: Money | null;
+  /**
+   * An owner's yes to this one repeating payment date past some limits
+   * (unit 61). Each named limit that blocks with its own code passes instead,
+   * and says so. Omitted or null: no limit is passed.
+   */
+  readonly ownerPass?: OwnerPass | null;
+}
+
+/**
+ * Limits an owner can approve one repeating payment date past (unit 61, rule
+ * 2), with the code each blocks with. A payee that isn't allowed or is still
+ * cooling off, a paused agent and a missing mandate are never passed.
+ */
+export const PASSABLE_LIMITS = {
+  single_payment_cap: "over_single_cap",
+  period_budget: "over_period_budget",
+  velocity: "velocity_exceeded",
+  time_window: "outside_time_window",
+} as const satisfies Partial<Record<HardRule, CheckCode>>;
+export type PassableLimit = keyof typeof PASSABLE_LIMITS;
+export const PASSABLE_RULES = Object.keys(PASSABLE_LIMITS) as readonly PassableLimit[];
+
+export const isPassableLimit = (rule: string): rule is PassableLimit => rule in PASSABLE_LIMITS;
+
+/** An owner's yes to one payment past these limits, and who gave it. */
+export interface OwnerPass {
+  readonly rules: readonly PassableLimit[];
+  readonly by: string;
 }
 
 /** The request itself is unusable: refused before any rule runs. */
@@ -438,6 +468,44 @@ const toOutcome = (c: CheckOutcome): Outcome => (c === "pass" ? "approve" : c);
  * (InvalidSpendRequestError) or inconsistent caller input
  * (InvalidPolicyInputError); every rule failure is a result, not an error.
  */
+/** A block the owner approved past becomes a pass that names it (unit 61, rule 7). */
+function applyOwnerPass(c: CheckResult, pass: OwnerPass | null | undefined): CheckResult {
+  if (pass === null || pass === undefined || c.outcome !== "block") return c;
+  if (!isPassableLimit(c.rule) || !pass.rules.includes(c.rule)) return c;
+  if (c.code !== PASSABLE_LIMITS[c.rule]) return c;
+  return Object.freeze({
+    rule: c.rule,
+    outcome: "pass",
+    code: "passed_by_owner",
+    message: `${c.message} An owner approved this one payment past it.`,
+    details: Object.freeze({ ...c.details, passed: c.code, passed_by: pass.by }),
+  });
+}
+
+/**
+ * The limits stopping a decision, split: those an owner can approve one date
+ * past, and whether anything else stops it too (unit 61, rules 2 and 3).
+ */
+export function limitsStopping(
+  checks: readonly {
+    readonly rule: string;
+    readonly outcome: string;
+    readonly code: string | null;
+  }[],
+): {
+  readonly passable: readonly PassableLimit[];
+  readonly other: boolean;
+} {
+  const passable: PassableLimit[] = [];
+  let other = false;
+  for (const c of checks) {
+    if (c.outcome !== "block") continue;
+    if (isPassableLimit(c.rule) && c.code === PASSABLE_LIMITS[c.rule]) passable.push(c.rule);
+    else other = true;
+  }
+  return { passable, other };
+}
+
 export function evaluateHardRules(input: HardRuleInput): HardRuleDecision {
   validateInput(input);
   const m = usableMandate(input);
@@ -454,8 +522,9 @@ export function evaluateHardRules(input: HardRuleInput): HardRuleDecision {
       checkThreshold(input, m),
     );
   }
+  const judged = checks.map((c) => applyOwnerPass(c, input.ownerPass));
   return Object.freeze({
-    outcome: strictest(...checks.map((c) => toOutcome(c.outcome))),
-    checks: Object.freeze(checks),
+    outcome: strictest(...judged.map((c) => toOutcome(c.outcome))),
+    checks: Object.freeze(judged),
   });
 }

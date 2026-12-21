@@ -20,6 +20,7 @@ import { instant, type Instant } from "../time/instant";
 import { timeWindow } from "../time/period";
 import {
   evaluateHardRules,
+  limitsStopping,
   HARD_RULES,
   InvalidPolicyInputError,
   InvalidSpendRequestError,
@@ -663,5 +664,73 @@ describe("a standing approval (repeating payments, rule 3)", () => {
         },
       ),
     );
+  });
+});
+
+describe("an owner's yes past a limit (repeating payments, unit 61)", () => {
+  const over = {
+    amount: usd(15_000n),
+    spent: usd(490_00n),
+    requests: 10,
+    now: lagos(2026, 12, 5, 12),
+  };
+  const by = "owner-1";
+
+  it("passes exactly the limits named, and says so", () => {
+    const d = evaluateHardRules({
+      ...input(over),
+      ownerPass: { rules: ["single_payment_cap", "period_budget", "velocity", "time_window"], by },
+    });
+    const passed = d.checks.filter((c) => c.code === "passed_by_owner");
+    expect(passed.map((c) => c.rule)).toEqual([
+      "single_payment_cap",
+      "period_budget",
+      "velocity",
+      "time_window",
+    ]);
+    expect(passed.every((c) => c.outcome === "pass" && c.details["passed_by"] === by)).toBe(true);
+    expect(passed[0]?.details["passed"]).toBe("over_single_cap");
+    expect(passed[0]?.message).toContain("An owner approved this one payment past it.");
+    // Above the approval threshold still needs a person: the yes is to the limits only.
+    expect(d.outcome).toBe("review");
+  });
+
+  it("leaves a limit it does not name, and never passes a payee or a paused agent", () => {
+    const d = evaluateHardRules({
+      ...input(over),
+      ownerPass: { rules: ["single_payment_cap"], by },
+    });
+    expect(d.outcome).toBe("block");
+    expect(d.checks.find((c) => c.rule === "period_budget")?.outcome).toBe("block");
+    const merchant = evaluateHardRules({
+      ...input({ merchant: "evil.example" }),
+      ownerPass: { rules: ["single_payment_cap", "period_budget", "velocity", "time_window"], by },
+    });
+    expect(merchant.outcome).toBe("block");
+    const paused = evaluateHardRules({
+      ...input({ agentStatus: "paused" }),
+      ownerPass: { rules: ["single_payment_cap"], by },
+    });
+    expect(paused.outcome).toBe("block");
+  });
+
+  it("does not pass the cap's currency check, only its amount", () => {
+    const d = evaluateHardRules({
+      ...input({ amount: ngn(100_000n) }),
+      ownerPass: { rules: ["single_payment_cap", "period_budget"], by },
+    });
+    expect(d.outcome).toBe("block");
+    expect(d.checks.some((c) => c.code === "passed_by_owner")).toBe(false);
+  });
+
+  it("splits what stops a payment into what an owner can pass and the rest", () => {
+    expect(limitsStopping(evaluateHardRules(input(over)).checks)).toEqual({
+      passable: ["single_payment_cap", "period_budget", "velocity", "time_window"],
+      other: false,
+    });
+    expect(limitsStopping(evaluateHardRules(input({ merchant: "evil.example" })).checks)).toEqual({
+      passable: [],
+      other: true,
+    });
   });
 });

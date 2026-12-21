@@ -3,9 +3,14 @@
  * repeating payment, as pure rules over what it read.
  *
  * Each date is paid on its own Lagos day, from PAY_HOUR, as an ordinary
- * payment on the payments desk. The reminder goes the day before at the
- * same hour (rule 6). A date that passes with no attempt (the runner was
- * down, or the payment was paused) is skipped, never caught up (rule 8).
+ * payment on the payments desk. Three days before, the date is planned and
+ * checked against the limits (unit 61, rule 1); the reminder goes the day
+ * before at the same hour (rule 6). A date that passes with no attempt (the
+ * runner was down, or the payment was paused) is skipped, never caught up
+ * (rule 8).
+ *
+ * A date a passable limit stops waits for an owner (unit 61): it is held,
+ * looked at again every few hours, and declined after 72 hours.
  */
 import { instant, lagosMidnight, type Instant } from "../time/instant";
 import {
@@ -24,6 +29,12 @@ import {
 export const PAY_HOUR = 9;
 /** While a date's payment is out, look again at least this often. */
 export const PENDING_RECHECK_MS = 60 * 60 * 1000;
+/** A date is planned and checked against the limits this many days before (unit 61, rule 1). */
+export const PRECHECK_DAYS_BEFORE = 3;
+/** A held date is looked at again, and owners reminded, this often (unit 61, rule 3). */
+export const HELD_REMIND_MS = 4 * 60 * 60 * 1000;
+/** A held date nobody answered is declined after this long (unit 61, rule 6). */
+export const HELD_FOR_MS = 72 * 60 * 60 * 1000;
 
 const HOUR_MS = 3_600_000;
 
@@ -35,6 +46,8 @@ export function lagosTime(day: LocalDay, hour: number): Instant {
 
 export const RUN_STATES = [
   "upcoming",
+  /** A limit stopped it on its day: waiting for an owner (unit 61). */
+  "held",
   "paying",
   "retry_wait",
   "paid",
@@ -54,10 +67,8 @@ export type RunStep =
   | { readonly kind: "end" }
   /** Nothing to do until `at`. */
   | { readonly kind: "wait"; readonly at: Instant }
-  /** Send the reminder for `due`, then wait for it (rule 6). */
-  | { readonly kind: "remind"; readonly due: LocalDay; readonly payAt: Instant }
-  /** Pay `due` now. */
-  | { readonly kind: "pay"; readonly due: LocalDay };
+  /** Write `due`'s row and check it against the limits (unit 61, rule 1). */
+  | { readonly kind: "plan"; readonly due: LocalDay };
 
 /**
  * The next step with no date open. `lastDue` is the latest date that has a
@@ -74,24 +85,50 @@ export function nextRunStep(
   const from = afterLast > today ? afterLast : today;
   const due = nextDue(schedule, from, paidCount);
   if (due === null) return { kind: "end" };
-  const payAt = lagosTime(due, PAY_HOUR);
-  if (due === today) return now >= payAt ? { kind: "pay", due } : { kind: "wait", at: payAt };
-  const remindAt = lagosTime(addDays(due, -REMINDER_DAYS_BEFORE), PAY_HOUR);
-  return now >= remindAt ? { kind: "remind", due, payAt } : { kind: "wait", at: remindAt };
+  const planAt = lagosTime(addDays(due, -PRECHECK_DAYS_BEFORE), PAY_HOUR);
+  return now >= planAt ? { kind: "plan", due } : { kind: "wait", at: planAt };
 }
 
-/** An upcoming date: pay it on its day, skip it once its day has passed. */
+/**
+ * A planned date: remind the day before (rule 6), pay it on its day, skip it
+ * once its day has passed. A date planned late is reminded only if there is
+ * still time before it pays.
+ */
 export function upcomingStep(
   due: LocalDay,
   now: Instant,
+  reminded: boolean,
 ):
   | { readonly kind: "pay" }
+  | { readonly kind: "remind" }
   | { readonly kind: "wait"; readonly at: Instant }
   | { readonly kind: "skip" } {
   const today = lagosDay(now);
   if (due < today) return { kind: "skip" };
   const payAt = lagosTime(due, PAY_HOUR);
-  return now >= payAt ? { kind: "pay" } : { kind: "wait", at: payAt };
+  if (now >= payAt) return { kind: "pay" };
+  const remindAt = lagosTime(addDays(due, -REMINDER_DAYS_BEFORE), PAY_HOUR);
+  if (reminded) return { kind: "wait", at: payAt };
+  return now >= remindAt ? { kind: "remind" } : { kind: "wait", at: remindAt };
+}
+
+/**
+ * A held date (unit 61, rules 3, 5 and 6): decline it after 72 hours, look
+ * again (and remind owners) every 4 hours, else wait.
+ */
+export function heldStep(
+  heldSince: Instant,
+  lastNoticeAt: Instant,
+  now: Instant,
+):
+  | { readonly kind: "decline" }
+  | { readonly kind: "recheck" }
+  | { readonly kind: "wait"; readonly at: Instant } {
+  const endsAt = heldSince + HELD_FOR_MS;
+  if (now >= endsAt) return { kind: "decline" };
+  const nextNotice = lastNoticeAt + HELD_REMIND_MS;
+  if (now >= nextNotice) return { kind: "recheck" };
+  return { kind: "wait", at: instant(Math.min(nextNotice, endsAt)) };
 }
 
 /**

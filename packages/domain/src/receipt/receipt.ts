@@ -53,6 +53,12 @@ export interface ReceiptFacts {
     readonly reason: string;
     /** ISO 8601. */
     readonly submittedAt: string;
+    /**
+     * An owner's yes past some limits, for one repeating payment date (unit
+     * 61): which limits, and who. Left out of the receipt when there is none,
+     * so earlier receipts read the same.
+     */
+    readonly ownerPass?: { readonly limits: readonly string[]; readonly by: string } | null;
   };
   readonly payee: ReceiptPayeeFacts | null;
   readonly decisions: readonly {
@@ -116,6 +122,9 @@ export function factsValue(f: ReceiptFacts): CanonicalValue {
       task: f.intent.task,
       reason: f.intent.reason,
       submitted_at: f.intent.submittedAt,
+      ...(f.intent.ownerPass === undefined || f.intent.ownerPass === null
+        ? {}
+        : { owner_pass: { limits: [...f.intent.ownerPass.limits], by: f.intent.ownerPass.by } }),
     },
     payee:
       f.payee === null

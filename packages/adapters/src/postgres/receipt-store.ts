@@ -65,6 +65,8 @@ interface IntentRow {
   submitted_at: string;
   status: string;
   payee_id: string | null;
+  owner_pass_limits: string[] | null;
+  owner_pass_by: string | null;
 }
 
 interface CheckJson {
@@ -116,7 +118,8 @@ async function readFactsMany(
   const intents = await sql.query<IntentRow>(
     `select i.id, i.agent_id, i.mandate_id, m.version as mandate_version, i.rail, i.origin,
             i.amount_minor::text as amount_minor, i.currency, i.merchant, i.task, i.reason,
-            ${ms("i.created_at")} as submitted_at, i.status, i.payee_id
+            ${ms("i.created_at")} as submitted_at, i.status, i.payee_id,
+            i.owner_pass_limits, i.owner_pass_by::text as owner_pass_by
      from public.spend_intents i
      join public.mandates m on m.id = i.mandate_id
      where i.id = ${IN_IDS}`,
@@ -239,6 +242,10 @@ async function readFactsMany(
         task: i.task,
         reason: i.reason,
         submittedAt: iso(i.submitted_at) as string,
+        ownerPass:
+          i.owner_pass_limits === null || i.owner_pass_by === null
+            ? null
+            : { limits: i.owner_pass_limits, by: i.owner_pass_by },
       },
       payee:
         payee === undefined

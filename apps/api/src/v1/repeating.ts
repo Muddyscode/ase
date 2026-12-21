@@ -10,6 +10,8 @@
  *   POST /v1/repeating-payments/{id}/answer        approve or decline waiting terms
  *   POST /v1/repeating-payments/{id}/date-amounts  a bill's amount for one date (rule 5)
  *   POST /v1/repeating-payments/{id}/pause|resume|stop   owners and approvers (rule 11)
+ *   POST /v1/repeating-payments/{id}/pass-limit   an owner passes the hard limits
+ *                                                 that stop its next date (unit 61)
  *
  * Agent keys get 403: an agent can suggest one later but never starts one
  * (rule 12). Nothing here moves money; the runner does, from the approved terms.
@@ -17,6 +19,7 @@
 import type {
   AnswerRepeatingOutcome,
   ChangeOutcome,
+  PassDateOutcome,
   RepeatingView,
   SetDateAmountOutcome,
   SetUpOutcome,
@@ -24,7 +27,7 @@ import type {
   StoredTerms,
 } from "@ase/application";
 import { v1, type ErrorCode } from "@ase/contracts";
-import { InvalidRepeatingError, type RepeatingTerms } from "@ase/domain";
+import { HELD_FOR_MS, InvalidRepeatingError, type RepeatingTerms } from "@ase/domain";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { bearsAgentKey, memberAuth, type MemberEnv } from "../auth.js";
@@ -115,6 +118,19 @@ export const repeatingWire = (v: RepeatingView): v1.RepeatingItem => {
       amount: naira(d.amountMinor),
       setBy: d.setBy,
     })),
+    limitCheck:
+      v.limitCheck === null
+        ? null
+        : {
+            dueOn: v.limitCheck.dueOn,
+            state: v.limitCheck.state,
+            limits: [...v.limitCheck.limits],
+            passed: [...v.limitCheck.passed],
+            passedBy: v.limitCheck.passedBy,
+            heldSince: v.limitCheck.heldSince === null ? null : iso(v.limitCheck.heldSince),
+            declinesAt:
+              v.limitCheck.heldSince === null ? null : iso(v.limitCheck.heldSince + HELD_FOR_MS),
+          },
   };
 };
 
@@ -149,6 +165,11 @@ const PROBLEMS = {
     "A change is already waiting for approval. Wait for the answer, or stop this one and set up a new one.",
   ],
   no_change: [422, "validation_failed", "These are the terms it already runs on."],
+  nothing_to_pass: [
+    409,
+    "conflict",
+    "No limit stops its next date, or that date is already being paid.",
+  ],
   not_variable: [
     422,
     "validation_failed",
@@ -189,7 +210,12 @@ const REFUSED: Record<
 };
 
 type Outcome =
-  SetUpOutcome | ChangeOutcome | AnswerRepeatingOutcome | SetDateAmountOutcome | StatusOutcome;
+  | SetUpOutcome
+  | ChangeOutcome
+  | AnswerRepeatingOutcome
+  | SetDateAmountOutcome
+  | StatusOutcome
+  | PassDateOutcome;
 
 function answer(c: Context<MemberEnv>, out: Outcome) {
   switch (out.kind) {
@@ -209,6 +235,7 @@ function answer(c: Context<MemberEnv>, out: Outcome) {
         overCeiling: out.overCeiling,
       });
     case "approved":
+    case "passed":
     case "awaiting_second":
     case "declined":
     case "moved":
@@ -234,6 +261,7 @@ function answer(c: Context<MemberEnv>, out: Outcome) {
     case "nothing_waiting":
     case "already_waiting":
     case "no_change":
+    case "nothing_to_pass":
     case "not_variable":
     case "not_a_due_date":
     case "bad_amount":
@@ -354,6 +382,12 @@ export function repeatingRoutes(deps: ApiDeps): Hono<MemberEnv> {
     if (!body.ok) return body.response;
     const confirm = body.value.confirmBankDetails === true;
     return answer(c, await deps.repeating.resume(c.get("member"), id, confirm));
+  });
+
+  app.post("/repeating-payments/:id/pass-limit", async (c) => {
+    const id = idOf(c);
+    if (id === null) return fail(c, 404, "not_found", NO_SUCH);
+    return answer(c, await deps.repeating.passLimit(c.get("member"), id));
   });
 
   return app;

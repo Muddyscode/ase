@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Member, MemberRole } from "../member/ports";
 import type {
   DateAmount,
+  LimitCheck,
   RepeatingPayee,
   RepeatingRecord,
   RepeatingStore,
@@ -19,6 +20,7 @@ import type {
 } from "./ports";
 import {
   answerRepeating,
+  passRepeatingDate,
   changeRepeating,
   getRepeating,
   listRepeating,
@@ -88,6 +90,7 @@ function world() {
     repeatingId: string;
   })[] = [];
   const amounts: (DateAmount & { repeatingId: string })[] = [];
+  const checks = new Map<string, LimitCheck>();
   const payees = new Map<string, RepeatingPayee>([
     [BANK, { id: BANK, label: "Landlord", kind: "bank_account", status: "active" }],
     [BILLER, { id: BILLER, label: "Electricity", kind: "biller", status: "active" }],
@@ -192,9 +195,19 @@ function world() {
         },
         dateAmounts: (id, from) =>
           Promise.resolve(amounts.filter((a) => a.repeatingId === id && a.dueOn >= from).reverse()),
+        limitCheck: (id) => Promise.resolve(checks.get(id) ?? null),
+        passDate: (userId, runId) => {
+          const entry = [...checks.entries()].find(([, c]) => c.runId === runId);
+          if (entry === undefined) return Promise.resolve({ kind: "not_open" as const });
+          if (people[userId]?.role !== "owner")
+            return Promise.resolve({ kind: "not_owner" as const });
+          const [id, c] = entry;
+          checks.set(id, { ...c, passed: c.limits, passedBy: userId });
+          return Promise.resolve({ kind: "passed" as const, limits: c.limits });
+        },
       }),
   };
-  return { store, rows, terms, payees };
+  return { store, rows, terms, payees, checks };
 }
 
 let w: ReturnType<typeof world>;
@@ -448,5 +461,39 @@ describe("reading", () => {
     expect((await listRepeating(deps)(developer)).kind).toBe("forbidden");
     const list = await listRepeating(deps)(payer);
     expect(list.kind === "listed" && list.items.length).toBe(1);
+  });
+});
+
+describe("an owner's yes past a limit (unit 61)", () => {
+  it("is for owners only, covers the limits stopping the open date, and shows on the item", async () => {
+    const out = await created(rent());
+    const id = out.item.record.id;
+    w.checks.set(id, {
+      runId: "run-1",
+      dueOn: "2026-12-20",
+      state: "held",
+      limits: ["single_payment_cap"],
+      passed: [],
+      passedBy: null,
+      heldSince: NOW,
+    });
+    for (const m of [approver, payer, developer]) {
+      expect(await passRepeatingDate(deps)(m, id)).toEqual({ kind: "forbidden" });
+    }
+    const passed = await passRepeatingDate(deps)(owner, id);
+    expect(passed.kind).toBe("passed");
+    expect(passed.kind === "passed" && passed.item.limitCheck).toMatchObject({
+      passed: ["single_payment_cap"],
+      passedBy: "u-owner",
+    });
+    // A second yes for the same limits has nothing new to cover.
+    expect(await passRepeatingDate(deps)(owner, id)).toEqual({ kind: "nothing_to_pass" });
+  });
+
+  it("has nothing to pass when no limit stops the next date", async () => {
+    const out = await created(rent());
+    expect(await passRepeatingDate(deps)(owner, out.item.record.id)).toEqual({
+      kind: "nothing_to_pass",
+    });
   });
 });

@@ -25,6 +25,7 @@ import type {
   PersonRuleFacts,
   Rail,
   WorkspaceId,
+  OwnerPass,
 } from "@ase/domain";
 
 export interface Clock {
@@ -112,6 +113,8 @@ export interface StoredIntent {
    * it replaces the approval threshold for this one payment. None otherwise.
    */
   readonly standingApproval?: Money | null;
+  /** An owner's yes to this repeating payment date past some limits (0048, unit 61). */
+  readonly ownerPass?: OwnerPass | null;
 }
 
 export interface NewIntent {
@@ -139,6 +142,8 @@ export interface NewIntent {
   readonly preparedBy?: string | null;
   /** A repeating payment's standing approval (0043). Only with preparedBy. */
   readonly standingApproval?: Money | null;
+  /** An owner's yes past some limits (0048). Only with a standing approval. */
+  readonly ownerPass?: OwnerPass | null;
 }
 
 /** Where a payment goes: a card merchant, or a saved payee. */

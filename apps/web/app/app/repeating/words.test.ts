@@ -5,6 +5,8 @@ import {
   byNext,
   canAnswer,
   canControl,
+  canPassLimit,
+  limitListWords,
   dayWords,
   endsWords,
   isLive,
@@ -58,6 +60,7 @@ function item(over: Partial<v1.RepeatingItem> = {}): v1.RepeatingItem {
     pending: null,
     next: { dueOn: "2026-12-31", amount: N("2500000"), overCeiling: false },
     dateAmounts: [],
+    limitCheck: null,
     ...over,
   };
 }
@@ -198,5 +201,53 @@ describe("lagosToday", () => {
   it("rolls over at 23:00 UTC, midnight in Lagos", () => {
     expect(lagosToday(Date.parse("2026-12-18T22:59:00Z"))).toBe("2026-12-18");
     expect(lagosToday(Date.parse("2026-12-18T23:00:00Z"))).toBe("2026-12-19");
+  });
+});
+
+describe("a limit that stops a date (unit 61)", () => {
+  const check = (over: Partial<NonNullable<v1.RepeatingItem["limitCheck"]>> = {}) => ({
+    dueOn: "2026-12-31",
+    state: "held" as const,
+    limits: ["period_budget" as const],
+    passed: [] as v1.PassableLimitName[],
+    passedBy: null,
+    heldSince: "2026-12-31T08:00:00.000Z",
+    declinesAt: "2027-01-03T08:00:00.000Z",
+    ...over,
+  });
+
+  it("names the limits in plain words", () => {
+    expect(limitListWords(["period_budget"])).toBe("The budget");
+    expect(limitListWords(["single_payment_cap", "velocity", "time_window"])).toBe(
+      "The most for one payment, the number of payments an hour and the hours payments may go out",
+    );
+  });
+
+  it("shows a held date as waiting for an owner", () => {
+    const s = standing(item({ limitCheck: check() }));
+    expect(s.words).toBe("Waiting for an owner");
+    expect(s.tone).toBe("blocked");
+    expect(s.detail).toContain("The budget stops the 31 Dec 2026 payment");
+  });
+
+  it("warns three days ahead", () => {
+    const s = standing(item({ limitCheck: check({ state: "upcoming", heldSince: null }) }));
+    expect(s.words).toBe("A limit may stop it");
+    expect(s.tone).toBe("wait");
+  });
+
+  it("goes back to running once an owner passed every limit", () => {
+    const s = standing(item({ limitCheck: check({ passed: ["period_budget"], passedBy: OWNER }) }));
+    expect(s.words).toBe("Running");
+  });
+
+  it("lets only an owner pass it, once, while it runs", () => {
+    const held = item({ limitCheck: check() });
+    expect(canPassLimit(held, "owner")).toBe(true);
+    expect(canPassLimit(held, "approver")).toBe(false);
+    expect(canPassLimit(item({ status: "paused", limitCheck: check() }), "owner")).toBe(false);
+    expect(canPassLimit(item(), "owner")).toBe(false);
+    const done = item({ limitCheck: check({ passed: ["period_budget"], passedBy: OWNER }) });
+    expect(canPassLimit(done, "owner")).toBe(false);
   });
 });

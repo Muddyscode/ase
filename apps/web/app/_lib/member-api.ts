@@ -455,6 +455,13 @@ export const workspaceApi = {
       body: move === "resume" && confirmBankDetails ? { confirmBankDetails: true } : {},
       workspaceId,
     }),
+  /** Unit 61: an owner passes the hard limits that stop its next date, for that date only. */
+  passRepeatingLimit: (workspaceId: string, id: string): Promise<ApiResult<v1.RepeatingItem>> =>
+    call(v1.repeatingItem, `/repeating-payments/${encodeURIComponent(id)}/pass-limit`, {
+      method: "POST",
+      body: {},
+      workspaceId,
+    }),
 };
 
 /**

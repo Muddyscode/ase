@@ -122,6 +122,19 @@ export function standing(item: v1.RepeatingItem): {
           detail: "The old terms keep running until the change is approved.",
         };
       }
+      if (item.limitCheck !== null && !limitPassed(item.limitCheck)) {
+        return item.limitCheck.state === "held"
+          ? {
+              words: "Waiting for an owner",
+              tone: "blocked",
+              detail: `${limitListWords(item.limitCheck.limits)} stops the ${dayWords(item.limitCheck.dueOn)} payment. It waits for an owner, then is declined.`,
+            }
+          : {
+              words: "A limit may stop it",
+              tone: "wait",
+              detail: `${limitListWords(item.limitCheck.limits)} would stop the ${dayWords(item.limitCheck.dueOn)} payment.`,
+            };
+      }
       return item.next === null
         ? { words: "Running", tone: "paid", detail: "No date is due yet." }
         : item.next.overCeiling
@@ -228,4 +241,54 @@ export function canControl(item: v1.RepeatingItem, role: Role): boolean {
 /** Today's date in Lagos, which keeps UTC+1 all year: the soonest a first payment can be. */
 export function lagosToday(nowMs: number): string {
   return new Date(nowMs + 3_600_000).toISOString().slice(0, 10);
+}
+
+type LimitCheck = NonNullable<v1.RepeatingItem["limitCheck"]>;
+
+/** Each hard limit an owner can pass for one date, as people say it (unit 61). */
+export const LIMIT_WORDS: Record<v1.PassableLimitName, string> = {
+  single_payment_cap: "the most for one payment",
+  period_budget: "the budget",
+  velocity: "the number of payments an hour",
+  time_window: "the hours payments may go out",
+};
+
+/** "The budget", "The budget and the most for one payment", and so on. */
+export function limitListWords(limits: readonly v1.PassableLimitName[]): string {
+  const words = limits.map((l) => LIMIT_WORDS[l]);
+  if (words.length === 0) return "A limit";
+  const joined =
+    words.length === 1
+      ? words[0]!
+      : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]!}`;
+  return joined.charAt(0).toUpperCase() + joined.slice(1);
+}
+
+/** Whether an owner already said yes past every limit that stops this date. */
+export function limitPassed(check: LimitCheck): boolean {
+  return check.limits.length > 0 && check.limits.every((l) => check.passed.includes(l));
+}
+
+/**
+ * Whether this person can pass the limits on its next date: owners only, on
+ * a running one, once per date. A payee that isn't allowed, a payee still in
+ * its waiting period and a paused agent can't be passed; those never show here.
+ */
+export function canPassLimit(item: v1.RepeatingItem, role: Role): boolean {
+  if (role !== "owner" || item.status !== "active") return false;
+  return item.limitCheck !== null && !limitPassed(item.limitCheck);
+}
+
+/** When a held date is declined, as a short time in Lagos. */
+export function declineWords(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString("en-GB", {
+    timeZone: "Africa/Lagos",
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }

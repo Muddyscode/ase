@@ -130,7 +130,92 @@
   }
 }
 
+/* Unit 61: a limit stops a coming date. The rule slides in, the held one pulses once. */
+.rp-limit {
+  margin-top: 8px;
+  border-left: 2px solid var(--wait);
+  padding-left: 10px;
+  animation: rp-limit-in 320ms var(--ease) both;
+}
+
+.rp-limit .mg-readback {
+  margin: 0;
+}
+
+.rp-limit--held {
+  border-left-color: var(--blocked);
+  animation:
+    rp-limit-in 320ms var(--ease) both,
+    rp-limit-pulse 1400ms var(--ease) 320ms 1;
+}
+
+.rp-limit--passed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-left-color: var(--paid);
+}
+
+.rp-limit-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--paid);
+  animation: rp-limit-tick 420ms var(--ease) both;
+}
+
+.rp-limit-step {
+  margin-top: 6px;
+}
+
+.rp-limit-confirm {
+  margin-top: 8px;
+}
+
+.rp-limit-who {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+@keyframes rp-limit-in {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes rp-limit-pulse {
+  0%,
+  100% {
+    border-left-width: 2px;
+  }
+  40% {
+    border-left-width: 5px;
+  }
+}
+
+@keyframes rp-limit-tick {
+  from {
+    opacity: 0;
+    transform: scale(0.4) rotate(-20deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .rp-limit,
+  .rp-limit--held,
+  .rp-limit-icon {
+    animation: none;
+  }
+
   .rp-mark svg,
   .rp-preview,
   .rp-step-icon {
