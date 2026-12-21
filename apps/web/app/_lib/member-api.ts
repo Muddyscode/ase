@@ -17,12 +17,14 @@ import {
   type NewKeyResponse,
   inboxResponse,
   intentDetailResponse,
+  paymentDetailResponse,
   meResponse,
   memberDecisionResponse,
   receiptResponse,
   verifyResponse,
   type InboxResponse,
   type IntentDetailResponse,
+  type PaymentDetailResponse,
   type MeResponse,
   type MemberDecisionResponse,
   type ReceiptResponse,
@@ -305,6 +307,12 @@ export const workspaceApi = {
     const tail = q.size === 0 ? "" : `?${q.toString()}`;
     return call(v1.paymentsResponse, `/payments${tail}`, { workspaceId });
   },
+  /** Screen 24: one payment's whole story and its receipt. Not for developers. */
+  payment: (workspaceId: string, id: string): Promise<ApiResult<PaymentDetailResponse>> =>
+    call(paymentDetailResponse, `/payments/${encodeURIComponent(id)}`, { workspaceId }),
+  /** Screen 24: checks this payment's sealed entries, signatures and links. */
+  verifyReceipt: (workspaceId: string, id: string): Promise<ApiResult<v1.ReceiptVerifyResponse>> =>
+    call(v1.receiptVerifyResponse, `/receipts/${encodeURIComponent(id)}/verify`, { workspaceId }),
   /** Payments waiting for this person, with the step they would take. */
   approvals: (workspaceId: string): Promise<ApiResult<v1.ApprovalsResponse>> =>
     call(v1.approvalsResponse, "/approvals", { workspaceId }),

@@ -145,7 +145,11 @@ export default async function IntentPage({ params }: { params: Promise<{ id: str
         ) : (
           <p className="muted">Sealed once the intent finishes. Nothing yet.</p>
         )}
-        <Link href="/app/receipts">Check the whole chain</Link>
+        <p className="detail-links">
+          <Link href={`/app/receipts/${intent.id}`}>Open the receipt</Link>
+          {" · "}
+          <Link href="/app/receipts">Check the whole chain</Link>
+        </p>
       </section>
     </article>
   );
