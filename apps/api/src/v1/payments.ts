@@ -69,7 +69,10 @@ function paymentDetailWire(d: PaymentDetail): PaymentDetailResponse {
   return {
     ...detailWire(d),
     payment: paymentWire(d.record),
-    receipt: d.receipt === null ? null : { ...d.receipt, keyIds: [...d.receipt.keyIds] },
+    receipt:
+      d.receipt === null
+        ? null
+        : { ...d.receipt, seq: d.receipt.seq.toString(), keyIds: [...d.receipt.keyIds] },
   };
 }
 
