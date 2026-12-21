@@ -1,5 +1,6 @@
 import type { v1 } from "@ase/contracts";
 import { formatAmount, formatWhen } from "../../_lib/wire";
+import { dayWords, shownTerms, standing } from "../repeating/words";
 import { leftUntil, stageOf } from "./format";
 import { Row, stageWords } from "./Parts";
 
@@ -49,6 +50,39 @@ export function PayeeRow({ item, nowMs }: { item: v1.PayeeItem; nowMs: number })
       detail={`Account ending ${item.accountLast4} · ${state}`}
     />
   );
+}
+
+/** A repeating payment: when it next pays, or why it doesn't (rule 14). */
+export function RepeatingRow({ item }: { item: v1.RepeatingItem }) {
+  const terms = shownTerms(item);
+  const where = standing(item);
+  const stage =
+    where.tone === "blocked" ? "attention" : where.tone === "wait" ? "waiting" : "moving";
+  const when =
+    item.status === "active" && item.next !== null
+      ? `Next ${dayWords(item.next.dueOn)}`
+      : where.words;
+  return (
+    <Row
+      href="/app/repeating"
+      stage={stage}
+      title={item.name}
+      detail={`${when} · ${item.payee?.name ?? "payee no longer listed"}`}
+      {...repeatingMoney(item, terms)}
+    />
+  );
+}
+
+/** What the next date pays; for a bill that varies, its limit underneath (rule 5). */
+function repeatingMoney(
+  item: v1.RepeatingItem,
+  terms: v1.RepeatingTermsWire | null,
+): { amount?: string; sub?: string } {
+  if (terms === null) return {};
+  const amount = formatAmount(
+    item.status === "active" && item.next !== null ? item.next.amount : terms.amount,
+  );
+  return terms.upTo === null ? { amount } : { amount, sub: `up to ${formatAmount(terms.upTo)}` };
 }
 
 /** A dollar payment also shows what it is worth in naira, and whether that price is fixed. */

@@ -1,0 +1,140 @@
+/* Screen 31: repeating payments. Builds on manage.css; only what is new here. */
+
+.rp-card {
+  position: relative;
+}
+
+/* The repeat mark turns once as the card arrives, then rests. A paused one is still. */
+.rp-mark svg {
+  animation: rp-turn 900ms var(--ease) 120ms both;
+}
+
+.rp-mark--paused svg,
+.rp-mark--stopped svg,
+.rp-mark--ended svg,
+.rp-mark--declined svg {
+  animation: none;
+  opacity: 0.55;
+}
+
+.rp-when {
+  margin: 2px 0 0;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.rp-change {
+  border-left: 2px solid var(--wait);
+  padding-left: 10px;
+}
+
+.rp-steps {
+  align-items: center;
+}
+
+.rp-step {
+  min-height: 36px;
+  padding-inline: 16px;
+}
+
+.rp-icon-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rp-step-icon {
+  width: 14px;
+  height: 14px;
+  transition: transform 200ms var(--ease);
+}
+
+.rp-icon-step:hover .rp-step-icon {
+  transform: scale(1.15);
+}
+
+.rp-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* How often: three choices side by side, the chosen one slides into place. */
+.rp-every {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.rp-every legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.rp-segment {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+.rp-seg {
+  position: relative;
+  padding: 8px 14px;
+  border-radius: 9px;
+  font-size: 14px;
+  cursor: pointer;
+  transition:
+    background 200ms var(--ease),
+    color 200ms var(--ease),
+    box-shadow 200ms var(--ease);
+}
+
+.rp-seg input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rp-seg.is-on {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+
+.rp-seg:has(input:focus-visible) {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.rp-preview {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text);
+  animation: mg-appear 240ms var(--ease) both;
+}
+
+.rp-foot {
+  margin-top: 8px;
+}
+
+@keyframes rp-turn {
+  from {
+    transform: rotate(-180deg);
+    opacity: 0;
+  }
+  to {
+    transform: rotate(0);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rp-mark svg,
+  .rp-preview,
+  .rp-step-icon {
+    animation: none;
+    transition: none;
+  }
+}
