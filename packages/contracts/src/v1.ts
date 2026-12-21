@@ -1238,3 +1238,44 @@ export const repeatingDateAmountResponse = z.object({
   overCeiling: z.boolean(),
 });
 export type RepeatingDateAmountResponse = z.infer<typeof repeatingDateAmountResponse>;
+
+// --- Agents connect with OAuth (ADR 0019 (a), unit 60) ------------------------
+
+export const OAUTH_SCOPES = ["payments:create", "receipts:read"] as const;
+
+/** GET /v1/oauth/requests/{id}: what the consent screen shows (rule 9). */
+export const oauthConsentResponse = z.object({
+  requestId: z.uuid(),
+  /** As the app named itself when it registered: a claim, not a checked fact. */
+  clientName: z.string(),
+  /** Where the person is sent back: the one thing they can check. */
+  redirectHost: z.string(),
+  /** It goes back to this computer, so the name can't be checked at all. */
+  loopback: z.boolean(),
+  scopes: z.array(z.enum(OAUTH_SCOPES)),
+  expiresAt: isoTime,
+  workspaces: z.array(
+    z.object({
+      id: z.uuid(),
+      name: z.string(),
+      kind: z.enum(["sandbox", "live"]),
+      usable: z.boolean(),
+    }),
+  ),
+  /** The starting limits, in US cents. */
+  defaults: z.object({ monthlyBudget: amount, paymentCap: amount }),
+});
+export type OAuthConsentResponse = z.infer<typeof oauthConsentResponse>;
+
+const dollars = amount.refine((a) => a.currency === "USD", "in US dollars");
+
+/** POST /v1/oauth/requests/{id}/approve. */
+export const oauthApproveRequest = z.strictObject({
+  workspaceId: z.uuid(),
+  monthlyBudget: dollars,
+  paymentCap: dollars,
+});
+
+/** Both answers send the browser back to the app. */
+export const oauthRedirectResponse = z.object({ redirectTo: z.url() });
+export type OAuthRedirectResponse = z.infer<typeof oauthRedirectResponse>;

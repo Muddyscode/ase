@@ -69,6 +69,12 @@ export interface AgentCredentials {
 
 export interface AgentDirectory {
   findByKeyPrefix(prefix: string): Promise<AgentCredentials | null>;
+  /**
+   * An agent connected with OAuth, by the SHA-256 of a live access token
+   * (migration 0047). The database matches the hash, so there is nothing
+   * to compare here.
+   */
+  findByAccessTokenHash(hash: string): Promise<Omit<AgentCredentials, "apiKeyHash"> | null>;
 }
 
 /** The engine's or a person's verdict, as stored. */

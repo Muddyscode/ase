@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import type { ApiDeps } from "./deps.js";
 import { fail } from "./http.js";
 import { mountMcp } from "./mcp.js";
+import { mountOAuth, oauthConsentRoutes } from "./oauth.js";
 import { requestLogger } from "./request-log.js";
 import { workerRoutes } from "./internal/worker.js";
 import { accountRoutes } from "./v1/account.js";
@@ -90,6 +91,8 @@ export function createApp(
     app.route("/v1", webhookEndpointRoutes(deps));
     app.route("/v1/public", publicDevelopersRoutes(deps, siteKey));
     app.route("/internal/worker", workerRoutes(deps, tickSecret));
+    app.route("/v1/oauth", oauthConsentRoutes(deps));
+    mountOAuth(app, deps);
     // After /v1: its tools call those routes in process.
     mountMcp(app);
   }
