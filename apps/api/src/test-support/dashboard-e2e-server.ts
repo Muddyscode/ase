@@ -57,6 +57,12 @@ await pg.transaction(async (tx) => {
     [firstDay.workspaceId, firstDay.ownerId],
   );
 });
+// A fifth, an active sandbox, whose owner connects an agent with OAuth (screen 28).
+const oauthSandbox = await seedWorkspace(pg, "Sandbox: Ada");
+await pg.query(
+  "update workspaces set kind = 'sandbox', sandbox_status = 'active', daily_intent_limit = 50 where id = $1",
+  [oauthSandbox.workspaceId],
+);
 // One unread notice for the founder's owner, for the bell and screen 60 (unit 39).
 await pg.query(
   `insert into notifications (workspace_id, user_id, kind, title, body, summary_day)
@@ -142,6 +148,7 @@ writeFileSync(
     founderOwnerId: founder.ownerId,
     settingsOwnerId: fresh.ownerId,
     firstDayOwnerId: firstDay.ownerId,
+    oauthOwnerId: oauthSandbox.ownerId,
     workspaceId: ws.workspaceId,
     approveId,
     rejectId,

@@ -44,10 +44,15 @@ function toSignIn(request: NextRequest): NextResponse {
   const url = request.nextUrl.clone();
   url.pathname = "/sign-in";
   url.search = "";
-  url.searchParams.set("next", request.nextUrl.pathname);
+  // The consent screen keeps its request; safeNext checks it on the way back.
+  const back =
+    request.nextUrl.pathname === "/oauth/consent"
+      ? `${request.nextUrl.pathname}${request.nextUrl.search}`
+      : request.nextUrl.pathname;
+  url.searchParams.set("next", back);
   return NextResponse.redirect(url);
 }
 
 export const config = {
-  matcher: ["/app", "/app/:path*", "/invite"],
+  matcher: ["/app", "/app/:path*", "/invite", "/oauth/consent"],
 };
