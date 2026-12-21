@@ -13,6 +13,8 @@ import type {
   RepeatingStatus,
   RepeatingTerms,
   WorkspaceId,
+  OwnerPass,
+  PassableLimit,
 } from "@ase/domain";
 
 export type TermsState = "awaiting_approval" | "approved" | "declined" | "replaced";
@@ -62,6 +64,18 @@ export interface DateAmount {
   readonly setAt: Instant;
 }
 
+/** The open date a limit stops, with any owner's yes (0048, unit 61). */
+export interface LimitCheck {
+  readonly runId: string;
+  readonly dueOn: LocalDay;
+  readonly state: "upcoming" | "held";
+  /** The passable limits that stop it. */
+  readonly limits: readonly PassableLimit[];
+  readonly passed: readonly PassableLimit[];
+  readonly passedBy: string | null;
+  readonly heldSince: Instant | null;
+}
+
 export interface RepeatingTransaction {
   /** The desk's naira approval threshold: the owner's own line (rule 12). */
   deskThreshold(): Promise<bigint | null>;
@@ -109,6 +123,20 @@ export interface RepeatingTransaction {
   }): Promise<void>;
   /** The newest amount set for each date from `from` on. */
   dateAmounts(repeatingId: string, from: LocalDay): Promise<readonly DateAmount[]>;
+  /** The open date, when a limit an owner can pass stops it (unit 61). */
+  limitCheck(repeatingId: string): Promise<LimitCheck | null>;
+  /**
+   * An owner's yes past the limits stopping one date (0048's
+   * app.pass_repeating_date, which checks the owner again and wakes the runner).
+   */
+  passDate(
+    userId: string,
+    runId: string,
+  ): Promise<
+    | { readonly kind: "passed"; readonly limits: readonly PassableLimit[] }
+    | { readonly kind: "not_owner" }
+    | { readonly kind: "not_open" }
+  >;
 }
 
 export interface RepeatingStore {
@@ -128,7 +156,7 @@ export interface ClaimedRepeating {
   readonly seenNextRunAt: Instant | null;
 }
 
-export type OpenRunState = "upcoming" | "paying" | "retry_wait";
+export type OpenRunState = "upcoming" | "held" | "paying" | "retry_wait";
 export type FinalRunState = "paid" | "failed" | "declined" | "skipped";
 
 /** The terms a date was planned under: what to pay, to whom, as whose payment. */
@@ -151,7 +179,22 @@ export interface OpenRun {
     readonly id: string;
     readonly status: string;
     readonly failureCode: string | null;
+    /** Its latest decision's checks, to tell a limit from anything else (unit 61). */
+    readonly checks: readonly {
+      readonly rule: string;
+      readonly outcome: string;
+      readonly code: string | null;
+    }[];
   } | null;
+  /** When the reminder the day before went (rule 6). */
+  readonly remindedAt: Instant | null;
+  /** Unit 61: since when a limit has held it, and when owners last heard. */
+  readonly heldSince: Instant | null;
+  readonly heldNoticeAt: Instant | null;
+  /** The passable limits that stop it, at the check three days before or on the day. */
+  readonly limitsStopping: readonly PassableLimit[];
+  /** An owner's yes past some limits, for this date only. */
+  readonly pass: OwnerPass | null;
 }
 
 export interface RunUpdate {
@@ -163,6 +206,10 @@ export interface RunUpdate {
   readonly nextAttemptAt?: Instant | null;
   /** failed only. */
   readonly failureCode?: string | null;
+  readonly remindedAt?: Instant;
+  readonly heldSince?: Instant;
+  readonly heldNoticeAt?: Instant;
+  readonly limitsStopping?: readonly PassableLimit[] | null;
 }
 
 export interface RunnerTransaction extends Pick<

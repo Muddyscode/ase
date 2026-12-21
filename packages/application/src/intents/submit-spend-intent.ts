@@ -30,6 +30,7 @@ import {
   type Rail,
   type SpendRequest,
   type WorkspaceId,
+  type OwnerPass,
 } from "@ase/domain";
 import type {
   ClaudeMeter,
@@ -86,6 +87,11 @@ export interface SubmitCommand {
    * above it a person approves. Only for the desk, so only with preparedBy.
    */
   readonly standingApprovalMinor?: bigint;
+  /**
+   * An owner's yes to this repeating payment date past some limits (unit
+   * 61). Only with a standing approval, so only for a repeating payment.
+   */
+  readonly ownerPass?: OwnerPass;
 }
 
 export type SubmitResult =
@@ -203,7 +209,16 @@ export function submitSpendIntent(deps: SubmitDeps) {
 
       const request = toSpendRequest(cmd, amount);
       const standing = standingOf(cmd, amount);
-      const { mandate, payee, hard } = await judge(tx, agent, request, now, null, standing);
+      const ownerPass = ownerPassOf(cmd);
+      const { mandate, payee, hard } = await judge(
+        tx,
+        agent,
+        request,
+        now,
+        null,
+        standing,
+        ownerPass,
+      );
       const base = {
         agentId,
         mandateId: mandate?.id ?? null,
@@ -219,6 +234,7 @@ export function submitSpendIntent(deps: SubmitDeps) {
         apiKeyId: cmd.key?.keyId ?? null,
         preparedBy: cmd.preparedBy ?? null,
         standingApproval: standing,
+        ownerPass,
       };
 
       // A hard block is final: Claude is not asked (A1).
@@ -331,6 +347,16 @@ async function askMetered(
   return answer;
 }
 
+function ownerPassOf(cmd: SubmitCommand): OwnerPass | null {
+  const pass = cmd.ownerPass;
+  if (pass === undefined) return null;
+  if (cmd.standingApprovalMinor === undefined) {
+    throw new InvalidSubmitCommandError("an owner's yes past a limit is for a repeating payment");
+  }
+  if (pass.rules.length === 0) throw new InvalidSubmitCommandError("an owner's yes names a limit");
+  return pass;
+}
+
 function standingOf(cmd: SubmitCommand, amount: Money): Money | null {
   const minor = cmd.standingApprovalMinor;
   if (minor === undefined) return null;
@@ -357,4 +383,32 @@ function toSpendRequest(cmd: SubmitCommand, amount: Money): SpendRequest {
     throw new InvalidSubmitCommandError("a transfer or bill names a saved payee and no merchant");
   }
   return { agentId: cmd.agent.agentId, amount, rail: cmd.rail, payeeId: PayeeId(cmd.payeeId) };
+}
+
+/**
+ * The hard rules for a payment as if it were asked for at `at`, with nothing
+ * written (unit 61): a repeating payment's check three days before its date,
+ * and again while a held date waits. Usage is read as it stands now. A
+ * request the engine can't judge comes back as one blocked check.
+ */
+export function previewSpend(deps: Pick<SubmitDeps, "store">) {
+  return async (
+    cmd: SubmitCommand,
+    at: Instant,
+  ): Promise<readonly { rule: string; outcome: string; code: string | null }[]> =>
+    deps.store.inWorkspace(cmd.agent.workspaceId, async (tx) => {
+      const agent = await tx.lockAgent(cmd.agent.agentId);
+      if (agent === null) return [{ rule: "agent_active", outcome: "block", code: "agent_paused" }];
+      const amount = Money.of(cmd.amountMinor, cmd.currency);
+      const { hard } = await judge(
+        tx,
+        agent,
+        toSpendRequest(cmd, amount),
+        at,
+        null,
+        standingOf(cmd, amount),
+        ownerPassOf(cmd),
+      );
+      return hard.checks.map((c) => ({ rule: c.rule, outcome: c.outcome, code: c.code }));
+    });
 }

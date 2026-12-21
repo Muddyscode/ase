@@ -3,14 +3,18 @@
 import type { v1 } from "@ase/contracts";
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { PauseIcon, PlayIcon, RepeatIcon } from "../../_components/Icons";
+import { CheckIcon, PauseIcon, PlayIcon, RepeatIcon } from "../../_components/Icons";
 import { formatAmount } from "../../_lib/wire";
 import { moveRepeating, type MoveResult } from "./actions";
 import {
   amountWords,
   canAnswer,
   canControl,
+  canPassLimit,
   dayWords,
+  declineWords,
+  limitListWords,
+  limitPassed,
   endsWords,
   scheduleWords,
   shownTerms,
@@ -87,6 +91,9 @@ function Card({
               {item.paidCount > 0 && ` · ${item.paidCount} paid so far`}
             </p>
           )}
+          {item.limitCheck !== null && item.status === "active" && (
+            <LimitNotice item={item} check={item.limitCheck} canPass={canPassLimit(item, role)} />
+          )}
           {changing && item.pending !== null && (
             <p className="mg-readback rp-change">
               Change waiting: {amountWords(item.pending)},{" "}
@@ -102,6 +109,117 @@ function Card({
       </div>
       {(answer || control) && <Steps item={item} answer={answer} control={control} />}
     </li>
+  );
+}
+
+type LimitCheck = NonNullable<v1.RepeatingItem["limitCheck"]>;
+
+/**
+ * Unit 61: a hard limit would stop the next date. Three days ahead it warns;
+ * on the day the date waits for an owner for 72 hours, then is declined.
+ * An owner's yes passes these limits for this one date and asks once more,
+ * because it lets money go past a limit the workspace set.
+ */
+function LimitNotice({
+  item,
+  check,
+  canPass,
+}: {
+  item: v1.RepeatingItem;
+  check: LimitCheck;
+  canPass: boolean;
+}) {
+  const [pending, start] = useTransition();
+  const [asking, setAsking] = useState(false);
+  const [result, setResult] = useState<MoveResult | null>(null);
+  const limits = limitListWords(check.limits);
+  const day = dayWords(check.dueOn);
+  const amount = item.next !== null && item.next.dueOn === check.dueOn ? item.next.amount : null;
+
+  if (limitPassed(check)) {
+    return (
+      <p className="mg-readback rp-limit rp-limit--passed" role="status">
+        <CheckIcon className="rp-limit-icon" />
+        An owner approved the {day} payment past {limits.toLowerCase()}. It goes out on its date.
+      </p>
+    );
+  }
+
+  const held = check.state === "held";
+  const pass = () =>
+    start(async () => {
+      const r = await moveRepeating(item.id, "pass");
+      setResult(r);
+      if (r.ok) setAsking(false);
+    });
+
+  return (
+    <div className={`rp-limit rp-limit--${check.state}`}>
+      <p className="mg-readback">
+        {held ? (
+          <>
+            {limits} stops the {day} payment. It waits for an owner
+            {check.declinesAt !== null && (
+              <>
+                {" "}
+                until <strong>{declineWords(check.declinesAt)}</strong>, then is declined
+              </>
+            )}
+            .
+          </>
+        ) : (
+          <>
+            {limits} would stop the {day} payment. Raise the limit, or an owner can approve this
+            date.
+          </>
+        )}
+      </p>
+      {canPass && !asking && (
+        <button
+          type="button"
+          className="link-button rp-limit-step"
+          onClick={() => {
+            setResult(null);
+            setAsking(true);
+          }}
+        >
+          Approve this date past the limit
+        </button>
+      )}
+      {canPass && asking && (
+        <div className="mg-confirm rp-limit-confirm" role="group" aria-label={`Approve ${day}`}>
+          <p>
+            Pay {amount !== null ? <strong>{formatAmount(amount)}</strong> : "this payment"} on{" "}
+            {day} past {limits.toLowerCase()}? Your yes covers this date only, and the receipt
+            records it. A payee that isn&apos;t allowed or still in its waiting period still stops
+            it.
+          </p>
+          <div className="mg-actions">
+            <button
+              type="button"
+              className="button button--primary"
+              disabled={pending}
+              aria-busy={pending}
+              onClick={pass}
+            >
+              <span className="button-label">
+                <span>{pending ? "Approving" : "Approve this date"}</span>
+                <span aria-hidden="true">{pending ? "Approving" : "Approve this date"}</span>
+              </span>
+            </button>
+            <button type="button" className="link-button" onClick={() => setAsking(false)}>
+              Not now
+            </button>
+          </div>
+        </div>
+      )}
+      {!canPass && held && <p className="muted rp-limit-who">An owner can approve this date.</p>}
+      {result?.ok === false && (
+        <p className="form-error mg-card-error" role="alert">
+          {result.message}
+        </p>
+      )}
+    </div>
   );
 }
 

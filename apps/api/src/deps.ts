@@ -74,6 +74,7 @@ import {
   listWorkspacePayees,
   answerRepeating,
   changeRepeating,
+  passRepeatingDate,
   getRepeating,
   listRepeating,
   pauseRepeating,
@@ -178,6 +179,7 @@ import {
   type FileFetcher,
   type PaperReadReport,
   type PaperReader,
+  previewSpend,
   approveConsent,
   authorize,
   consentView,
@@ -353,6 +355,7 @@ export interface RepeatingRouteDeps {
   readonly pause: ReturnType<typeof pauseRepeating>;
   readonly resume: ReturnType<typeof resumeRepeating>;
   readonly stop: ReturnType<typeof stopRepeating>;
+  readonly passLimit: ReturnType<typeof passRepeatingDate>;
   /** The worker tick's part: remind, pay and settle each date (migration 0043). */
   readonly run: () => Promise<RunnerReport>;
 }
@@ -602,11 +605,13 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         pause: pauseRepeating(r),
         resume: resumeRepeating(r),
         stop: stopRepeating(r),
+        passLimit: passRepeatingDate(r),
         run: runRepeating({
           store: postgresRepeatingRunnerStore(db),
           clock,
           submit,
           hasher: nodeKeyHasher,
+          preview: previewSpend({ store }),
           onError: (repeatingId, error) =>
             console.error(
               JSON.stringify({

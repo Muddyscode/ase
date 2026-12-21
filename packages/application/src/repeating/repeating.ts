@@ -45,7 +45,13 @@ import {
 import type { SessionTimes } from "../approvals/approvals";
 import type { Member } from "../member/ports";
 import type { Clock } from "../ports";
-import type { DateAmount, RepeatingRecord, RepeatingStore, RepeatingTransaction } from "./ports";
+import type {
+  DateAmount,
+  LimitCheck,
+  RepeatingRecord,
+  RepeatingStore,
+  RepeatingTransaction,
+} from "./ports";
 
 export interface RepeatingDeps {
   readonly store: RepeatingStore;
@@ -68,6 +74,8 @@ export interface RepeatingView {
   readonly nextOverCeiling: boolean;
   /** Amounts people set for coming dates (rule 5). */
   readonly dateAmounts: readonly DateAmount[];
+  /** The open date a limit stops, if any (unit 61). */
+  readonly limitCheck: LimitCheck | null;
 }
 
 async function view(
@@ -87,7 +95,8 @@ async function view(
     nextAmountMinor = amount.amountMinor;
     nextOverCeiling = amount.overCeiling;
   }
-  return { record, nextDueOn, nextAmountMinor, nextOverCeiling, dateAmounts };
+  const limitCheck = runs ? await tx.limitCheck(record.id) : null;
+  return { record, nextDueOn, nextAmountMinor, nextOverCeiling, dateAmounts, limitCheck };
 }
 
 export type ListRepeatingOutcome =
@@ -409,4 +418,39 @@ export function resumeRepeating(deps: RepeatingDeps) {
         return payee === null || payee.status === "disabled" ? { kind: "payee_disabled" } : null;
       },
     )(member, id);
+}
+
+export type PassDateOutcome =
+  | { readonly kind: "passed"; readonly item: RepeatingView }
+  | { readonly kind: "forbidden" }
+  | { readonly kind: "not_found" }
+  /** No limit stops its open date, or the date is already being paid. */
+  | { readonly kind: "nothing_to_pass" };
+
+/**
+ * Unit 61, rules 4 and 8: an owner's yes past the limits that stop one
+ * date. The yes covers that date and those limits only; the runner pays it
+ * at once. The database checks the owner again.
+ */
+export function passRepeatingDate(deps: RepeatingDeps) {
+  return async (member: Member, id: string): Promise<PassDateOutcome> => {
+    if (!isOwner(member)) return { kind: "forbidden" };
+    const today = lagosDay(deps.clock.now());
+    return deps.store.inWorkspace(member.workspaceId, async (tx) => {
+      const record = await tx.find(id, true);
+      if (record === null) return { kind: "not_found" } as const;
+      if (record.status !== "active") return { kind: "nothing_to_pass" } as const;
+      const check = await tx.limitCheck(record.id);
+      if (check === null) return { kind: "nothing_to_pass" } as const;
+      // Already approved past every limit that stops it: nothing new to say yes to.
+      if (check.limits.every((l) => check.passed.includes(l))) {
+        return { kind: "nothing_to_pass" } as const;
+      }
+      const out = await tx.passDate(member.userId, check.runId);
+      if (out.kind === "not_owner") return { kind: "forbidden" } as const;
+      if (out.kind === "not_open") return { kind: "nothing_to_pass" } as const;
+      const fresh = (await tx.find(record.id)) ?? record;
+      return { kind: "passed", item: await view(tx, fresh, today) } as const;
+    });
+  };
 }
