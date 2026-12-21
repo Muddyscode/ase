@@ -22,6 +22,7 @@ import { webhookEndpointRoutes } from "./v1/webhook-endpoints.js";
 import { balancesRoutes } from "./v1/balances.js";
 import { noticesRoutes } from "./v1/notices.js";
 import { payeesRoutes } from "./v1/payees.js";
+import { repeatingRoutes } from "./v1/repeating.js";
 import { rulesRoutes } from "./v1/rules.js";
 import { acceptRoutes, teamRoutes } from "./v1/team.js";
 import { meRoutes, workspaceRoutes } from "./v1/workspace.js";
@@ -46,7 +47,12 @@ function pgCode(error: unknown): string {
  * rather than pretending; /health still answers. Without a tick secret the
  * worker route refuses every call.
  */
-export function createApp(deps?: ApiDeps, tickSecret: string | null = null): Hono {
+export function createApp(
+  deps?: ApiDeps,
+  tickSecret: string | null = null,
+  /** Lets the website name its visitor on the public form (unit 51). */
+  siteKey: string | null = null,
+): Hono {
   const app = new Hono();
 
   app.get("/health", (c) => c.json<HealthResponse>({ ok: true }));
@@ -74,13 +80,14 @@ export function createApp(deps?: ApiDeps, tickSecret: string | null = null): Hon
     app.route("/v1", approvalsRoutes(deps));
     app.route("/v1", paymentsRoutes(deps));
     app.route("/v1", payeesRoutes(deps));
+    app.route("/v1", repeatingRoutes(deps));
     app.route("/v1", noticesRoutes(deps));
     app.route("/v1", balancesRoutes(deps));
     app.route("/v1", billingRoutes(deps));
     app.route("/v1", developersRoutes(deps));
     app.route("/v1", documentsRoutes(deps));
     app.route("/v1", webhookEndpointRoutes(deps));
-    app.route("/v1/public", publicDevelopersRoutes(deps));
+    app.route("/v1/public", publicDevelopersRoutes(deps, siteKey));
     app.route("/internal/worker", workerRoutes(deps, tickSecret));
   }
 

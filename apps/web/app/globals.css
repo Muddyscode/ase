@@ -934,6 +934,12 @@ button {
 
 /* Developers */
 
+.dev-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
 .dev-grid {
   display: grid;
   gap: calc(var(--space) / 2) var(--gap);

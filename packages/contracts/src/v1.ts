@@ -762,12 +762,30 @@ export const keyRequestsResponse = page(keyRequestItem);
 export type KeyRequestsResponse = z.infer<typeof keyRequestsResponse>;
 
 /** The public Developers page form. Rate limited per address. */
+/** How many payments a month a developer expects (screen 52). */
+export const MONTHLY_PAYMENT_BANDS = [
+  "under_100",
+  "100_to_1000",
+  "1000_to_10000",
+  "over_10000",
+] as const;
+export type MonthlyPaymentBand = (typeof MONTHLY_PAYMENT_BANDS)[number];
+
 export const publicKeyRequestBody = z.strictObject({
   name: line(120),
   email,
   company: line(120).optional(),
   purpose: line(1000),
+  /** The agent or framework they build with. */
+  framework: line(120),
+  monthlyPayments: z.enum(MONTHLY_PAYMENT_BANDS),
+  /** Kept for the console to read. Àṣẹ never calls it. */
+  callbackUrl: z
+    .url({ protocol: /^https$/ })
+    .max(2000)
+    .optional(),
 });
+export type PublicKeyRequestBody = z.infer<typeof publicKeyRequestBody>;
 /** Nothing about the request comes back: the page answers the same for everyone. */
 export const publicKeyRequestResponse = z.object({ received: z.literal(true) });
 export type PublicKeyRequestResponse = z.infer<typeof publicKeyRequestResponse>;
@@ -879,6 +897,9 @@ export const consoleKeyRequestItem = keyRequestItem.extend({
   contactEmail: z.string().nullable(),
   contactName: z.string().nullable(),
   company: z.string().nullable(),
+  framework: z.string().nullable(),
+  monthlyPayments: z.enum(MONTHLY_PAYMENT_BANDS).nullable(),
+  callbackUrl: z.string().nullable(),
 });
 export type ConsoleKeyRequestItem = z.infer<typeof consoleKeyRequestItem>;
 export const consoleKeyRequestsResponse = page(consoleKeyRequestItem);
@@ -1008,3 +1029,124 @@ export const consoleClaudeRequest = z
   .refine((b) => b.monthlyLimit !== undefined || b.checksEnabled !== undefined, {
     message: "send monthlyLimit, checksEnabled or both",
   });
+
+// --- Repeating payments (migration 0042; the 15 rules approved 18 December) ---
+
+/** How a repeating payment ends (rule 2). */
+const repeatEnds = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("never") }),
+  z.strictObject({ kind: z.literal("on_date"), on: isoDay }),
+  z.strictObject({ kind: z.literal("after_count"), count: z.number().int().min(1).max(1000) }),
+]);
+export type RepeatEndsWire = z.infer<typeof repeatEnds>;
+
+/**
+ * What repeats (rule 1): a transfer to a saved bank payee, or a bill to a
+ * saved biller. `upTo` is only for bills that vary: the usual amount is
+ * `amount`, and a date above `upTo` waits for a person (rule 5). Naira only
+ * (rule 13).
+ */
+export const repeatingTermsInput = z.strictObject({
+  kind: z.enum(["transfer", "bill"]),
+  payeeId: z.uuid(),
+  amount: naira,
+  upTo: naira.optional(),
+  every: z.enum(["week", "month", "year"]),
+  startsOn: isoDay,
+  ends: repeatEnds,
+});
+export type RepeatingTermsInput = z.infer<typeof repeatingTermsInput>;
+
+export const createRepeatingRequest = z.strictObject({
+  name: line(60),
+  terms: repeatingTermsInput,
+});
+export const changeRepeatingRequest = z.strictObject({ terms: repeatingTermsInput });
+export const answerRepeatingRequest = z.strictObject({
+  answer: z.enum(["approve", "decline"]),
+});
+export const repeatingDateAmountRequest = z.strictObject({ dueOn: isoDay, amount: naira });
+export const resumeRepeatingRequest = z.strictObject({
+  /** Needed after a bank detail change (rule 10). */
+  confirmBankDetails: z.boolean().optional(),
+});
+
+export const repeatingTerms = z.object({
+  id: z.uuid(),
+  version: z.number().int().min(1),
+  kind: z.enum(["transfer", "bill"]),
+  payeeId: z.uuid(),
+  amount: naira,
+  upTo: naira.nullable(),
+  every: z.enum(["week", "month", "year"]),
+  startsOn: isoDay,
+  ends: repeatEnds,
+  state: z.enum(["awaiting_approval", "approved", "declined", "replaced"]),
+  proposedBy: z.uuid(),
+  createdAt: isoTime,
+  decidedAt: isoTime.nullable(),
+  answers: z.array(
+    z.object({
+      userId: z.uuid(),
+      step: z.union([z.literal(1), z.literal(2)]),
+      answer: z.enum(["approve", "decline"]),
+    }),
+  ),
+});
+export type RepeatingTermsWire = z.infer<typeof repeatingTerms>;
+
+export const REPEATING_STATUSES = [
+  "awaiting_approval",
+  "active",
+  "paused",
+  "stopped",
+  "ended",
+  "declined",
+] as const;
+
+export const repeatingItem = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  status: z.enum(REPEATING_STATUSES),
+  /** Set while paused: by a person, after 3 failures in a row, or for new bank details. */
+  pauseReason: z.enum(["person", "failures", "bank_change"]).nullable(),
+  paidCount: z.number().int().min(0),
+  failuresInRow: z.number().int().min(0).max(3),
+  createdBy: z.uuid(),
+  createdAt: isoTime,
+  endedAt: isoTime.nullable(),
+  payee: z
+    .object({
+      id: z.uuid(),
+      name: z.string(),
+      kind: z.enum(["bank_account", "biller"]),
+      status: z.enum(["cooling_off", "active", "disabled"]),
+    })
+    .nullable(),
+  /** What runs now. Null until the first terms are approved. */
+  current: repeatingTerms.nullable(),
+  /** New terms waiting for approval; the current ones run meanwhile (rule 3). */
+  pending: repeatingTerms.nullable(),
+  /** The next payment while it runs; null when nothing is due. */
+  next: z
+    .object({
+      dueOn: isoDay,
+      amount: naira,
+      /** Above its "up to" amount, so that date waits for a person (rule 5). */
+      overCeiling: z.boolean(),
+    })
+    .nullable(),
+  /** Amounts set for coming dates of a bill that varies, soonest first. */
+  dateAmounts: z.array(z.object({ dueOn: isoDay, amount: naira, setBy: z.uuid() })),
+});
+export type RepeatingItem = z.infer<typeof repeatingItem>;
+export const repeatingResponse = z.object({ items: z.array(repeatingItem) });
+export type RepeatingResponse = z.infer<typeof repeatingResponse>;
+/** After setup or a change: `approved` is false while it waits for a person. */
+export const repeatingSavedResponse = z.object({ item: repeatingItem, approved: z.boolean() });
+export type RepeatingSavedResponse = z.infer<typeof repeatingSavedResponse>;
+export const repeatingDateAmountResponse = z.object({
+  item: repeatingItem,
+  overCeiling: z.boolean(),
+});
+export type RepeatingDateAmountResponse = z.infer<typeof repeatingDateAmountResponse>;
