@@ -336,6 +336,15 @@ export const workspaceApi = {
     body: z.input<typeof v1.putLadderRequest>,
   ): Promise<ApiResult<v1.Ladder>> =>
     call(v1.ladder, "/ladder", { method: "PUT", body, workspaceId }),
+  /** Screen 27: the workspace's agents, with live keys and last use. Not developers. */
+  connectedAgents: (workspaceId: string): Promise<ApiResult<v1.AgentsResponse>> =>
+    call(v1.agentsResponse, "/agents", { workspaceId }),
+  /** Owners only: stops every key the agent holds, at once. */
+  disconnectAgent: (workspaceId: string, agentId: string): Promise<ApiResult<v1.AgentItem>> =>
+    call(v1.agentItem, `/agents/${encodeURIComponent(agentId)}/disconnect`, {
+      method: "POST",
+      workspaceId,
+    }),
   /** Screens 25 and 26: each agent's rule set per currency. Not developers. */
   mandates: (workspaceId: string): Promise<ApiResult<v1.MandatesResponse>> =>
     call(v1.mandatesResponse, "/mandates", { workspaceId }),
@@ -406,6 +415,69 @@ export const workspaceApi = {
       body,
       workspaceId,
     }),
+};
+
+/**
+ * Developers (screens 29, 30, 53, 54; ADR 0018, 4.9). Owners and developers
+ * only; a developer works with sandbox keys only, and webhooks only in a
+ * sandbox workspace. A key or a signing secret comes back once, in the
+ * answer that makes it, and is never stored here.
+ */
+export const developerApi = {
+  keys: (workspaceId: string): Promise<ApiResult<v1.KeysResponse>> =>
+    call(v1.keysResponse, "/keys", { workspaceId }),
+  requests: (workspaceId: string): Promise<ApiResult<v1.KeyRequestsResponse>> =>
+    call(v1.keyRequestsResponse, "/key-requests?limit=50", { workspaceId }),
+  ask: (
+    workspaceId: string,
+    body: z.input<typeof v1.keyRequestBody>,
+  ): Promise<ApiResult<v1.KeyRequestItem>> =>
+    call(v1.keyRequestItem, "/key-requests", { method: "POST", body, workspaceId }),
+  make: (
+    workspaceId: string,
+    requestId: string,
+    body: z.input<typeof v1.newKeyBody>,
+  ): Promise<ApiResult<v1.NewKeyResponse>> =>
+    call(v1.newKeyResponse, `/key-requests/${encodeURIComponent(requestId)}/key`, {
+      method: "POST",
+      body,
+      workspaceId,
+    }),
+  rotate: (workspaceId: string, keyId: string): Promise<ApiResult<v1.NewKeyResponse>> =>
+    call(v1.newKeyResponse, `/keys/${encodeURIComponent(keyId)}/rotate`, {
+      method: "POST",
+      workspaceId,
+    }),
+  revoke: (workspaceId: string, keyId: string): Promise<ApiResult<v1.KeyItem>> =>
+    call(v1.keyItem, `/keys/${encodeURIComponent(keyId)}/revoke`, {
+      method: "POST",
+      workspaceId,
+    }),
+  /** The workspace's agents, to choose which one holds a new key. */
+  agents: (workspaceId: string): Promise<ApiResult<AgentsResponse>> =>
+    call(agentsResponse, "/member/agents", { workspaceId }),
+  webhooks: (workspaceId: string): Promise<ApiResult<v1.WebhookEndpointsResponse>> =>
+    call(v1.webhookEndpointsResponse, "/webhook-endpoints", { workspaceId }),
+  addWebhook: (
+    workspaceId: string,
+    body: z.input<typeof v1.createWebhookEndpointRequest>,
+  ): Promise<ApiResult<v1.CreateWebhookEndpointResponse>> =>
+    call(v1.createWebhookEndpointResponse, "/webhook-endpoints", {
+      method: "POST",
+      body,
+      workspaceId,
+    }),
+  disableWebhook: (workspaceId: string, id: string): Promise<ApiResult<v1.WebhookEndpoint>> =>
+    call(v1.webhookEndpoint, `/webhook-endpoints/${encodeURIComponent(id)}/disable`, {
+      method: "POST",
+      workspaceId,
+    }),
+  deliveries: (workspaceId: string, id: string): Promise<ApiResult<v1.WebhookDeliveriesResponse>> =>
+    call(
+      v1.webhookDeliveriesResponse,
+      `/webhook-endpoints/${encodeURIComponent(id)}/deliveries?limit=10`,
+      { workspaceId },
+    ),
 };
 
 /**

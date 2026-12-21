@@ -1,0 +1,102 @@
+/*
+ * Agents (screen 27). Builds on manage.css. A connected agent's dot breathes;
+ * each rule set slides its arrow forward when pointed at.
+ */
+
+.ag-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ag-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ag-live {
+  animation: ag-breathe 2.4s var(--ease) infinite;
+}
+
+.ag-uses {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ag-use {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+  transition:
+    border-color 160ms var(--ease),
+    background-color 160ms var(--ease);
+}
+
+.ag-use:hover,
+.ag-use:focus-visible {
+  border-color: color-mix(in srgb, var(--text) 30%, transparent);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+
+.ag-use-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ag-use-words .mono {
+  font-size: 13px;
+}
+
+.ag-go {
+  flex: none;
+  transition: transform 200ms var(--ease);
+}
+
+.ag-use:hover .ag-go,
+.ag-use:focus-visible .ag-go {
+  transform: translateX(3px);
+}
+
+.ag-uses-none {
+  margin: 0;
+}
+
+.ag-done {
+  margin: 0;
+  color: var(--muted);
+  animation: mg-appear 240ms var(--ease) both;
+}
+
+@keyframes ag-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--paid) 45%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--paid) 0%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ag-live,
+  .ag-done {
+    animation: none;
+  }
+  .ag-go,
+  .ag-use {
+    transition: none;
+  }
+}

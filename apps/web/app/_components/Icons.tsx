@@ -199,3 +199,25 @@ export function PrintIcon({ className = "" }: { className?: string }) {
     </svg>
   );
 }
+
+/** A key: a round bow and a short bit with two teeth. */
+export function KeyIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <circle cx="8" cy="12" r="4" />
+      <path d="M12 12h9M17.5 12v3M20.5 12v2.5" />
+    </svg>
+  );
+}
+
+/** A webhook: three linked nodes, the way a call goes out and comes back. */
+export function WebhookIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <circle cx="12" cy="6" r="2.5" />
+      <circle cx="5.5" cy="17.5" r="2.5" />
+      <circle cx="18.5" cy="17.5" r="2.5" />
+      <path d="M10.8 8.2 6.7 15.3M13.2 8.2l4.1 7.1M8 17.5h8" />
+    </svg>
+  );
+}

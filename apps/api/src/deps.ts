@@ -94,6 +94,8 @@ import {
   listKeys,
   makeKey,
   revokeKey,
+  listAgents,
+  disconnectAgent,
   rotateKey,
   listBalances,
   listNotices,
@@ -259,6 +261,8 @@ export interface DevelopersRouteDeps {
   readonly make: ReturnType<typeof makeKey>;
   readonly rotate: ReturnType<typeof rotateKey>;
   readonly revoke: ReturnType<typeof revokeKey>;
+  readonly agents: ReturnType<typeof listAgents>;
+  readonly disconnect: ReturnType<typeof disconnectAgent>;
   readonly askPublic: ReturnType<typeof askFromPublicPage>;
 }
 
@@ -555,6 +559,8 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         make: makeKey({ store, minter: nodeKeyMinter }),
         rotate: rotateKey({ store, minter: nodeKeyMinter }),
         revoke: revokeKey(store),
+        agents: listAgents(store),
+        disconnect: disconnectAgent(store),
         askPublic: askFromPublicPage(postgresPublicKeyRequests(db, PUBLIC_REQUEST_SCOPES)),
       };
     })(),

@@ -8,9 +8,9 @@
  *
  * Refuses to start when NODE_ENV is production or on Vercel.
  */
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { supabaseTokenVerifier } from "@ase/adapters";
+import { aesGcmSealer, supabaseTokenVerifier } from "@ase/adapters";
 import { intentResponse } from "@ase/contracts";
 import { freshDatabase, seedWorkspace } from "@ase/db/test-support";
 import { serve } from "@hono/node-server";
@@ -42,12 +42,39 @@ await pg.query("update workspaces set audience = 'founder', onboarded_at = now()
 ]);
 // A third, not yet set up, whose owner renames it and chooses who it's for (unit 42).
 const fresh = await seedWorkspace(pg, "Settings trial");
+// A fourth, set up as a household but with nothing in it yet: no agent, no
+// payee, no limits and no payment, for the first day home (screen 63).
+const firstDay = { workspaceId: randomUUID(), ownerId: randomUUID() };
+await pg.transaction(async (tx) => {
+  await tx.query(
+    `insert into workspaces (id, name, audience, onboarded_at)
+     values ($1, 'First light', 'household', now())`,
+    [firstDay.workspaceId],
+  );
+  await tx.query("insert into auth.users (id) values ($1)", [firstDay.ownerId]);
+  await tx.query(
+    "insert into members (workspace_id, user_id, role, approval_limit_minor) values ($1, $2, 'owner', null)",
+    [firstDay.workspaceId, firstDay.ownerId],
+  );
+});
 // One unread notice for the founder's owner, for the bell and screen 60 (unit 39).
 await pg.query(
   `insert into notifications (workspace_id, user_id, kind, title, body, summary_day)
    values ($1, $2, 'daily_summary', 'Your agent paid 3 bills today',
      'All three were inside your rules.', (now() at time zone 'Africa/Lagos')::date)`,
   [founder.workspaceId, founder.ownerId],
+);
+
+// The developer screens (unit 43): the owner has an email, so they can ask
+// for a key, and one request àṣẹ already approved waits for its key.
+await pg.query("update auth.users set email = 'owner@e2e.test' where id = $1", [ws.ownerId]);
+await pg.query(
+  `insert into key_requests (source, workspace_id, requested_by, email, name, use_case,
+     environment, scopes, status, decided_by, decided_at)
+   select 'app', w.id, $2, 'owner@e2e.test', 'E2E owner', 'Pay our cloud bills', w.kind,
+     array['payments:create', 'receipts:read'], 'approved', $2, now()
+   from workspaces w where w.id = $1`,
+  [ws.workspaceId, ws.ownerId],
 );
 
 const twelve = randomUUID().replace(/-/g, "").slice(0, 12);
@@ -74,6 +101,11 @@ const app = createApp(
   buildDeps(pgliteDatabase(pg), {
     checker: fakeChecker(),
     tokens: supabaseTokenVerifier({ projectUrl, jwtSecret: secret }),
+    // Test addresses are never resolved, and each run seals with a key made now.
+    webhooks: {
+      guard: { check: () => Promise.resolve("ok" as const) },
+      sealer: aesGcmSealer(randomBytes(32).toString("base64")),
+    },
   }),
 );
 
@@ -109,6 +141,7 @@ writeFileSync(
     ownerId: ws.ownerId,
     founderOwnerId: founder.ownerId,
     settingsOwnerId: fresh.ownerId,
+    firstDayOwnerId: firstDay.ownerId,
     workspaceId: ws.workspaceId,
     approveId,
     rejectId,
