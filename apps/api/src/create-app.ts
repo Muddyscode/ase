@@ -3,6 +3,7 @@ import type { HealthResponse } from "@ase/contracts";
 import { Hono } from "hono";
 import type { ApiDeps } from "./deps.js";
 import { fail } from "./http.js";
+import { mountMcp } from "./mcp.js";
 import { requestLogger } from "./request-log.js";
 import { workerRoutes } from "./internal/worker.js";
 import { accountRoutes } from "./v1/account.js";
@@ -89,6 +90,8 @@ export function createApp(
     app.route("/v1", webhookEndpointRoutes(deps));
     app.route("/v1/public", publicDevelopersRoutes(deps, siteKey));
     app.route("/internal/worker", workerRoutes(deps, tickSecret));
+    // After /v1: its tools call those routes in process.
+    mountMcp(app);
   }
 
   app.notFound((c) => fail(c, 404, "not_found", "No such route."));

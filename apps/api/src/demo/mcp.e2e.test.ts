@@ -13,6 +13,7 @@ import { WorkspaceId, instant } from "@ase/domain";
 import { freshDatabase } from "@ase/db/test-support";
 import { createAseMcpServer } from "@ase/mcp";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -387,5 +388,72 @@ describe("refusals through MCP come back with reasons and no card", () => {
     });
     expect(r.isError).toBe(true);
     expect(r.text).toContain("at most 2 decimal places");
+  });
+});
+
+describe("the remote MCP endpoint (ADR 0019, step 1)", () => {
+  const remote = (headers: Record<string, string>, body: unknown, method = "POST") =>
+    demo.app.request("http://ase.test/mcp", {
+      method,
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        ...headers,
+      },
+      ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
+    });
+
+  it("answers an MCP client over HTTP with the agent's key", async () => {
+    const client = new Client({ name: "remote-e2e", version: "0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL("http://ase.test/mcp"), {
+        requestInit: { headers: { authorization: `Bearer ${world.cardKey}` } },
+        fetch: async (url, init) => await demo.app.request(String(url), init),
+      }),
+    );
+    const { tools } = await client.listTools();
+    expect(tools).toHaveLength(6);
+    const r = await call(client, "check_budget");
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("Budget $400.00");
+    await client.close();
+  });
+
+  it("refuses without a key, with a bad key, and with anything but POST", async () => {
+    const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
+    const none = await remote({}, ping);
+    expect(none.status).toBe(401);
+    expect(none.headers.get("www-authenticate")).toContain("Bearer");
+    expect((await remote({ authorization: "Bearer not-a-key" }, ping)).status).toBe(401);
+    const get = await remote({ authorization: `Bearer ${world.cardKey}` }, null, "GET");
+    expect(get.status).toBe(405);
+    expect(get.headers.get("allow")).toBe("POST");
+  });
+
+  it("lets the API refuse a well-formed key it does not know", async () => {
+    const stranger = keyFor("strangeragnt");
+    const res = await remote(
+      { authorization: `Bearer ${stranger}` },
+      {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "check_budget", arguments: {} },
+      },
+    );
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as {
+      result: { isError?: boolean; content: { text: string }[] };
+    };
+    expect(json.result.isError).toBe(true);
+    expect(json.result.content[0]?.text).toContain("unauthorized");
+  });
+
+  it("refuses a body that is too big", async () => {
+    const res = await remote(
+      { authorization: `Bearer ${world.cardKey}` },
+      { jsonrpc: "2.0", id: 3, method: "ping", params: { pad: "x".repeat(70_000) } },
+    );
+    expect(res.status).toBe(413);
   });
 });
