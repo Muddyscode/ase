@@ -1,6 +1,6 @@
 # ADR 0019: Agents connect with OAuth (screen 28)
 
-- Status: Proposed (2026-12-18). Waiting on your pick in section 4.
+- Status: Accepted (2026-12-21). Michael picked (a): our own small OAuth server inside `ase-api`.
 - Builds on: ADR 0012 (the MCP server), ADR 0016 rule 43, ADR 0018
   section 7 item 7.
 - Corrects: ADR 0018 said the consent screen "uses the existing `apps/mcp`
