@@ -485,3 +485,33 @@ export {
   type WebhooksStore,
   type WebhooksTransaction,
 } from "./webhooks/ports";
+export {
+  answerRepeating,
+  changeRepeating,
+  getRepeating,
+  listRepeating,
+  pauseRepeating,
+  resumeRepeating,
+  setDateAmount,
+  setUpRepeating,
+  stopRepeating,
+  type AnswerRepeatingOutcome,
+  type ChangeOutcome,
+  type GetRepeatingOutcome,
+  type ListRepeatingOutcome,
+  type PayeeProblem,
+  type RepeatingDeps,
+  type RepeatingView,
+  type SetDateAmountOutcome,
+  type SetUpOutcome,
+  type StatusOutcome,
+} from "./repeating/repeating";
+export type {
+  DateAmount,
+  RepeatingPayee,
+  RepeatingRecord,
+  RepeatingStore,
+  RepeatingTransaction,
+  StoredTerms,
+  TermsState,
+} from "./repeating/ports";
