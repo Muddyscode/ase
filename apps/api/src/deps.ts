@@ -32,6 +32,7 @@ import {
   postgresDevelopersStore,
   postgresDocumentsStore,
   postgresPublicKeyRequests,
+  postgresBalancesStore,
   postgresNoticesStore,
   postgresPayeesStore,
   postgresRepeatingRunnerStore,
@@ -108,11 +109,13 @@ import {
   listAgents,
   disconnectAgent,
   rotateKey,
+  listBalances,
   listNotices,
   listWorkspaceInvoices,
   markNoticesRead,
   getNoticePreferences,
   setNoticePreferences,
+  typeBalance,
   addWorkspacePayee,
   changeWorkspacePayee,
   verifyIntentReceipt,
@@ -212,6 +215,8 @@ export interface ApiDeps {
   /** Repeating payments (migration 0042). */
   readonly repeating: RepeatingRouteDeps;
   readonly notices: NoticesDeps;
+  /** Typed balances for runway (unit 45). */
+  readonly balances: BalancesDeps;
   readonly billing: BillingDeps;
   readonly developers: DevelopersRouteDeps;
   readonly documents: DocumentsDeps;
@@ -244,6 +249,11 @@ export interface PaymentsDeps {
   /** The homes' figures (unit 38). */
   readonly summary: ReturnType<typeof summarisePayments>;
   readonly verify: (member: Member, intentId: string) => ReturnType<typeof verifyIntentReceipt>;
+}
+
+export interface BalancesDeps {
+  readonly list: ReturnType<typeof listBalances>;
+  readonly type: ReturnType<typeof typeBalance>;
 }
 
 export interface NoticesDeps {
@@ -547,6 +557,10 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         add: addWorkspacePayee({ store, clock, nameCheck }),
         change: changeWorkspacePayee({ store, clock, nameCheck }),
       };
+    })(),
+    balances: (() => {
+      const store = postgresBalancesStore(db);
+      return { list: listBalances(store, clock), type: typeBalance(store, clock) };
     })(),
     repeating: (() => {
       const r = { store: postgresRepeatingStore(db), clock };
