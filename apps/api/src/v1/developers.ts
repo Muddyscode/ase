@@ -9,7 +9,7 @@
  * keys get 403 on all of it. The public form needs no sign-in and is
  * limited per address and hour.
  */
-import type { KeyRecord, KeyRequestRecord, NewKeyOutcome } from "@ase/application";
+import type { AgentView, KeyRecord, KeyRequestRecord, NewKeyOutcome } from "@ase/application";
 import { v1 } from "@ase/contracts";
 import { instant } from "@ase/domain";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
@@ -18,6 +18,7 @@ import { bearsAgentKey, memberAuth, type MemberEnv } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { fail } from "../http.js";
 import { readBody } from "./body.js";
+import { sameSecret } from "../same-secret.js";
 
 const CURSOR = /^(\d{1,15})_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 const KEYS_ONLY = "Only owners and developers work with keys.";
@@ -43,6 +44,15 @@ export const keyWire = (k: KeyRecord): v1.KeyItem => ({
   revokedAt: iso(k.revokedAt),
 });
 
+export const agentWire = (a: AgentView): v1.AgentItem => ({
+  id: a.agent.id,
+  name: a.agent.name,
+  status: a.agent.status,
+  activeKeys: a.activeKeys,
+  lastUsedAt: iso(a.lastUsedAt),
+  createdAt: new Date(a.agent.createdAt).toISOString(),
+});
+
 export const keyRequestWire = (r: KeyRequestRecord): v1.KeyRequestItem => ({
   id: r.id,
   purpose: r.purpose,
@@ -56,13 +66,35 @@ export const keyRequestWire = (r: KeyRequestRecord): v1.KeyRequestItem => ({
   keyId: r.keyId,
 });
 
+/** Headers the Àṣẹ website sends when it asks on a visitor's behalf (unit 51). */
+export const SITE_KEY_HEADER = "x-ase-site-key";
+export const VISITOR_HEADER = "x-ase-visitor";
+/** An IPv4 or IPv6 address, loosely: digits, hex letters, dots and colons. */
+const ADDRESS = /^[0-9a-fA-F.:]{2,45}$/;
+
 /**
  * The caller's address, hashed. On Vercel, x-forwarded-for starts with the
- * address Vercel saw, not one the caller wrote (assumption, unit 26).
+ * address Vercel saw, not one the caller wrote (assumption, unit 26). The
+ * website's server calls from Vercel's own addresses, so it names the
+ * visitor in x-ase-visitor; that is believed only with the shared site key,
+ * or every visitor to the website would share one limit (unit 51).
  */
-const addressHash = (c: Context): string => {
-  const first = (c.req.header("x-forwarded-for") ?? "").split(",")[0]?.trim() ?? "";
-  const address = first !== "" ? first : (c.req.header("x-real-ip") ?? "unknown");
+const addressHash = (c: Context, siteKey: string | null): string => {
+  let address: string | null = null;
+  const given = c.req.header(SITE_KEY_HEADER);
+  if (
+    siteKey !== null &&
+    siteKey.length >= 32 &&
+    given !== undefined &&
+    sameSecret(given, siteKey)
+  ) {
+    const visitor = c.req.header(VISITOR_HEADER)?.trim() ?? "";
+    if (ADDRESS.test(visitor)) address = `site:${visitor}`;
+  }
+  if (address === null) {
+    const first = (c.req.header("x-forwarded-for") ?? "").split(",")[0]?.trim() ?? "";
+    address = first !== "" ? first : (c.req.header("x-real-ip") ?? "unknown");
+  }
   return createHash("sha256").update(address, "utf8").digest("hex");
 };
 
@@ -100,7 +132,14 @@ export function developersRoutes(deps: ApiDeps): Hono<MemberEnv> {
     }
     return memberAuth(deps)(c, next);
   };
-  for (const path of ["/keys", "/keys/*", "/key-requests", "/key-requests/*"]) {
+  for (const path of [
+    "/keys",
+    "/keys/*",
+    "/key-requests",
+    "/key-requests/*",
+    "/agents",
+    "/agents/*",
+  ]) {
     app.use(path, people);
   }
 
@@ -108,6 +147,26 @@ export function developersRoutes(deps: ApiDeps): Hono<MemberEnv> {
     const out = await deps.developers.keys(c.get("member"));
     if (out.kind === "forbidden") return fail(c, 403, "forbidden", KEYS_ONLY);
     return c.json<v1.KeysResponse>({ items: out.keys.map(keyWire) });
+  });
+
+  app.get("/agents", async (c) => {
+    const out = await deps.developers.agents(c.get("member"));
+    if (out.kind === "forbidden") {
+      return fail(c, 403, "forbidden", "Developers see agents through their keys.");
+    }
+    return c.json<v1.AgentsResponse>({ items: out.agents.map(agentWire) });
+  });
+
+  app.post("/agents/:id/disconnect", async (c) => {
+    const out = await deps.developers.disconnect(c.get("member"), c.req.param("id"));
+    switch (out.kind) {
+      case "forbidden":
+        return fail(c, 403, "forbidden", "Only owners disconnect an agent.");
+      case "not_found":
+        return fail(c, 404, "not_found", "No such agent in this workspace.");
+      case "disconnected":
+        return c.json<v1.AgentItem>(agentWire(out.agent));
+    }
   });
 
   app.post("/keys/:id/rotate", async (c) =>
@@ -183,18 +242,21 @@ export function developersRoutes(deps: ApiDeps): Hono<MemberEnv> {
 }
 
 /** The public Developers page form: no sign-in, so no workspace either. */
-export function publicDevelopersRoutes(deps: ApiDeps): Hono {
+export function publicDevelopersRoutes(deps: ApiDeps, siteKey: string | null = null): Hono {
   const app = new Hono();
   app.post("/key-requests", async (c) => {
     c.header("Cache-Control", "no-store");
     const body = await readBody(c, v1.publicKeyRequestBody);
     if (!body.ok) return body.response;
     const b = body.value;
-    const out = await deps.developers.askPublic(addressHash(c), {
+    const out = await deps.developers.askPublic(addressHash(c, siteKey), {
       name: b.name.trim(),
       email: b.email,
       company: b.company === undefined ? null : b.company.trim(),
       purpose: b.purpose.trim(),
+      framework: b.framework.trim(),
+      monthlyPayments: b.monthlyPayments,
+      callbackUrl: b.callbackUrl ?? null,
     });
     if (out.kind === "rate_limited") {
       c.header("Retry-After", "3600");

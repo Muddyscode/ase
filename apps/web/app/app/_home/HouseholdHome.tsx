@@ -5,6 +5,7 @@ import { canApprove, canSeePayees, type HomeProps } from "./Home";
 import { count, payments, stageOf, totals, windowWords } from "./format";
 import { Quiet, Section, StageBar } from "./Parts";
 import { byNext, isLive } from "../repeating/words";
+import { RunwayCard } from "./RunwayCard";
 import { ApprovalRow, PayeeRow, PaymentRow, RepeatingRow } from "./rows";
 
 /**
@@ -131,6 +132,12 @@ export async function HouseholdHome({ workspace, role, nowMs }: HomeProps) {
           )}
         </Section>
       )}
+      <RunwayCard
+        workspaceId={workspace.id}
+        role={role}
+        index={4}
+        title="How long the money lasts"
+      />
     </div>
   );
 }

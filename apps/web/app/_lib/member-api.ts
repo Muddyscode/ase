@@ -336,6 +336,15 @@ export const workspaceApi = {
     body: z.input<typeof v1.putLadderRequest>,
   ): Promise<ApiResult<v1.Ladder>> =>
     call(v1.ladder, "/ladder", { method: "PUT", body, workspaceId }),
+  /** Screen 27: the workspace's agents, with live keys and last use. Not developers. */
+  connectedAgents: (workspaceId: string): Promise<ApiResult<v1.AgentsResponse>> =>
+    call(v1.agentsResponse, "/agents", { workspaceId }),
+  /** Owners only: stops every key the agent holds, at once. */
+  disconnectAgent: (workspaceId: string, agentId: string): Promise<ApiResult<v1.AgentItem>> =>
+    call(v1.agentItem, `/agents/${encodeURIComponent(agentId)}/disconnect`, {
+      method: "POST",
+      workspaceId,
+    }),
   /** Screens 25 and 26: each agent's rule set per currency. Not developers. */
   mandates: (workspaceId: string): Promise<ApiResult<v1.MandatesResponse>> =>
     call(v1.mandatesResponse, "/mandates", { workspaceId }),
@@ -379,6 +388,14 @@ export const workspaceApi = {
     call(v1.pauseState, "/workspace/pause", { method: "POST", body: { for: until }, workspaceId }),
   resume: (workspaceId: string): Promise<ApiResult<WorkspaceResponse["pause"]>> =>
     call(v1.pauseState, "/workspace/resume", { method: "POST", workspaceId }),
+  /** Runway: the newest typed balance per currency and how long it lasts (unit 45). */
+  balances: (workspaceId: string): Promise<ApiResult<v1.BalancesResponse>> =>
+    call(v1.balancesResponse, "/balances", { workspaceId }),
+  typeBalance: (
+    workspaceId: string,
+    body: v1.TypeBalanceRequest,
+  ): Promise<ApiResult<v1.BalanceItem>> =>
+    call(v1.balanceItem, "/balances", { method: "POST", body, workspaceId }),
   /** Screen 60: this person's notices, newest first, and how many are unread. */
   notifications: (workspaceId: string, limit = 50): Promise<ApiResult<v1.NotificationsResponse>> =>
     call(v1.notificationsResponse, `/notifications?limit=${limit}`, { workspaceId }),

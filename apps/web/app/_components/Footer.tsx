@@ -50,7 +50,7 @@ export function Footer({ close = true }: { close?: boolean }) {
           <Seal closed className="close-seal" />
           <h2>Give it the authority. Go to bed.</h2>
           <div className="actions">
-            <Button href="/sign-in">Get sandbox access</Button>
+            <Button href="/sign-up">Get sandbox access</Button>
           </div>
         </div>
       )}

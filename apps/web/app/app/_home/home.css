@@ -353,3 +353,493 @@
     transition: none;
   }
 }
+
+/* The first day (screen 63). The steps rise in like the panels; a finished
+   step's tick draws itself, the next one carries the only primary button,
+   and the ring fills to its share once. */
+
+.fd-hero {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.fd-hero-text {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 52ch;
+}
+
+.fd-ring {
+  flex: none;
+  width: 120px;
+  height: 120px;
+}
+
+.fd-ring-track,
+.fd-ring-fill {
+  fill: none;
+  stroke-width: 8;
+}
+
+.fd-ring-track {
+  stroke: var(--line);
+}
+
+.fd-ring-fill {
+  stroke: var(--paid);
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: 60px 60px;
+  animation: fd-fill 900ms var(--ease) 200ms both;
+}
+
+.fd-ring-num {
+  fill: var(--text);
+  font-size: 26px;
+  font-weight: 500;
+}
+
+.fd-ring-words {
+  fill: var(--muted);
+  font-size: 13px;
+}
+
+.fd-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fd-step {
+  display: grid;
+  grid-template-columns: 32px 1fr auto;
+  grid-template-areas:
+    "mark body state"
+    "mark body link";
+  align-items: center;
+  gap: 4px 16px;
+  padding: 16px 20px;
+  background: var(--surface);
+  border: 1px solid transparent;
+  border-radius: 14px;
+  animation: hm-rise 280ms var(--ease) both;
+  transition:
+    border-color 200ms var(--ease),
+    transform 200ms var(--ease);
+}
+
+.fd-step--next {
+  border-color: color-mix(in srgb, var(--brass) 55%, transparent);
+}
+
+.fd-step:hover {
+  transform: translateY(-1px);
+}
+
+.fd-mark {
+  grid-area: mark;
+  width: 32px;
+  height: 32px;
+  align-self: start;
+}
+
+.fd-mark-ring {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+
+.fd-step--next .fd-mark-ring {
+  stroke: var(--brass);
+  stroke-dasharray: 8 4;
+  animation: fd-turn 12s linear infinite;
+  transform-origin: 16px 16px;
+}
+
+.fd-step--done .fd-mark-ring {
+  stroke: var(--paid);
+}
+
+.fd-mark-tick {
+  fill: none;
+  stroke: var(--paid);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 100;
+  animation: fd-tick 420ms var(--ease) 300ms both;
+}
+
+.fd-mark-num {
+  fill: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.fd-step--next .fd-mark-num {
+  fill: var(--text);
+}
+
+.fd-step-body {
+  grid-area: body;
+  min-width: 0;
+}
+
+.fd-step-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fd-step--done .fd-step-title {
+  color: var(--muted);
+}
+
+.fd-optional {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
+.fd-step-detail {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.fd-step-state {
+  grid-area: state;
+  margin: 0;
+  justify-self: end;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.fd-step--done .fd-step-state {
+  color: var(--paid);
+}
+
+.fd-step-link {
+  grid-area: link;
+  justify-self: end;
+}
+
+.fd-then {
+  gap: 12px;
+}
+
+@keyframes fd-fill {
+  from {
+    stroke-dasharray: 0 100;
+  }
+}
+
+@keyframes fd-tick {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes fd-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 640px) {
+  .fd-hero {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+  }
+
+  .fd-ring {
+    width: 88px;
+    height: 88px;
+  }
+
+  .fd-step {
+    grid-template-columns: 32px 1fr;
+    grid-template-areas:
+      "mark body"
+      "mark state"
+      "mark link";
+    padding: 16px;
+  }
+
+  .fd-step-state,
+  .fd-step-link {
+    justify-self: start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fd-step,
+  .fd-ring-fill,
+  .fd-mark-tick,
+  .fd-step--next .fd-mark-ring {
+    animation: none;
+  }
+
+  .fd-mark-tick {
+    stroke-dashoffset: 0;
+  }
+
+  .fd-step {
+    transition: none;
+  }
+
+  .fd-step:hover {
+    transform: none;
+  }
+}
+
+/* Runway from a typed balance (unit 45). The arc fills once, as far as a
+   year; reduced motion shows it full at once. */
+
+.hm-runway-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.hm-runway {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+
+.hm-runway-gauge {
+  flex: none;
+  width: 96px;
+  height: 52px;
+  overflow: visible;
+}
+
+.hm-runway-track,
+.hm-runway-fill {
+  fill: none;
+  stroke-width: 8;
+  stroke-linecap: round;
+}
+
+.hm-runway-track {
+  stroke: var(--line);
+}
+
+.hm-runway-fill {
+  stroke: var(--paid);
+  animation: hm-runway-fill 900ms var(--ease) 200ms both;
+}
+
+@keyframes hm-runway-fill {
+  from {
+    stroke-dasharray: 0 100;
+  }
+}
+
+.hm-runway-words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.hm-runway-words p {
+  margin: 0;
+}
+
+.hm-runway-figure {
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.hm-runway-of,
+.hm-runway-none {
+  color: var(--muted);
+  font-size: 17px;
+  font-weight: 400;
+}
+
+.hm-runway-detail {
+  font-size: 15px;
+}
+
+.hm-runway-when {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.hm-runway-when--stale {
+  color: var(--vermilion);
+}
+
+.hm-runway-form {
+  margin-top: 16px;
+}
+
+.hm-runway-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: hm-rise 240ms var(--ease) both;
+}
+
+.hm-runway-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.hm-runway-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 140px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.hm-runway-field--grow {
+  flex: 3 1 220px;
+}
+
+.hm-runway-field input,
+.hm-runway-field select {
+  min-height: 48px;
+  font: inherit;
+  font-size: 17px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 14px;
+  outline: none;
+  transition:
+    border-color 160ms var(--ease),
+    box-shadow 160ms var(--ease);
+}
+
+.hm-runway-field input:focus-visible,
+.hm-runway-field select:focus-visible {
+  border-color: var(--text);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.hm-runway-field input[aria-invalid="true"] {
+  border-color: var(--vermilion);
+}
+
+.hm-runway-hint {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.hm-runway-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.hm-runway-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  font-size: 15px;
+  color: var(--brass, var(--text));
+  background: none;
+  border: 0;
+  padding: 8px 0;
+  cursor: pointer;
+}
+
+.hm-runway-open-icon {
+  width: 16px;
+  height: 16px;
+  transition: transform 200ms var(--spring, var(--ease));
+}
+
+.hm-runway-open:hover .hm-runway-open-icon {
+  transform: rotate(90deg);
+}
+
+.hm-runway-open:focus-visible {
+  outline: 2px solid var(--brass, var(--text));
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.hm-runway-saved {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+  font-size: 15px;
+  animation: hm-rise 240ms var(--ease) both;
+}
+
+.hm-runway-saved-mark {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--paid);
+  color: var(--bg);
+}
+
+.hm-runway-saved-mark svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.4;
+}
+
+.hm-runway-saved-mark path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: hm-runway-tick 320ms var(--ease) 120ms forwards;
+}
+
+@keyframes hm-runway-tick {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-runway-fill,
+  .hm-runway-fields,
+  .hm-runway-saved {
+    animation: none;
+  }
+  .hm-runway-saved-mark path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .hm-runway-open-icon {
+    transition: none;
+  }
+}

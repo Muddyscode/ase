@@ -32,6 +32,7 @@ import {
   postgresDevelopersStore,
   postgresDocumentsStore,
   postgresPublicKeyRequests,
+  postgresBalancesStore,
   postgresNoticesStore,
   postgresPayeesStore,
   postgresRepeatingRunnerStore,
@@ -105,12 +106,16 @@ import {
   listKeys,
   makeKey,
   revokeKey,
+  listAgents,
+  disconnectAgent,
   rotateKey,
+  listBalances,
   listNotices,
   listWorkspaceInvoices,
   markNoticesRead,
   getNoticePreferences,
   setNoticePreferences,
+  typeBalance,
   addWorkspacePayee,
   changeWorkspacePayee,
   verifyIntentReceipt,
@@ -210,6 +215,8 @@ export interface ApiDeps {
   /** Repeating payments (migration 0042). */
   readonly repeating: RepeatingRouteDeps;
   readonly notices: NoticesDeps;
+  /** Typed balances for runway (unit 45). */
+  readonly balances: BalancesDeps;
   readonly billing: BillingDeps;
   readonly developers: DevelopersRouteDeps;
   readonly documents: DocumentsDeps;
@@ -244,6 +251,11 @@ export interface PaymentsDeps {
   readonly verify: (member: Member, intentId: string) => ReturnType<typeof verifyIntentReceipt>;
 }
 
+export interface BalancesDeps {
+  readonly list: ReturnType<typeof listBalances>;
+  readonly type: ReturnType<typeof typeBalance>;
+}
+
 export interface NoticesDeps {
   readonly list: ReturnType<typeof listNotices>;
   readonly markRead: ReturnType<typeof markNoticesRead>;
@@ -264,6 +276,8 @@ export interface DevelopersRouteDeps {
   readonly make: ReturnType<typeof makeKey>;
   readonly rotate: ReturnType<typeof rotateKey>;
   readonly revoke: ReturnType<typeof revokeKey>;
+  readonly agents: ReturnType<typeof listAgents>;
+  readonly disconnect: ReturnType<typeof disconnectAgent>;
   readonly askPublic: ReturnType<typeof askFromPublicPage>;
 }
 
@@ -544,6 +558,10 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         change: changeWorkspacePayee({ store, clock, nameCheck }),
       };
     })(),
+    balances: (() => {
+      const store = postgresBalancesStore(db);
+      return { list: listBalances(store, clock), type: typeBalance(store, clock) };
+    })(),
     repeating: (() => {
       const r = { store: postgresRepeatingStore(db), clock };
       return {
@@ -598,6 +616,8 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         make: makeKey({ store, minter: nodeKeyMinter }),
         rotate: rotateKey({ store, minter: nodeKeyMinter }),
         revoke: revokeKey(store),
+        agents: listAgents(store),
+        disconnect: disconnectAgent(store),
         askPublic: askFromPublicPage(postgresPublicKeyRequests(db, PUBLIC_REQUEST_SCOPES)),
       };
     })(),

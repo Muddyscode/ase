@@ -299,6 +299,26 @@ export type {
   PayeesTransaction,
 } from "./payees/ports";
 export {
+  BALANCE_MAX_MINOR,
+  BALANCE_STALE_DAYS,
+  RUNWAY_MONTH_DAYS,
+  RUNWAY_WINDOW_DAYS,
+  listBalances,
+  runwayFor,
+  typeBalance,
+  type BalanceView,
+  type ListBalancesOutcome,
+  type Runway,
+  type TypeBalanceOutcome,
+} from "./balances/balances";
+export type {
+  BalanceCurrency,
+  BalancesStore,
+  BalancesTransaction,
+  RecentSpend,
+  TypedBalanceRecord,
+} from "./balances/ports";
+export {
   MARK_READ_MAX,
   NOTICES_PAGE_MAX,
   getNoticePreferences,
@@ -325,11 +345,14 @@ export {
   PUBLIC_REQUEST_SCOPES,
   askForKey,
   askFromPublicPage,
+  disconnectAgent,
+  listAgents,
   listKeyRequests,
   listKeys,
   makeKey,
   revokeKey,
   rotateKey,
+  type AgentView,
   type DevelopersDeps,
   type KeyRequestInput,
   type NewKeyOutcome,
@@ -339,6 +362,7 @@ export {
   KEY_REQUEST_SOURCES,
   KEY_REQUEST_STATES,
   KEY_SCOPES,
+  type AgentRecord,
   type AppKeyRequest,
   type DevelopersStore,
   type DevelopersTransaction,
@@ -351,6 +375,8 @@ export {
   type KeyRequestState,
   type KeyScope,
   type KeyWrite,
+  type MonthlyPayments,
+  MONTHLY_PAYMENT_BANDS,
   type PublicKeyRequest,
   type PublicKeyRequests,
 } from "./developers/ports";

@@ -38,14 +38,17 @@ export default function DevelopersPage() {
           <div className="stack rise">
             <h2>Quick start</h2>
             <ol className="plain-steps">
-              <li>Get sandbox access and sign in.</li>
+              <li>Request API access. A person reads it, and you get a sandbox.</li>
               <li>Make an agent key on the Developers page in your dashboard. It is shown once.</li>
               <li>Add the Àṣẹ MCP server to your client with that key, as in the config here.</li>
               <li>Save a payee, then ask your agent to pay it.</li>
             </ol>
-            <Button href="/docs" variant="secondary">
-              Read the API reference
-            </Button>
+            <div className="dev-actions">
+              <Button href="/developers/request">Request API access</Button>
+              <Button href="/docs" variant="secondary">
+                Read the API reference
+              </Button>
+            </div>
           </div>
           <DevTabs />
         </div>

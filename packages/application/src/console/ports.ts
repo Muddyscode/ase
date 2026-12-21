@@ -10,6 +10,7 @@ import type {
   KeyRequestSource,
   KeyRequestState,
   KeyScope,
+  MonthlyPayments,
 } from "../developers/ports";
 import type { Audience } from "../workspace/ports";
 
@@ -50,6 +51,10 @@ export interface ConsoleKeyRequest {
   readonly decidedAt: Instant | null;
   readonly decisionNote: string | null;
   readonly keyId: string | null;
+  /** The public page's answers (0044); null for requests asked in a workspace. */
+  readonly framework: string | null;
+  readonly monthlyPayments: MonthlyPayments | null;
+  readonly callbackUrl: string | null;
 }
 
 export interface ConsolePlan {
