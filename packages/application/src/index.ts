@@ -10,6 +10,7 @@ export {
 } from "./intents/authenticate-agent";
 export {
   InvalidSubmitCommandError,
+  previewSpend,
   submitSpendIntent,
   type SubmitCommand,
   type SubmitDeps,
@@ -524,6 +525,7 @@ export {
   changeRepeating,
   getRepeating,
   listRepeating,
+  passRepeatingDate,
   pauseRepeating,
   resumeRepeating,
   setDateAmount,
@@ -533,6 +535,7 @@ export {
   type ChangeOutcome,
   type GetRepeatingOutcome,
   type ListRepeatingOutcome,
+  type PassDateOutcome,
   type PayeeProblem,
   type RepeatingDeps,
   type RepeatingView,
@@ -542,6 +545,7 @@ export {
 } from "./repeating/repeating";
 export type {
   DateAmount,
+  LimitCheck,
   RepeatingPayee,
   RepeatingRecord,
   RepeatingStore,
@@ -565,8 +569,10 @@ export {
   RUNNER_ERROR_BACKOFF_MS,
   RUNNER_LEASE_MS,
   dayWords,
+  limitWords,
   nairaWords,
   runRepeating,
+  type CheckSeen,
   type RunnerDeps,
   type RunnerReport,
 } from "./repeating/runner";

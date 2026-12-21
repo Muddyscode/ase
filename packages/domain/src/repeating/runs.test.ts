@@ -7,6 +7,7 @@ import {
   afterAttempt,
   attemptKey,
   attemptOutcome,
+  heldStep,
   isFinalRun,
   lagosTime,
   nextRunStep,
@@ -44,28 +45,20 @@ describe("lagosTime", () => {
 });
 
 describe("nextRunStep", () => {
-  it("waits until the reminder time the day before", () => {
-    expect(nextRunStep(monthly, 0, null, at("2026-12-18T12:00:00Z"))).toEqual({
+  it("waits until 09:00 three days before, then plans the date (unit 61, rule 1)", () => {
+    expect(nextRunStep(monthly, 0, null, at("2026-12-16T12:00:00Z"))).toEqual({
       kind: "wait",
-      at: lagosTime("2026-12-19", PAY_HOUR),
+      at: lagosTime("2026-12-17", PAY_HOUR),
     });
-  });
-
-  it("reminds from 09:00 the day before", () => {
-    expect(nextRunStep(monthly, 0, null, at("2026-12-19T08:00:00Z"))).toEqual({
-      kind: "remind",
+    expect(nextRunStep(monthly, 0, null, at("2026-12-17T08:00:00Z"))).toEqual({
+      kind: "plan",
       due: "2026-12-20",
-      payAt: lagosTime("2026-12-20", PAY_HOUR),
     });
   });
 
-  it("pays from 09:00 on the day, and waits before then", () => {
+  it("plans a date at once when it is nearer than three days", () => {
     expect(nextRunStep(monthly, 0, null, at("2026-12-20T07:59:00Z"))).toEqual({
-      kind: "wait",
-      at: lagosTime("2026-12-20", PAY_HOUR),
-    });
-    expect(nextRunStep(monthly, 0, null, at("2026-12-20T10:00:00Z"))).toEqual({
-      kind: "pay",
+      kind: "plan",
       due: "2026-12-20",
     });
   });
@@ -74,14 +67,14 @@ describe("nextRunStep", () => {
     // The 20 December date was handled; the next is 20 January.
     expect(nextRunStep(monthly, 1, "2026-12-20", at("2026-12-20T10:00:00Z"))).toEqual({
       kind: "wait",
-      at: lagosTime("2027-01-19", PAY_HOUR),
+      at: lagosTime("2027-01-17", PAY_HOUR),
     });
   });
 
   it("skips a date whose day passed with no row, and never adds it to the next (rule 8)", () => {
     // Down from 19 to 22 December: the 20th is gone, the next is 20 January.
     const step = nextRunStep(monthly, 0, null, at("2026-12-22T10:00:00Z"));
-    expect(step).toEqual({ kind: "wait", at: lagosTime("2027-01-19", PAY_HOUR) });
+    expect(step).toEqual({ kind: "wait", at: lagosTime("2027-01-17", PAY_HOUR) });
   });
 
   it("ends once the schedule has no more dates", () => {
@@ -108,7 +101,7 @@ describe("nextRunStep", () => {
               ? null
               : lagosDay(instant(at("2026-12-01T12:00:00Z") + lastOffset * 86_400_000));
           const step = nextRunStep(monthly, 0, lastDue, now);
-          if (step.kind === "pay" || step.kind === "remind") {
+          if (step.kind === "plan") {
             expect(step.due >= lagosDay(now)).toBe(true);
             if (lastDue !== null) expect(step.due > lastDue).toBe(true);
           }
@@ -120,13 +113,36 @@ describe("nextRunStep", () => {
 });
 
 describe("upcomingStep", () => {
-  it("pays from 09:00 on the day, waits before, skips after", () => {
-    expect(upcomingStep("2026-12-20", at("2026-12-20T07:00:00Z"))).toEqual({
+  it("reminds from 09:00 the day before, pays from 09:00 on the day, skips after", () => {
+    expect(upcomingStep("2026-12-20", at("2026-12-18T12:00:00Z"), false)).toEqual({
+      kind: "wait",
+      at: lagosTime("2026-12-19", PAY_HOUR),
+    });
+    expect(upcomingStep("2026-12-20", at("2026-12-19T08:00:00Z"), false)).toEqual({
+      kind: "remind",
+    });
+    expect(upcomingStep("2026-12-20", at("2026-12-19T08:00:00Z"), true)).toEqual({
       kind: "wait",
       at: lagosTime("2026-12-20", PAY_HOUR),
     });
-    expect(upcomingStep("2026-12-20", at("2026-12-20T09:00:00Z"))).toEqual({ kind: "pay" });
-    expect(upcomingStep("2026-12-20", at("2026-12-21T09:00:00Z"))).toEqual({ kind: "skip" });
+    expect(upcomingStep("2026-12-20", at("2026-12-20T09:00:00Z"), false)).toEqual({ kind: "pay" });
+    expect(upcomingStep("2026-12-20", at("2026-12-21T09:00:00Z"), true)).toEqual({ kind: "skip" });
+  });
+});
+
+describe("heldStep (unit 61)", () => {
+  const since = at("2026-12-20T08:00:00Z");
+  it("looks again every 4 hours and declines after 72", () => {
+    expect(heldStep(since, since, at("2026-12-20T10:00:00Z"))).toEqual({
+      kind: "wait",
+      at: at("2026-12-20T12:00:00Z"),
+    });
+    expect(heldStep(since, since, at("2026-12-20T12:00:00Z"))).toEqual({ kind: "recheck" });
+    expect(heldStep(since, at("2026-12-23T06:00:00Z"), at("2026-12-23T07:00:00Z"))).toEqual({
+      kind: "wait",
+      at: at("2026-12-23T08:00:00Z"),
+    });
+    expect(heldStep(since, since, at("2026-12-23T08:00:00Z"))).toEqual({ kind: "decline" });
   });
 });
 

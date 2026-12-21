@@ -127,7 +127,7 @@ export async function setUpRepeating(
 
 export type MoveResult = { readonly ok: true } | { readonly ok: false; readonly message: string };
 
-type Move = "approve" | "decline" | "pause" | "resume" | "stop" | "confirm";
+type Move = "approve" | "decline" | "pause" | "resume" | "stop" | "confirm" | "pass";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -140,9 +140,11 @@ export async function moveRepeating(id: string, move: Move): Promise<MoveResult>
   const r =
     move === "approve" || move === "decline"
       ? await workspaceApi.answerRepeating(ws, id, move)
-      : move === "confirm"
-        ? await workspaceApi.moveRepeating(ws, id, "resume", true)
-        : await workspaceApi.moveRepeating(ws, id, move);
+      : move === "pass"
+        ? await workspaceApi.passRepeatingLimit(ws, id)
+        : move === "confirm"
+          ? await workspaceApi.moveRepeating(ws, id, "resume", true)
+          : await workspaceApi.moveRepeating(ws, id, move);
   if (!r.ok) return { ok: false, message: r.message };
   revalidatePath("/app/repeating");
   revalidatePath("/app");

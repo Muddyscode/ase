@@ -20,7 +20,7 @@ import type {
   StoredTerms,
   TermsState,
 } from "@ase/application";
-import { AgentId, WorkspaceId } from "@ase/domain";
+import { AgentId, WorkspaceId, isPassableLimit, type PassableLimit } from "@ase/domain";
 import type {
   AmountKind,
   GivenAnswer,
@@ -328,6 +328,53 @@ function transaction(sql: Sql, workspaceId: string): RepeatingTransaction {
         setAt: toInstant(r.created_at),
       }));
     },
+
+    async limitCheck(repeatingId) {
+      const rows = await sql.query<{
+        id: string;
+        due_on: LocalDay;
+        state: "upcoming" | "held";
+        limits_stopping: string[];
+        pass_limits: string[] | null;
+        pass_by: string | null;
+        held_ms: string | null;
+      }>(
+        `select r.id::text, ${day("r.due_on")} as due_on, r.state, r.limits_stopping,
+                r.pass_limits, r.pass_by::text,
+                case when r.held_since is null then null else ${ms("r.held_since")} end as held_ms
+         from public.repeating_payment_runs r
+         where r.workspace_id = $1 and r.repeating_id = $2
+           and r.state in ('upcoming', 'held') and cardinality(r.limits_stopping) > 0
+         order by r.due_on limit 1`,
+        [workspaceId, repeatingId],
+      );
+      const r = rows[0];
+      if (r === undefined) return null;
+      return {
+        runId: r.id,
+        dueOn: r.due_on,
+        state: r.state,
+        limits: r.limits_stopping.filter(isPassableLimit),
+        passed: (r.pass_limits ?? []).filter(isPassableLimit),
+        passedBy: r.pass_by,
+        heldSince: r.held_ms === null ? null : toInstant(r.held_ms),
+      };
+    },
+
+    async passDate(userId, runId) {
+      try {
+        const rows = await sql.query<{ passed: string[] }>(
+          "select app.pass_repeating_date($1, $2) as passed",
+          [userId, runId],
+        );
+        return { kind: "passed", limits: (rows[0]?.passed ?? []).filter(isPassableLimit) };
+      } catch (e) {
+        const code = (e as { code?: unknown }).code;
+        if (code === "42501") return { kind: "not_owner" };
+        if (code === "P0001" || code === "P0002") return { kind: "not_open" };
+        throw e;
+      }
+    },
   };
 }
 
@@ -360,7 +407,19 @@ interface OpenRunRow {
   intent_id: string | null;
   intent_status: string | null;
   failure_code: string | null;
+  intent_checks: { rule?: unknown; outcome?: unknown; code?: unknown }[] | null;
+  reminded_ms: string | null;
+  held_ms: string | null;
+  held_notice_ms: string | null;
+  limits_stopping: string[] | null;
+  pass_limits: string[] | null;
+  pass_by: string | null;
 }
+
+const passable = (v: readonly string[] | null): PassableLimit[] =>
+  (v ?? []).filter(isPassableLimit);
+
+const maybe = (v: string | null) => (v === null ? null : toInstant(v));
 
 function runnerTransaction(sql: Sql, workspaceId: string): RunnerTransaction {
   const base = transaction(sql, workspaceId);
@@ -388,7 +447,14 @@ function runnerTransaction(sql: Sql, workspaceId: string): RunnerTransaction {
                 t.id::text as terms_id, t.rail, t.payee_id::text, t.amount_kind,
                 t.amount_minor::text as terms_amount_minor, t.ceiling_minor::text,
                 t.proposed_by::text,
-                i.id::text as intent_id, i.status as intent_status, f.code as failure_code
+                i.id::text as intent_id, i.status as intent_status, f.code as failure_code,
+                d.checks as intent_checks,
+                case when r.reminded_at is null then null else ${ms("r.reminded_at")} end
+                  as reminded_ms,
+                case when r.held_since is null then null else ${ms("r.held_since")} end as held_ms,
+                case when r.held_notice_at is null then null else ${ms("r.held_notice_at")} end
+                  as held_notice_ms,
+                r.limits_stopping, r.pass_limits, r.pass_by::text
          from public.repeating_payment_runs r
          join public.repeating_payment_terms t
            on t.workspace_id = r.workspace_id and t.id = r.terms_id
@@ -401,8 +467,12 @@ function runnerTransaction(sql: Sql, workspaceId: string): RunnerTransaction {
            on i.workspace_id = r.workspace_id and i.id = last.intent_id
          left join public.intent_failures f
            on f.workspace_id = r.workspace_id and f.intent_id = i.id
+         left join lateral (
+           select x.checks from public.decisions x
+           where x.intent_id = i.id order by x.decided_at desc, x.id desc limit 1
+         ) d on true
          where r.workspace_id = $1 and r.repeating_id = $2
-           and r.state in ('upcoming', 'paying', 'retry_wait')
+           and r.state in ('upcoming', 'held', 'paying', 'retry_wait')
          order by r.due_on limit 1`,
         [workspaceId, repeatingId],
       );
@@ -428,7 +498,24 @@ function runnerTransaction(sql: Sql, workspaceId: string): RunnerTransaction {
         lastIntent:
           r.intent_id === null || r.intent_status === null
             ? null
-            : { id: r.intent_id, status: r.intent_status, failureCode: r.failure_code },
+            : {
+                id: r.intent_id,
+                status: r.intent_status,
+                failureCode: r.failure_code,
+                checks: (r.intent_checks ?? []).map((c) => ({
+                  rule: String(c.rule),
+                  outcome: String(c.outcome),
+                  code: typeof c.code === "string" ? c.code : null,
+                })),
+              },
+        remindedAt: maybe(r.reminded_ms),
+        heldSince: maybe(r.held_ms),
+        heldNoticeAt: maybe(r.held_notice_ms),
+        limitsStopping: passable(r.limits_stopping),
+        pass:
+          r.pass_limits === null || r.pass_by === null
+            ? null
+            : { rules: passable(r.pass_limits), by: r.pass_by },
       };
       return run;
     },
@@ -481,7 +568,11 @@ function runnerTransaction(sql: Sql, workspaceId: string): RunnerTransaction {
            first_attempt_at = case when $8 then ${at("$9")} else first_attempt_at end,
            next_attempt_at = case when $10 then
 ${at("$11")} else next_attempt_at end,
-           failure_code = case when $12 then $13 else failure_code end
+           failure_code = case when $12 then $13 else failure_code end,
+           reminded_at = case when $14 then ${at("$15")} else reminded_at end,
+           held_since = case when $16 then ${at("$17")} else held_since end,
+           held_notice_at = case when $18 then ${at("$19")} else held_notice_at end,
+           limits_stopping = case when $20 then $21::text[] else limits_stopping end
          where workspace_id = $1 and id = $2`,
         [
           workspaceId,
@@ -499,6 +590,16 @@ ${at("$11")} else next_attempt_at end,
             : String(u.nextAttemptAt),
           has(u.failureCode),
           u.failureCode ?? null,
+          has(u.remindedAt),
+          u.remindedAt === undefined ? null : String(u.remindedAt),
+          has(u.heldSince),
+          u.heldSince === undefined ? null : String(u.heldSince),
+          has(u.heldNoticeAt),
+          u.heldNoticeAt === undefined ? null : String(u.heldNoticeAt),
+          has(u.limitsStopping),
+          u.limitsStopping === undefined || u.limitsStopping === null
+            ? null
+            : [...u.limitsStopping],
         ],
       );
     },

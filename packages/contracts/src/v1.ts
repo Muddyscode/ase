@@ -1192,6 +1192,15 @@ export const REPEATING_STATUSES = [
   "declined",
 ] as const;
 
+/** Hard limits an owner can pass for one repeating date (unit 61). */
+export const PASSABLE_LIMITS = [
+  "single_payment_cap",
+  "period_budget",
+  "velocity",
+  "time_window",
+] as const;
+export type PassableLimitName = (typeof PASSABLE_LIMITS)[number];
+
 export const repeatingItem = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -1226,6 +1235,22 @@ export const repeatingItem = z.object({
     .nullable(),
   /** Amounts set for coming dates of a bill that varies, soonest first. */
   dateAmounts: z.array(z.object({ dueOn: isoDay, amount: naira, setBy: z.uuid() })),
+  /**
+   * Unit 61: the coming date a hard limit would stop, or null. `upcoming` is
+   * the 3-day warning; `held` means the date waits for an owner and is
+   * declined at `declinesAt`. An owner can pass these limits for this one date.
+   */
+  limitCheck: z
+    .object({
+      dueOn: isoDay,
+      state: z.enum(["upcoming", "held"]),
+      limits: z.array(z.enum(PASSABLE_LIMITS)),
+      passed: z.array(z.enum(PASSABLE_LIMITS)),
+      passedBy: z.uuid().nullable(),
+      heldSince: isoTime.nullable(),
+      declinesAt: isoTime.nullable(),
+    })
+    .nullable(),
 });
 export type RepeatingItem = z.infer<typeof repeatingItem>;
 export const repeatingResponse = z.object({ items: z.array(repeatingItem) });
