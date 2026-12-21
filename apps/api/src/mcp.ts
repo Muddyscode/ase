@@ -3,8 +3,9 @@
  * stdio server, at POST /mcp, for clients that connect over the internet,
  * such as Claude's custom connectors.
  *
- * For now an agent signs in with its key as a Bearer token. OAuth comes in
- * ADR 0019's step 2 and will answer here too.
+ * An agent signs in with its key, or with an OAuth access token (ADR 0019,
+ * step 2), as a Bearer token. Without one, the 401 names the resource
+ * metadata, so an MCP client can find the authorization server.
  *
  * Stateless: every request builds its own server and transport, so nothing
  * is kept between calls and any function instance can answer. The tools
@@ -13,8 +14,10 @@
  */
 import { createAseMcpServer } from "@ase/mcp";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { ACCESS_TOKEN_PATTERN } from "@ase/application";
 import type { Hono } from "hono";
 import { fail } from "./http.js";
+import { issuerOf } from "./oauth.js";
 
 const KEY = /^ase_sk_[A-Za-z0-9]{12}_[A-Za-z0-9]{1,64}$/;
 
@@ -29,6 +32,8 @@ export interface McpOptions {
 
 export function mountMcp(app: Hono, options: McpOptions = {}): void {
   app.all("/mcp", async (c) => {
+    c.header("Access-Control-Allow-Origin", "*");
+    c.header("Access-Control-Expose-Headers", "WWW-Authenticate");
     if (c.req.method !== "POST") {
       // No sessions and no server-sent stream: one request, one answer.
       c.header("Allow", "POST");
@@ -46,9 +51,16 @@ export function mountMcp(app: Hono, options: McpOptions = {}): void {
 
     const bearer = /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "");
     const key = bearer?.[1];
-    if (key === undefined || !KEY.test(key)) {
-      c.header("WWW-Authenticate", 'Bearer realm="ase"');
-      return fail(c, 401, "unauthorized", "Send your agent key as a Bearer token.");
+    if (key === undefined || !(KEY.test(key) || ACCESS_TOKEN_PATTERN.test(key))) {
+      // RFC 9728, 5.1: where to find out how to get a token.
+      const metadata = `${issuerOf(c)}/.well-known/oauth-protected-resource/mcp`;
+      c.header("WWW-Authenticate", `Bearer resource_metadata="${metadata}"`);
+      return fail(
+        c,
+        401,
+        "unauthorized",
+        "Connect with OAuth, or send an agent key as a Bearer token.",
+      );
     }
 
     const declared = Number(c.req.header("content-length") ?? "0");
