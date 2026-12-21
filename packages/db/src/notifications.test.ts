@@ -226,9 +226,29 @@ describe("the daily summary", () => {
     );
   });
 
-  it("leaves out other days and sandboxes", async () => {
+  it("leaves out other days", async () => {
     expect(
       (await db.query<{ n: number }>("select app.daily_summaries('2001-01-01') as n")).rows[0]?.n,
     ).toBe(0);
+  });
+
+  it("covers sandboxes too, and says no real money moved (0046)", async () => {
+    const day = await today();
+    const sandbox = await seedWorkspace(db, "Tola Test");
+    await db.query(
+      "update workspaces set kind = 'sandbox', sandbox_status = 'active', daily_intent_limit = 50 where id = $1",
+      [sandbox.workspaceId],
+    );
+    await db.query("select app.daily_summaries($1::date)", [day]);
+    const rows = await db.query<{ title: string; body: string }>(
+      `select title, body from notifications
+       where kind = 'daily_summary' and workspace_id = $1 and summary_day = $2::date`,
+      [sandbox.workspaceId, day],
+    );
+    expect(rows.rows.length).toBeGreaterThan(0);
+    expect(rows.rows[0]).toEqual({
+      title: "Your sandbox agents today",
+      body: "In your sandbox, no real money moved. Your agents asked for 3 payments today: 0 paid, 0 waiting for approval, 0 stopped.",
+    });
   });
 });
