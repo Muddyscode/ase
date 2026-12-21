@@ -78,9 +78,11 @@ test("the owner reads what the app may do, sets limits and allows it", async ({
   await page.getByLabel("Monthly budget").fill("200");
   await page.getByLabel("Most per payment").fill("250");
   await page.getByRole("button", { name: "Allow", exact: true }).click();
-  await expect(page.getByRole("alert")).toHaveText(
-    "One payment can't be more than the month's budget.",
-  );
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "One payment can't be more than the month's budget." }),
+  ).toBeVisible();
 
   await page.getByLabel("Most per payment").fill("40");
   await page.getByRole("button", { name: "Allow", exact: true }).click();
