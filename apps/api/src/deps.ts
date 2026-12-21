@@ -4,6 +4,8 @@ import {
   mockFxProvider,
   nodeKeyHasher,
   nodeKeyMinter,
+  nodeOAuthRandom,
+  postgresOAuthStore,
   postgresAccountStore,
   postgresAdminStore,
   postgresAgentKeyStore,
@@ -178,9 +180,27 @@ import {
   type PaperReadReport,
   type PaperReader,
   previewSpend,
+  approveConsent,
+  authorize,
+  consentView,
+  denyConsent,
+  registerClient,
+  token,
 } from "@ase/application";
 import { IntentId, instant, type FxUnavailableReason } from "@ase/domain";
 import { receiptKeyring, sha256Hex, workerDeps } from "@ase/worker/wiring";
+
+/** Agents connect with OAuth (ADR 0019 (a), unit 60). */
+export interface OAuthRouteDeps {
+  readonly register: ReturnType<typeof registerClient>;
+  readonly authorize: ReturnType<typeof authorize>;
+  readonly view: ReturnType<typeof consentView>;
+  readonly approve: ReturnType<typeof approveConsent>;
+  readonly deny: ReturnType<typeof denyConsent>;
+  readonly token: ReturnType<typeof token>;
+  /** The web app, where /oauth/consent lives. */
+  readonly appUrl: string;
+}
 
 /** A person's own workspace (ADR 0018, 4.2). */
 export interface WorkspaceDeps {
@@ -234,6 +254,8 @@ export interface ApiDeps {
   readonly papers: { readonly read: ((deadlineMs: number) => Promise<PaperReadReport>) | null };
   /** The console API (ADR 0018, 4.10): operators only. */
   readonly console: ConsoleDeps;
+  /** Agents connect with OAuth (ADR 0019 (a), unit 60). */
+  readonly oauth: OAuthRouteDeps;
   /** A key's requests a minute (ADR 0018, 4.1). None: not counted. */
   readonly keyRate?: ReturnType<typeof keyRequestRate>;
   /** The API request log (ADR 0018, section 5). None: nothing is logged. */
@@ -686,6 +708,23 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         clock,
       };
       return { read: (deadlineMs: number) => readPapers(deps, deadlineMs) };
+    })(),
+    oauth: (() => {
+      const deps = {
+        store: postgresOAuthStore(db),
+        random: nodeOAuthRandom,
+        hasher: nodeKeyHasher,
+      };
+      const raw = env["WEB_APP_URL"];
+      return {
+        register: registerClient(deps),
+        authorize: authorize(deps),
+        view: consentView(deps),
+        approve: approveConsent(deps),
+        deny: denyConsent(deps),
+        token: token(deps),
+        appUrl: (raw === undefined || raw === "" ? DEFAULT_APP_URL : raw).replace(/\/+$/, ""),
+      };
     })(),
     console: (() => {
       const store = postgresConsoleStore(db);

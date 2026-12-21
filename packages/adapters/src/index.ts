@@ -88,6 +88,7 @@ export {
 } from "./postgres/member-store";
 export { supabaseTokenVerifier, type SupabaseTokenOptions } from "./auth/supabase-token";
 export { nodeKeyMinter } from "./crypto/node-key-minter";
+export { nodeOAuthRandom } from "./crypto/node-random";
 export { claudeCostMicroUsd } from "./claude/pricing";
 export {
   MAX_CSV_CHARS,
@@ -117,6 +118,7 @@ export { postgresBalancesStore } from "./postgres/balances-store";
 export { postgresNoticesStore } from "./postgres/notices-store";
 export { postgresBillingStore } from "./postgres/billing-store";
 export { postgresDevelopersStore, postgresPublicKeyRequests } from "./postgres/developers-store";
+export { postgresOAuthStore } from "./postgres/oauth-store";
 export { postgresPayeesStore } from "./postgres/payees-store";
 export { postgresRepeatingRunnerStore, postgresRepeatingStore } from "./postgres/repeating-store";
 export {

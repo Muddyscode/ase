@@ -34,6 +34,10 @@ const auth = (found: AgentCredentials | null, seen: string[] = []) =>
         seen.push(p);
         return Promise.resolve(found);
       },
+      findByAccessTokenHash: (h) => {
+        seen.push(h);
+        return Promise.resolve(found);
+      },
     },
     hasher,
   );
@@ -73,5 +77,32 @@ describe("AuthenticateAgent", () => {
     if (agent === null) return;
     expect(keyHasScope(agent, "receipts:read")).toBe(true);
     expect(keyHasScope(agent, "payments:create")).toBe(false);
+  });
+});
+
+describe("AuthenticateAgent with an OAuth access token", () => {
+  const token = `ase_at_${"A1".repeat(20)}`;
+  it("looks the token's hash up, and never the key path", async () => {
+    const seen: string[] = [];
+    const found = {
+      agentId: "a" as never,
+      workspaceId: "w" as never,
+      apiKeyHash: "unused",
+      status: "active" as const,
+      key: {
+        keyId: "k",
+        environment: "sandbox" as const,
+        scopes: ["payments:create" as const],
+        limitPerPaymentMinor: 5000n,
+        limitPerDayMinor: null,
+        limitRequestsPerMinute: null,
+      },
+    };
+    const agent = await auth(found, seen)(token);
+    expect(agent?.key.keyId).toBe("k");
+    expect(seen).toEqual([hasher.sha256Hex(token)]);
+  });
+  it("finds nothing for a token the database does not know", async () => {
+    expect(await auth(null)(token)).toBeNull();
   });
 });

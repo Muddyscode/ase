@@ -1,6 +1,7 @@
 // Use cases and ports. May import @ase/domain only (ADR 0001).
 export * from "./ports";
 export {
+  ACCESS_TOKEN_PATTERN,
   KEY_PATTERN,
   authenticateAgent,
   keyHasScope,
@@ -576,3 +577,29 @@ export {
   type RunnerDeps,
   type RunnerReport,
 } from "./repeating/runner";
+export {
+  CLIENT_ID,
+  approveConsent,
+  authorize,
+  consentView,
+  denyConsent,
+  hexToBase64Url,
+  registerClient,
+  token,
+  withParams,
+  type AuthorizeOutcome,
+  type ConsentAnswer,
+  type ConsentView,
+  type OAuthDeps,
+  type RegisterOutcome,
+  type TokenOutcome,
+} from "./oauth/oauth";
+export type {
+  ApproveOutcome as OAuthApproveOutcome,
+  ConsentRequest,
+  ConsentWorkspace,
+  IssuedPair,
+  OAuthRandom,
+  OAuthStore,
+  Redirect,
+} from "./oauth/ports";
