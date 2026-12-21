@@ -22,6 +22,11 @@ const ROWS: readonly { key: keyof Prefs; title: string; detail: string }[] = [
     title: "Daily summary",
     detail: "What the agent paid, at 18:00 Lagos time.",
   },
+  {
+    key: "repeatingPayments",
+    title: "Repeating payments",
+    detail: "A reminder the day before, and a receipt or a problem after.",
+  },
   { key: "productNews", title: "Product news", detail: "New things in Àṣẹ. Rarely." },
 ];
 

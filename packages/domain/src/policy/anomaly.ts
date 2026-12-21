@@ -55,6 +55,12 @@ export interface AnomalyInput {
    * amount, in the DUPLICATE_WINDOW_MINUTES before now (this one excluded).
    */
   readonly duplicatesInWindow: number;
+  /**
+   * A person already approved paying this target, for a repeating payment
+   * (repeating rule 3): that answers "a person decides the first time".
+   * The amount and duplicate checks still apply.
+   */
+  readonly approvedAtSetup?: boolean;
 }
 
 const show = (m: Money): string => `${toDecimalString(m)} ${m.currency}`;
@@ -132,13 +138,16 @@ export function evaluateAnomalies(input: AnomalyInput): AnomalyResult {
   );
 
   const first = count === 0;
+  const setUp = input.approvedAtSetup === true;
   const firstCheck = check(
     "anomaly_first_payee",
-    first ? "first_payment_to_target" : null,
-    first
-      ? "This agent has never paid here before, so a person decides the first time."
-      : "This agent has paid here before.",
-    { first_payment: first },
+    first && !setUp ? "first_payment_to_target" : null,
+    !first
+      ? "This agent has paid here before."
+      : setUp
+        ? "A person approved paying here when the repeating payment was set up."
+        : "This agent has never paid here before, so a person decides the first time.",
+    setUp ? { first_payment: first, approved_at_setup: true } : { first_payment: first },
   );
 
   const checks = Object.freeze([amountCheck, duplicateCheck, firstCheck]);

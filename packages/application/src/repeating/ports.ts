@@ -3,6 +3,7 @@
  * approved on 18 December).
  */
 import type {
+  AgentId,
   Answerer,
   ApprovalAnswer,
   GivenAnswer,
@@ -115,4 +116,86 @@ export interface RepeatingStore {
     workspaceId: WorkspaceId,
     fn: (tx: RepeatingTransaction) => Promise<T>,
   ): Promise<T>;
+}
+
+// --- The runner (migration 0043) ---------------------------------------------
+
+/** A repeating payment the runner holds a lease on. */
+export interface ClaimedRepeating {
+  readonly id: string;
+  readonly workspaceId: WorkspaceId;
+  /** next_run_at when claimed: a wake that comes meanwhile is kept on release. */
+  readonly seenNextRunAt: Instant | null;
+}
+
+export type OpenRunState = "upcoming" | "paying" | "retry_wait";
+export type FinalRunState = "paid" | "failed" | "declined" | "skipped";
+
+/** The terms a date was planned under: what to pay, to whom, as whose payment. */
+export type RunTerms = Pick<
+  RepeatingTerms,
+  "rail" | "payeeId" | "amountKind" | "amountMinor" | "ceilingMinor"
+> & { readonly id: string; readonly proposedBy: string };
+
+export interface OpenRun {
+  readonly id: string;
+  readonly dueOn: LocalDay;
+  readonly state: OpenRunState;
+  readonly amountMinor: bigint | null;
+  readonly attempts: number;
+  readonly firstAttemptAt: Instant | null;
+  readonly nextAttemptAt: Instant | null;
+  readonly terms: RunTerms;
+  /** The newest attempt's payment, if it has one yet. */
+  readonly lastIntent: {
+    readonly id: string;
+    readonly status: string;
+    readonly failureCode: string | null;
+  } | null;
+}
+
+export interface RunUpdate {
+  readonly state: OpenRunState | FinalRunState;
+  readonly amountMinor?: bigint;
+  readonly attempts?: number;
+  readonly firstAttemptAt?: Instant;
+  /** retry_wait only. */
+  readonly nextAttemptAt?: Instant | null;
+  /** failed only. */
+  readonly failureCode?: string | null;
+}
+
+export interface RunnerTransaction extends Pick<
+  RepeatingTransaction,
+  "find" | "answerer" | "setStatus"
+> {
+  /** The workspace's payments desk agent, or null if it has none. */
+  desk(): Promise<AgentId | null>;
+  /** The date not yet finished, if any; at most one at a time. */
+  openRun(repeatingId: string): Promise<OpenRun | null>;
+  /** The latest date with a row, whatever its state. */
+  lastDue(repeatingId: string): Promise<LocalDay | null>;
+  /** The newest amount a person set for this one date, if any. */
+  dateAmount(repeatingId: string, dueOn: LocalDay): Promise<bigint | null>;
+  /** The desk payment made under this idempotency key, if any. */
+  intentByKey(desk: AgentId, idempotencyKey: string): Promise<string | null>;
+  addRun(input: {
+    readonly repeatingId: string;
+    readonly termsId: string;
+    readonly dueOn: LocalDay;
+    readonly amountMinor: bigint;
+  }): Promise<string>;
+  updateRun(runId: string, update: RunUpdate): Promise<void>;
+  addAttempt(runId: string, attemptNo: number): Promise<void>;
+  linkAttempt(runId: string, attemptNo: number, intentId: string): Promise<void>;
+  setCounters(repeatingId: string, paidCount: number, failuresInRow: number): Promise<void>;
+  notify(repeatingId: string, title: string, body: string): Promise<void>;
+  /** When to look next (null: until something wakes it), and let go. */
+  release(repeatingId: string, next: Instant | null, seen: Instant | null): Promise<void>;
+}
+
+export interface RunnerStore {
+  /** Across workspaces: what is due, leased so two ticks never share one. */
+  claim(limit: number, leaseMs: number, now: Instant): Promise<readonly ClaimedRepeating[]>;
+  inWorkspace<T>(workspaceId: WorkspaceId, fn: (tx: RunnerTransaction) => Promise<T>): Promise<T>;
 }

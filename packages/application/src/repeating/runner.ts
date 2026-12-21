@@ -1,0 +1,513 @@
+/**
+ * The runner that pays repeating payments (unit 47; the 15 rules Michael
+ * approved on 18 December). Called from the worker tick each minute.
+ *
+ * Each date is an ordinary payment on the payments desk, prepared in the
+ * name of the owner who proposed the running terms, with a standing
+ * approval of the most those terms allow per date. So every limit and check
+ * applies (rule 4); a date within the approved amount needs no new yes
+ * (rule 3); a bill above its "up to" amount waits for one (rule 5).
+ *
+ * One pass over a repeating payment takes small steps, each in its own
+ * transaction under the runner's lease, until it has nothing to do now:
+ *   - no open date: plan the next one (remind the day before, pay on the
+ *     day from 09:00 Lagos time, or end when the schedule is over);
+ *   - an upcoming date: pay it on its day, or skip it if its day passed or
+ *     newer terms dropped it;
+ *   - a date being paid: read its payment and close the date (receipt,
+ *     declined, retry or failed), counting failures toward the pause;
+ *   - a date waiting to retry: try again when its time comes.
+ * A paused, stopped or ended payment only settles a date already out: a
+ * payment sent can't be pulled back, and a date not yet paid is skipped
+ * (rule 11).
+ *
+ * The payment itself is made outside those transactions, because the intent
+ * engine runs its own. The attempt is written first and the payment keyed
+ * by date and attempt, so a crash in between finds the same payment again
+ * rather than making a second one.
+ */
+import {
+  PENDING_RECHECK_MS,
+  REPEATING_CURRENCY,
+  afterAttempt,
+  amountForDate,
+  attemptKey,
+  attemptOutcome,
+  instant,
+  isFinalRepeating,
+  mostPerDate,
+  nextDue,
+  nextRunStep,
+  upcomingStep,
+  type AgentId,
+  type FailureKind,
+  type Instant,
+  type LocalDay,
+  type WorkspaceId,
+} from "@ase/domain";
+import type { SubmitCommand, submitSpendIntent } from "../intents/submit-spend-intent";
+import type { Clock, KeyHasher } from "../ports";
+import type {
+  ClaimedRepeating,
+  OpenRun,
+  RepeatingRecord,
+  RunTerms,
+  RunnerStore,
+  RunnerTransaction,
+} from "./ports";
+
+/** At most this many repeating payments in one tick. */
+export const RUNNER_BATCH = 25;
+/** The lease on a claimed payment; a crashed tick lets go after this. */
+export const RUNNER_LEASE_MS = 60_000;
+/** After an error, look again after this long rather than every minute. */
+export const RUNNER_ERROR_BACKOFF_MS = 15 * 60_000;
+/** Steps in one pass over one payment: closing a date, then planning the next. */
+const MAX_STEPS = 6;
+
+/** Failure codes the runner writes itself. */
+export const OWNER_GONE = "owner_gone";
+export const NO_DESK = "no_desk";
+export const DAILY_LIMIT = "daily_limit";
+
+export interface RunnerDeps {
+  readonly store: RunnerStore;
+  readonly clock: Clock;
+  readonly submit: ReturnType<typeof submitSpendIntent>;
+  readonly hasher: KeyHasher;
+  /** Told about a payment the runner could not work on, for the log. */
+  readonly onError?: (repeatingId: string, error: unknown) => void;
+}
+
+export interface RunnerReport {
+  readonly looked: number;
+  readonly paid: number;
+  readonly failed: number;
+  readonly reminded: number;
+  readonly errors: number;
+}
+
+type Step =
+  | { readonly kind: "release"; readonly next: Instant | null }
+  | { readonly kind: "again" }
+  | {
+      readonly kind: "submit";
+      readonly repeatingId: string;
+      readonly runId: string;
+      readonly attemptNo: number;
+      readonly command: SubmitCommand;
+    };
+
+interface Tally {
+  paid: number;
+  failed: number;
+  reminded: number;
+}
+
+// --- Words for notices -------------------------------------------------------
+
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+/** "20 December 2026". */
+export function dayWords(day: LocalDay): string {
+  const [y, m, d] = day.split("-").map(Number) as [number, number, number];
+  return `${d} ${MONTHS[m - 1]} ${y}`;
+}
+
+/** "₦12,500.00", from kobo. */
+export function nairaWords(minor: bigint): string {
+  const whole = (minor / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const kobo = (minor % 100n).toString().padStart(2, "0");
+  return `₦${whole}.${kobo}`;
+}
+
+const title = (label: string, rest: string) => `${label} ${rest}`.slice(0, 200);
+
+// --- The runner ----------------------------------------------------------------
+
+export function runRepeating(deps: RunnerDeps) {
+  return async (): Promise<RunnerReport> => {
+    const claimed = await deps.store.claim(RUNNER_BATCH, RUNNER_LEASE_MS, deps.clock.now());
+    const tally: Tally = { paid: 0, failed: 0, reminded: 0 };
+    let errors = 0;
+    for (const c of claimed) {
+      try {
+        await runOne(deps, c, tally);
+      } catch (error) {
+        errors += 1;
+        deps.onError?.(c.id, error);
+        try {
+          const later = instant(deps.clock.now() + RUNNER_ERROR_BACKOFF_MS);
+          await deps.store.inWorkspace(c.workspaceId, (tx) =>
+            tx.release(c.id, later, c.seenNextRunAt),
+          );
+        } catch {
+          // The lease runs out on its own; the next tick tries again.
+        }
+      }
+    }
+    return { looked: claimed.length, ...tally, errors };
+  };
+}
+
+async function runOne(deps: RunnerDeps, c: ClaimedRepeating, tally: Tally): Promise<void> {
+  for (let n = 0; n < MAX_STEPS; n += 1) {
+    const step = await deps.store.inWorkspace(c.workspaceId, (tx) => stepOnce(deps, tx, c, tally));
+    if (step.kind === "release") {
+      await deps.store.inWorkspace(c.workspaceId, (tx) =>
+        tx.release(c.id, step.next, c.seenNextRunAt),
+      );
+      return;
+    }
+    if (step.kind === "submit") await submitAttempt(deps, c.workspaceId, step, tally);
+  }
+  // Still busy after the steps allowed: carry on next tick.
+  await deps.store.inWorkspace(c.workspaceId, (tx) =>
+    tx.release(c.id, deps.clock.now(), c.seenNextRunAt),
+  );
+}
+
+async function stepOnce(
+  deps: RunnerDeps,
+  tx: RunnerTransaction,
+  c: ClaimedRepeating,
+  tally: Tally,
+): Promise<Step> {
+  const now = deps.clock.now();
+  const rec = await tx.find(c.id, true);
+  if (rec === null) return { kind: "release", next: null };
+  const active = rec.status === "active";
+  const open = await tx.openRun(c.id);
+
+  if (open !== null) {
+    switch (open.state) {
+      case "paying":
+        return closeAttempt(deps, tx, c.workspaceId, rec, open, now, tally);
+      case "retry_wait":
+        if (!active) return skip(tx, open);
+        if (open.nextAttemptAt !== null && now < open.nextAttemptAt) {
+          return { kind: "release", next: open.nextAttemptAt };
+        }
+        return startAttempt(deps, tx, c.workspaceId, rec, open, now, tally);
+      case "upcoming": {
+        if (!active || rec.current === null) return skip(tx, open);
+        // Newer terms may have dropped this date (rule 3: a change runs only once approved).
+        if (open.terms.id !== rec.current.id) {
+          const due = nextDue(rec.current, open.dueOn, rec.paidCount);
+          if (due !== open.dueOn) return skip(tx, open);
+        }
+        const step = upcomingStep(open.dueOn, now);
+        if (step.kind === "skip") return skip(tx, open);
+        if (step.kind === "wait") return { kind: "release", next: step.at };
+        return startAttempt(deps, tx, c.workspaceId, rec, open, now, tally);
+      }
+    }
+  }
+
+  if (!active || rec.current === null) return { kind: "release", next: null };
+  const terms = rec.current;
+  const next = nextRunStep(terms, rec.paidCount, await tx.lastDue(c.id), now);
+  switch (next.kind) {
+    case "end":
+      await tx.setStatus(c.id, "ended", null);
+      await tx.notify(
+        c.id,
+        title(rec.label, "has ended"),
+        "Its schedule is over, so no more payments will go out.",
+      );
+      return { kind: "release", next: null };
+    case "wait":
+      return { kind: "release", next: next.at };
+    case "remind":
+    case "pay": {
+      const amount = amountForDate(terms, await tx.dateAmount(c.id, next.due));
+      await tx.addRun({
+        repeatingId: c.id,
+        termsId: terms.id,
+        dueOn: next.due,
+        amountMinor: amount.amountMinor,
+      });
+      if (next.kind === "remind") {
+        tally.reminded += 1;
+        await tx.notify(
+          c.id,
+          title(rec.label, "pays tomorrow"),
+          `${nairaWords(amount.amountMinor)} goes out on ${dayWords(next.due)}` +
+            (amount.overCeiling
+              ? ", above its approved amount, so a person approves it first."
+              : ". Pause it before then to skip this date."),
+        );
+      }
+      return { kind: "again" };
+    }
+  }
+}
+
+async function skip(tx: RunnerTransaction, open: OpenRun): Promise<Step> {
+  await tx.updateRun(open.id, { state: "skipped", nextAttemptAt: null });
+  return { kind: "again" };
+}
+
+/** Starts the next attempt at a date, or ends the date if it can't be made. */
+async function startAttempt(
+  deps: RunnerDeps,
+  tx: RunnerTransaction,
+  ws: WorkspaceId,
+  rec: RepeatingRecord,
+  open: OpenRun,
+  now: Instant,
+  tally: Tally,
+): Promise<Step> {
+  // A date keeps the terms it was planned under, even once newer ones are approved.
+  const terms = open.terms;
+  const attemptNo = open.attempts + 1;
+  const firstAttemptAt = open.firstAttemptAt ?? now;
+  const owner = await tx.answerer(terms.proposedBy);
+  if (owner === null || owner.role !== "owner") {
+    return failDate(tx, rec, open, "refused", OWNER_GONE, firstAttemptAt, tally);
+  }
+  const desk = await tx.desk();
+  if (desk === null) return failDate(tx, rec, open, "refused", NO_DESK, firstAttemptAt, tally);
+  // A person may set a bill's amount for this date up to the moment it pays.
+  const amount = amountForDate(terms, await tx.dateAmount(rec.id, open.dueOn)).amountMinor;
+  await tx.updateRun(open.id, {
+    state: "paying",
+    amountMinor: amount,
+    attempts: attemptNo,
+    firstAttemptAt,
+    nextAttemptAt: null,
+  });
+  await tx.addAttempt(open.id, attemptNo);
+  return {
+    kind: "submit",
+    repeatingId: rec.id,
+    runId: open.id,
+    attemptNo,
+    command: command(deps, ws, rec, terms, desk, open.dueOn, attemptNo, amount),
+  };
+}
+
+function command(
+  deps: RunnerDeps,
+  ws: WorkspaceId,
+  rec: RepeatingRecord,
+  terms: RunTerms,
+  desk: AgentId,
+  dueOn: LocalDay,
+  attemptNo: number,
+  amountMinor: bigint,
+): SubmitCommand {
+  const idempotencyKey = attemptKey(rec.id, dueOn, attemptNo);
+  return {
+    agent: { agentId: desk, workspaceId: ws },
+    idempotencyKey,
+    requestHash: deps.hasher.sha256Hex(
+      JSON.stringify({
+        key: idempotencyKey,
+        rail: terms.rail,
+        payeeId: terms.payeeId,
+        amountMinor: amountMinor.toString(),
+        currency: REPEATING_CURRENCY,
+      }),
+    ),
+    rail: terms.rail,
+    amountMinor,
+    currency: REPEATING_CURRENCY,
+    merchant: null,
+    payeeId: terms.payeeId,
+    task: `The repeating payment "${rec.label}" for ${dayWords(dueOn)}.`,
+    reason: `A repeating payment a person set up and approved; this is its ${dayWords(dueOn)} date.`,
+    preparedBy: terms.proposedBy,
+    standingApprovalMinor: mostPerDate(terms),
+  };
+}
+
+async function submitAttempt(
+  deps: RunnerDeps,
+  workspaceId: WorkspaceId,
+  step: Extract<Step, { kind: "submit" }>,
+  tally: Tally,
+): Promise<void> {
+  const result = await deps.submit(step.command);
+  switch (result.kind) {
+    case "created":
+    case "replayed":
+    case "evaluating":
+      await deps.store.inWorkspace(workspaceId, (tx) =>
+        tx.linkAttempt(step.runId, step.attemptNo, result.intent.id),
+      );
+      return;
+    case "daily_limit":
+      // A sandbox's daily number of payments: no payment was made, so try again later.
+      await deps.store.inWorkspace(workspaceId, async (tx) => {
+        const rec = await tx.find(step.repeatingId, true);
+        const open = rec === null ? null : await tx.openRun(rec.id);
+        if (rec === null || open === null || open.id !== step.runId) return;
+        await afterFailedAttempt(tx, rec, open, "transient", DAILY_LIMIT, deps.clock.now(), tally);
+      });
+      return;
+    case "key_reused":
+    case "key_limit":
+      // The key is the runner's own and the desk has no key limits: a bug.
+      throw new Error(`repeating payment attempt refused: ${result.kind}`);
+  }
+}
+
+/** Reads the payment of a date being paid and closes the date if it is over. */
+async function closeAttempt(
+  deps: RunnerDeps,
+  tx: RunnerTransaction,
+  ws: WorkspaceId,
+  rec: RepeatingRecord,
+  open: OpenRun,
+  now: Instant,
+  tally: Tally,
+): Promise<Step> {
+  if (open.lastIntent === null) {
+    // Asked, but the answer was never written down: find the same payment by its key.
+    const desk = await tx.desk();
+    const key = attemptKey(rec.id, open.dueOn, open.attempts);
+    const found = desk === null ? null : await tx.intentByKey(desk, key);
+    if (found !== null) {
+      await tx.linkAttempt(open.id, open.attempts, found);
+      return { kind: "again" };
+    }
+    if (rec.status !== "active" || desk === null || open.amountMinor === null) {
+      return skip(tx, open);
+    }
+    return {
+      kind: "submit",
+      repeatingId: rec.id,
+      runId: open.id,
+      attemptNo: open.attempts,
+      command: command(
+        deps,
+        ws,
+        rec,
+        open.terms,
+        desk,
+        open.dueOn,
+        open.attempts,
+        open.amountMinor,
+      ),
+    };
+  }
+  const outcome = attemptOutcome(open.lastIntent.status, open.lastIntent.failureCode);
+  switch (outcome.kind) {
+    case "pending":
+      // A payment moving wakes the runner sooner (0043); this is the fallback.
+      return { kind: "release", next: instant(now + PENDING_RECHECK_MS) };
+    case "paid": {
+      await tx.updateRun(open.id, { state: "paid" });
+      // A stopped payment keeps its failure count; only payments made may still move.
+      const failures = isFinalRepeating(rec.status) ? rec.failuresInRow : 0;
+      await tx.setCounters(rec.id, rec.paidCount + 1, failures);
+      tally.paid += 1;
+      await tx.notify(
+        rec.id,
+        title(rec.label, "is paid"),
+        `${nairaWords(open.amountMinor ?? 0n)} went out for ${dayWords(open.dueOn)}.`,
+      );
+      return { kind: "again" };
+    }
+    case "declined":
+      // A person said no, or the approval ran out: not counted as a failure.
+      await tx.updateRun(open.id, { state: "declined" });
+      await tx.notify(
+        rec.id,
+        title(rec.label, "was not paid"),
+        `The ${dayWords(open.dueOn)} payment was declined or not approved in time, ` +
+          "so it was skipped. The next date is not changed.",
+      );
+      return { kind: "again" };
+    case "failed":
+      return afterFailedAttempt(tx, rec, open, outcome.failure, outcome.code, now, tally);
+  }
+}
+
+/** A failed attempt: retry a bank or network error, or end the date (rules 7 and 9). */
+async function afterFailedAttempt(
+  tx: RunnerTransaction,
+  rec: RepeatingRecord,
+  open: OpenRun,
+  failure: FailureKind,
+  code: string,
+  now: Instant,
+  tally: Tally,
+): Promise<Step> {
+  // Once paused or stopped, a failed date is not tried again (rule 11).
+  const kind: FailureKind = rec.status === "active" ? failure : "refused";
+  const first = open.firstAttemptAt ?? now;
+  const next = afterAttempt(kind, open.attempts, first, rec.failuresInRow);
+  if (next.kind === "retry") {
+    await tx.updateRun(open.id, { state: "retry_wait", nextAttemptAt: next.at });
+    return { kind: "release", next: next.at };
+  }
+  return failDate(tx, rec, open, kind, code, first, tally, next);
+}
+
+async function failDate(
+  tx: RunnerTransaction,
+  rec: RepeatingRecord,
+  open: OpenRun,
+  failure: FailureKind,
+  code: string,
+  firstAttemptAt: Instant,
+  tally: Tally,
+  decided?: ReturnType<typeof afterAttempt>,
+): Promise<Step> {
+  const after =
+    decided ?? afterAttempt(failure, Math.max(open.attempts, 1), firstAttemptAt, rec.failuresInRow);
+  if (after.kind !== "give_up") throw new Error("a date ends only when its tries are over");
+  await tx.updateRun(open.id, { state: "failed", failureCode: code, nextAttemptAt: null });
+  tally.failed += 1;
+  const counts = rec.status === "active";
+  if (counts) await tx.setCounters(rec.id, rec.paidCount, after.failuresInRow);
+  await tx.notify(
+    rec.id,
+    title(rec.label, "was not paid"),
+    `The ${dayWords(open.dueOn)} payment did not go through (${failureWords(code)}). ` +
+      "It will not be added to the next date.",
+  );
+  if (counts && after.pause) {
+    await tx.setStatus(rec.id, "paused", "failures");
+    await tx.notify(
+      rec.id,
+      title(rec.label, "is paused"),
+      "Three dates in a row did not go through, so it is paused. Check the payee and resume it when ready.",
+    );
+  }
+  return { kind: "again" };
+}
+
+function failureWords(code: string): string {
+  switch (code) {
+    case OWNER_GONE:
+      return "the owner who set it up is no longer an owner";
+    case NO_DESK:
+      return "the workspace has no payments desk";
+    case DAILY_LIMIT:
+      return "the sandbox reached its payments for the day";
+    case "blocked":
+      return "your rules stopped it";
+    case "payout_refused":
+      return "the bank refused it";
+    case "payee_missing":
+      return "the payee is no longer there";
+    default:
+      return "a bank or network error, after trying again";
+  }
+}

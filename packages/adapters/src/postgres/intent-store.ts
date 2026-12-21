@@ -171,6 +171,8 @@ export interface IntentRow {
   q_created_at: string | null;
   q_expires_at: string | null;
   q_locked_at: string | null;
+  /** Read by SELECT_INTENT only (0043); other readers leave it out. */
+  standing_approval_minor?: string | null;
 }
 
 interface QuoteRow {
@@ -242,6 +244,10 @@ export function toIntent(r: IntentRow): StoredIntent {
             locked_at: r.q_locked_at,
           }),
     createdAt: toInstant(r.created_at),
+    standingApproval:
+      r.standing_approval_minor === undefined || r.standing_approval_minor === null
+        ? null
+        : Money.of(BigInt(r.standing_approval_minor), r.currency),
   };
 }
 
@@ -251,6 +257,7 @@ export const SELECT_INTENT = `
          i.amount_minor::text as amount_minor, i.currency, i.merchant,
          coalesce(i.payee_id, i.unknown_payee_id) as payee_id,
          i.task, i.reason, i.status, ${ms("i.created_at")} as created_at,
+         i.standing_approval_minor::text as standing_approval_minor,
          d.outcome, d.checks, ${QUOTE_COLUMNS("q_")}
   from public.spend_intents i
   left join lateral (
@@ -472,11 +479,11 @@ export function intentTransaction(sql: Sql, workspaceId: string): AllTransaction
         `insert into public.spend_intents
            (workspace_id, agent_id, mandate_id, idempotency_key, request_hash, rail,
             amount_minor, currency, merchant, payee_id, unknown_payee_id, task, reason,
-            status, created_at, api_key_id, prepared_by)
+            status, created_at, api_key_id, prepared_by, standing_approval_minor)
          -- A payee id RLS cannot see goes to unknown_payee_id (migration 0009).
          select $1, $2, $3, $4, $5, $6, $7::bigint, $8, $9, p.id,
                 case when p.id is null then $10::uuid end, $11, $12, 'submitted',
-                ${at("$13")}, $14::uuid, $15::uuid
+                ${at("$13")}, $14::uuid, $15::uuid, $16::bigint
          from (select 1) one
          left join public.payees p on p.id = $10::uuid
          returning id, ${ms("created_at")} as created_at`,
@@ -496,6 +503,7 @@ export function intentTransaction(sql: Sql, workspaceId: string): AllTransaction
           String(n.createdAt),
           n.apiKeyId ?? null,
           n.preparedBy ?? null,
+          n.standingApproval?.minor.toString() ?? null,
         ],
       );
       const row = rows[0];

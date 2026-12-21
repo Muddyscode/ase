@@ -118,7 +118,7 @@ export { postgresNoticesStore } from "./postgres/notices-store";
 export { postgresBillingStore } from "./postgres/billing-store";
 export { postgresDevelopersStore, postgresPublicKeyRequests } from "./postgres/developers-store";
 export { postgresPayeesStore } from "./postgres/payees-store";
-export { postgresRepeatingStore } from "./postgres/repeating-store";
+export { postgresRepeatingRunnerStore, postgresRepeatingStore } from "./postgres/repeating-store";
 export {
   postgresInvitationAcceptor,
   postgresTeamStore,

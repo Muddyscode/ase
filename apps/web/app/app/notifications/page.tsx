@@ -1,7 +1,7 @@
 import type { v1 } from "@ase/contracts";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowIcon, BellIcon, CheckIcon, CloseIcon } from "../../_components/Icons";
+import { ArrowIcon, BellIcon, CheckIcon, CloseIcon, RepeatIcon } from "../../_components/Icons";
 import { currentWorkspace, workspaceApi } from "../../_lib/member-api";
 import { Problem } from "../_components/Problem";
 import { markAllRead } from "../_shell/actions";
@@ -88,13 +88,19 @@ export default async function NotificationsPage() {
 
 function KindMark({ kind }: { kind: v1.NotificationItem["kind"] }) {
   const tone =
-    kind === "payment_problem" ? "blocked" : kind === "approval_waiting" ? "wait" : "paid";
+    kind === "payment_problem"
+      ? "blocked"
+      : kind === "approval_waiting" || kind === "repeating_payment"
+        ? "wait"
+        : "paid";
   return (
     <span className={`nt-kind nt-kind--${tone}`} aria-hidden="true">
       {kind === "payment_problem" ? (
         <CloseIcon />
       ) : kind === "approval_waiting" ? (
         <BellIcon />
+      ) : kind === "repeating_payment" ? (
+        <RepeatIcon />
       ) : (
         <CheckIcon />
       )}

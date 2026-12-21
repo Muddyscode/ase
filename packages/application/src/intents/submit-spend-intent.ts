@@ -80,6 +80,12 @@ export interface SubmitCommand {
   readonly reason: string;
   /** The person who prepared it, when the agent is the payments desk (0028). */
   readonly preparedBy?: string;
+  /**
+   * A repeating payment's standing approval, in minor units of the payment's
+   * currency (repeating rule 3). Up to it the payment needs no new approval;
+   * above it a person approves. Only for the desk, so only with preparedBy.
+   */
+  readonly standingApprovalMinor?: bigint;
 }
 
 export type SubmitResult =
@@ -196,7 +202,8 @@ export function submitSpendIntent(deps: SubmitDeps) {
       }
 
       const request = toSpendRequest(cmd, amount);
-      const { mandate, payee, hard } = await judge(tx, agent, request, now, null);
+      const standing = standingOf(cmd, amount);
+      const { mandate, payee, hard } = await judge(tx, agent, request, now, null, standing);
       const base = {
         agentId,
         mandateId: mandate?.id ?? null,
@@ -211,6 +218,7 @@ export function submitSpendIntent(deps: SubmitDeps) {
         createdAt: now,
         apiKeyId: cmd.key?.keyId ?? null,
         preparedBy: cmd.preparedBy ?? null,
+        standingApproval: standing,
       };
 
       // A hard block is final: Claude is not asked (A1).
@@ -237,7 +245,7 @@ export function submitSpendIntent(deps: SubmitDeps) {
       const cached = await tx.findCachedIntentCheck(hash, instant(now - INTENT_CACHE_TTL_MS));
       if (cached !== null) {
         const check: IntentCheck = { result: cached.verdict, ...cached, cached: true };
-        const anomaly = await anomaliesFor(tx, request, now, null);
+        const anomaly = await anomaliesFor(tx, request, now, null, standing !== null);
         const fxStep = fxFor(request, hard.outcome, rate, now);
         if (fxStep.unavailable !== null) onFxUnavailable?.(fxStep.unavailable);
         const decision = await lastWord(
@@ -321,6 +329,16 @@ async function askMetered(
     await meter.record(workspaceId, usage, isIntentVerdict(answer.result)).catch(() => undefined);
   }
   return answer;
+}
+
+function standingOf(cmd: SubmitCommand, amount: Money): Money | null {
+  const minor = cmd.standingApprovalMinor;
+  if (minor === undefined) return null;
+  if (cmd.preparedBy === undefined) {
+    throw new InvalidSubmitCommandError("a standing approval comes only with the payments desk");
+  }
+  if (minor <= 0n) throw new InvalidSubmitCommandError("a standing approval is above zero");
+  return Money.of(minor, amount.currency);
 }
 
 function toSpendRequest(cmd: SubmitCommand, amount: Money): SpendRequest {

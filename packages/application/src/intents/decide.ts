@@ -160,6 +160,7 @@ export async function judge(
   request: SpendRequest,
   now: Instant,
   excluding: IntentId | null,
+  standing: Money | null = null,
 ): Promise<Judged> {
   // One rule set per currency: a naira payment is judged by the naira rules.
   const mandate = await tx.mandateInForce(agent.id, now, request.amount.currency);
@@ -180,6 +181,7 @@ export async function judge(
     payee,
     usage: { periodSpent, requestsInLastHour },
     now,
+    standingApproval: standing,
   });
   return { mandate, payee, hard };
 }
@@ -192,6 +194,7 @@ export async function anomaliesFor(
   request: SpendRequest,
   now: Instant,
   excluding: IntentId | null,
+  approvedAtSetup = false,
 ): Promise<AnomalyResult> {
   const history = await tx.paymentHistory(
     request.agentId,
@@ -205,6 +208,7 @@ export async function anomaliesFor(
     amount: request.amount,
     priorAmounts: history.priorAmounts,
     duplicatesInWindow: history.duplicatesInWindow,
+    approvedAtSetup,
   });
 }
 
@@ -337,7 +341,14 @@ export async function finishEvaluation(
   onFxUnavailable?: (reason: FxUnavailableReason) => void,
 ): Promise<StoredIntent> {
   const request = requestOf(intent);
-  const { mandate, hard } = await judge(tx, agent, request, now, intent.id);
+  const { mandate, hard } = await judge(
+    tx,
+    agent,
+    request,
+    now,
+    intent.id,
+    intent.standingApproval ?? null,
+  );
   // The purpose Claude judged belongs to the mandate in force when it was
   // asked. If a new version took over meanwhile, its answer is about an old
   // purpose: a person decides.
@@ -346,7 +357,9 @@ export async function finishEvaluation(
       ? check
       : failedIntentCheck("error", check.model);
   const anomaly =
-    hard.outcome === "block" ? skippedAnomalies() : await anomaliesFor(tx, request, now, intent.id);
+    hard.outcome === "block"
+      ? skippedAnomalies()
+      : await anomaliesFor(tx, request, now, intent.id, (intent.standingApproval ?? null) !== null);
   const fx = fxFor(request, hard.outcome, rate, now);
   if (fx.unavailable !== null && fx.unavailable !== "not_quoted") onFxUnavailable?.(fx.unavailable);
   const decision = await lastWord(

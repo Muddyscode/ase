@@ -414,3 +414,20 @@ export {
   type RepeatingTerms,
   type Schedule,
 } from "./repeating/repeating";
+export {
+  afterAttempt,
+  attemptKey,
+  attemptOutcome,
+  isFinalRun,
+  lagosTime,
+  nextRunStep,
+  upcomingStep,
+  PAY_HOUR,
+  PENDING_RECHECK_MS,
+  REFUSED_FAILURES,
+  RUN_STATES,
+  type AfterAttempt,
+  type AttemptOutcome,
+  type RunStep,
+  type RunState,
+} from "./repeating/runs";

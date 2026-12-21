@@ -21,6 +21,7 @@ interface NoticeRow {
   title: string;
   body: string;
   intent_id: string | null;
+  repeating_id: string | null;
   created_at: string;
   read_at: string | null;
 }
@@ -30,6 +31,7 @@ interface PreferencesRow {
   daily_summary: boolean;
   payment_problems: boolean;
   product_news: boolean;
+  repeating_payments: boolean;
 }
 
 const isKind = (k: string): k is NoticeKind => (NOTICE_KINDS as readonly string[]).includes(k);
@@ -42,6 +44,7 @@ const record = (r: NoticeRow): NoticeRecord => {
     title: r.title,
     body: r.body,
     intentId: r.intent_id,
+    repeatingId: r.repeating_id,
     createdAt: toInstant(r.created_at),
     readAt: r.read_at === null ? null : toInstant(r.read_at),
   };
@@ -52,9 +55,11 @@ const prefs = (r: PreferencesRow): NoticePreferences => ({
   dailySummary: r.daily_summary,
   paymentProblems: r.payment_problems,
   productNews: r.product_news,
+  repeatingPayments: r.repeating_payments,
 });
 
-const PREFERENCE_COLUMNS = "approvals_waiting, daily_summary, payment_problems, product_news";
+const PREFERENCE_COLUMNS =
+  "approvals_waiting, daily_summary, payment_problems, product_news, repeating_payments";
 
 function transaction(sql: Sql, workspaceId: string): NoticesTransaction {
   return {
@@ -63,7 +68,7 @@ function transaction(sql: Sql, workspaceId: string): NoticesTransaction {
       // cursor travels in, so a page never skips or repeats a notice.
       const created = "date_trunc('milliseconds', n.created_at)";
       const rows = await sql.query<NoticeRow>(
-        `select n.id, n.kind, n.title, n.body, n.intent_id,
+        `select n.id, n.kind, n.title, n.body, n.intent_id, n.repeating_id,
                 ${ms("n.created_at")} as created_at,
                 case when n.read_at is null then null else ${ms("n.read_at")} end as read_at
          from public.notifications n
@@ -117,12 +122,13 @@ function transaction(sql: Sql, workspaceId: string): NoticesTransaction {
       const rows = await sql.query<PreferencesRow>(
         `insert into public.notification_preferences
            (workspace_id, user_id, ${PREFERENCE_COLUMNS})
-         values ($1, $2, $3, $4, $5, $6)
+         values ($1, $2, $3, $4, $5, $6, $7)
          on conflict (workspace_id, user_id) do update set
            approvals_waiting = excluded.approvals_waiting,
            daily_summary = excluded.daily_summary,
            payment_problems = excluded.payment_problems,
-           product_news = excluded.product_news
+           product_news = excluded.product_news,
+           repeating_payments = excluded.repeating_payments
          returning ${PREFERENCE_COLUMNS}`,
         [
           workspaceId,
@@ -131,6 +137,7 @@ function transaction(sql: Sql, workspaceId: string): NoticesTransaction {
           next.dailySummary,
           next.paymentProblems,
           next.productNews,
+          next.repeatingPayments,
         ],
       );
       return prefs(rows[0] as PreferencesRow);
