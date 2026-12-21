@@ -19,6 +19,11 @@ import {
   type ConsoleApiRequest,
   type ConsoleCursor,
   type ConsoleKeyRequest,
+  CONSOLE_PAYMENT_STAGES,
+  type ConsoleOpenedPayment,
+  type ConsolePayment,
+  type ConsolePaymentCount,
+  type ConsolePaymentStage,
   type ConsolePlan,
   type ConsoleStore,
   type ConsoleWorkspace,
@@ -51,6 +56,51 @@ const sourceOf = oneOf<KeyRequestSource>(KEY_REQUEST_SOURCES, "key request sourc
 const bandOf = oneOf<MonthlyPayments>(MONTHLY_PAYMENT_BANDS, "monthly payments band");
 const stateOf = oneOf<KeyRequestState>(KEY_REQUEST_STATES, "key request status");
 const scopeOf = oneOf<KeyScope>(KEY_SCOPES, "scope");
+const stageOf = oneOf<ConsolePaymentStage>(CONSOLE_PAYMENT_STAGES, "payment stage");
+const railOf = oneOf<"card" | "transfer" | "bill">(["card", "transfer", "bill"], "rail");
+const currencyOf = oneOf<"NGN" | "USD">(["NGN", "USD"], "currency");
+
+interface OpenedRow {
+  id: string;
+  workspace_id: string;
+  amount_minor: string;
+  currency: string;
+  rail: string;
+  payee_kind: string | null;
+  payee_label: string | null;
+  verified_name: string | null;
+  bank_code: string | null;
+  account_number: string | null;
+  biller_id: string | null;
+  customer_ref: string | null;
+  merchant: string | null;
+}
+
+const opened = (r: OpenedRow): ConsoleOpenedPayment => ({
+  id: r.id,
+  workspaceId: r.workspace_id,
+  amountMinor: BigInt(r.amount_minor),
+  currency: currencyOf(r.currency),
+  rail: railOf(r.rail),
+  payee:
+    r.payee_kind === "bank_account"
+      ? {
+          kind: "bank_account",
+          label: r.payee_label ?? "",
+          verifiedName: r.verified_name ?? "",
+          bankCode: r.bank_code ?? "",
+          accountNumber: r.account_number ?? "",
+        }
+      : r.payee_kind === "biller"
+        ? {
+            kind: "biller",
+            label: r.payee_label ?? "",
+            billerId: r.biller_id ?? "",
+            customerRef: r.customer_ref ?? "",
+          }
+        : null,
+  merchant: r.merchant,
+});
 
 const at = (ms: string): Instant => instant(Number(ms));
 const cursor = <Id>(before: ConsoleCursor<Id> | null) =>
@@ -335,5 +385,80 @@ export function postgresConsoleStore(db: Database): ConsoleStore {
               : r.details,
         }));
       }, [] as ConsoleAction[]),
+
+    paymentCounts: (operatorId, since) =>
+      read(async () => {
+        const rows = await db.query<{
+          workspace_id: string;
+          name: string;
+          kind: string;
+          waiting: string | number;
+          moving: string | number;
+          paid: string | number;
+          stopped: string | number;
+          needs_attention: string | number;
+        }>("select * from app.console_payment_counts($1, to_timestamp($2::bigint / 1000.0))", [
+          operatorId,
+          String(since),
+        ]);
+        return rows.map((r): ConsolePaymentCount => ({
+          workspaceId: r.workspace_id,
+          name: r.name,
+          kind: environmentOf(r.kind),
+          waiting: Number(r.waiting),
+          moving: Number(r.moving),
+          paid: Number(r.paid),
+          stopped: Number(r.stopped),
+          needsAttention: Number(r.needs_attention),
+        }));
+      }, [] as ConsolePaymentCount[]),
+
+    payments: (operatorId, workspaceId, stage, before, limit) =>
+      read(async () => {
+        const rows = await db.query<{
+          id: string;
+          workspace_id: string;
+          workspace_name: string;
+          kind: string;
+          status: string;
+          stage: string;
+          rail: string;
+          created_ms: string;
+          account_last4: string | null;
+        }>("select * from app.console_payments($1, $2, $3, $4, $5, $6)", [
+          operatorId,
+          workspaceId,
+          stage,
+          ...cursor(before),
+          limit,
+        ]);
+        return rows.map((r): ConsolePayment => ({
+          id: r.id,
+          workspaceId: r.workspace_id,
+          workspaceName: r.workspace_name,
+          kind: environmentOf(r.kind),
+          status: r.status,
+          stage: stageOf(r.stage),
+          rail: railOf(r.rail),
+          createdAt: at(r.created_ms),
+          accountLast4: r.account_last4,
+        }));
+      }, [] as ConsolePayment[]),
+
+    // One statement: the log row and the read commit together, or neither.
+    openPayment: async (operatorId, id, reason) => {
+      let rows: OpenedRow[] = [];
+      const out = await write(async () => {
+        rows = await db.query<OpenedRow>("select * from app.console_open_payment($1, $2, $3)", [
+          operatorId,
+          id,
+          reason,
+        ]);
+      });
+      if (out.kind !== "done") return out;
+      const [row] = rows;
+      if (row === undefined) return { kind: "not_found" };
+      return { kind: "opened", payment: opened(row) };
+    },
   };
 }

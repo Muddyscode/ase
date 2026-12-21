@@ -14,6 +14,7 @@ import type { Audience } from "../workspace/ports";
 import type {
   ConsoleCursor,
   ConsoleKeyRequest,
+  ConsolePaymentStage,
   ConsolePlan,
   ConsoleStore,
   ConsoleWrite,
@@ -201,4 +202,60 @@ export function consoleActions(store: ConsoleStore) {
       (n) => store.actions(operatorId, before, n),
       (a) => a.at,
     );
+}
+
+/** How far back the console counts payments (screen 58). */
+export const CONSOLE_PAYMENT_DAYS = [1, 7, 30] as const;
+export type ConsolePaymentDays = (typeof CONSOLE_PAYMENT_DAYS)[number];
+
+/** A reason to open one payment: long enough to say why (Michael, 21 Dec). */
+export const OPEN_PAYMENT_REASON = { min: 10, max: 500 } as const;
+
+export function consolePaymentCounts(deps: { store: ConsoleStore; clock: Clock }) {
+  return (operatorId: string, days: ConsolePaymentDays) =>
+    deps.store.paymentCounts(operatorId, instant(deps.clock.now() - days * 24 * 60 * 60 * 1000));
+}
+
+export function consolePayments(store: ConsoleStore) {
+  return (
+    operatorId: string,
+    filter: { readonly workspaceId: string | null; readonly stage: ConsolePaymentStage | null },
+    before: ConsoleCursor<string> | null,
+    limit: number,
+  ) => {
+    if (filter.workspaceId !== null && !UUID.test(filter.workspaceId)) {
+      return Promise.resolve({ items: [], next: null });
+    }
+    return paged(
+      limit,
+      (n) =>
+        store.payments(
+          operatorId,
+          filter.workspaceId?.toLowerCase() ?? null,
+          filter.stage,
+          before,
+          n,
+        ),
+      (p) => p.createdAt,
+    );
+  };
+}
+
+/**
+ * Opening a payment shows its amount and who is paid, so the operator says
+ * why first. The database keeps the reason with the operator's name before
+ * it answers; a short reason opens nothing.
+ */
+export function openConsolePayment(store: ConsoleStore) {
+  return (operatorId: string, id: string, reason: string) => {
+    const why = reason.trim();
+    if (!UUID.test(id)) return Promise.resolve({ kind: "not_found" } as const);
+    if (why.length < OPEN_PAYMENT_REASON.min || why.length > OPEN_PAYMENT_REASON.max) {
+      return Promise.resolve({
+        kind: "invalid",
+        message: `Say why you are opening this payment, in ${OPEN_PAYMENT_REASON.min} to ${OPEN_PAYMENT_REASON.max} characters.`,
+      } as const);
+    }
+    return store.openPayment(operatorId, id.toLowerCase(), why);
+  };
 }

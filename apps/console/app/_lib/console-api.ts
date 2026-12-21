@@ -224,6 +224,30 @@ export const consoleApi = (session: string) => ({
       session,
     }),
 
+  paymentCounts: (days: 1 | 7 | 30) =>
+    call(v1.consolePaymentCountsResponse, `/console/payments/counts?days=${days}`, { session }),
+  payments: (filter: {
+    workspaceId?: string;
+    stage?: (typeof v1.CONSOLE_PAYMENT_STAGES)[number];
+    before?: string;
+  }) => {
+    const q = new URLSearchParams();
+    if (filter.workspaceId !== undefined) q.set("workspaceId", filter.workspaceId);
+    if (filter.stage !== undefined) q.set("stage", filter.stage);
+    if (filter.before !== undefined) q.set("before", filter.before);
+    const qs = q.toString();
+    return call(v1.consolePaymentsResponse, `/console/payments${qs === "" ? "" : `?${qs}`}`, {
+      session,
+    });
+  },
+  /** Shows the amount and the payee; the API logs the reason first. */
+  openPayment: (paymentId: string, reason: string) =>
+    call(v1.consoleOpenedPaymentResponse, `/console/payments/${id(paymentId)}/open`, {
+      method: "POST",
+      body: { reason },
+      session,
+    }),
+
   actions: (before?: string) =>
     call(v1.consoleActionsResponse, `/console/actions${page(before)}`, { session }),
 });

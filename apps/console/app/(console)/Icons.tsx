@@ -47,6 +47,11 @@ export const Icon = {
       <path d="M2.5 13.5V5l5.5-2.5L13.5 5v8.5M6 13.5v-4h4v4" />
     </svg>
   ),
+  payments: () => (
+    <svg {...base}>
+      <path d="M2.5 5.5h9.5l-2-2M13.5 10.5H4l2 2" />
+    </svg>
+  ),
   plans: () => (
     <svg {...base}>
       <rect x="2" y="3.5" width="12" height="9" rx="1.5" />

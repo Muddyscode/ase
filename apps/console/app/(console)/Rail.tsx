@@ -11,6 +11,7 @@ const LINKS = [
   { href: "/claude", label: "Claude and limits", icon: Icon.claude },
   { href: "/keys", label: "API key requests", icon: Icon.keys },
   { href: "/workspaces", label: "Workspaces", icon: Icon.workspaces },
+  { href: "/payments", label: "Payments", icon: Icon.payments },
   { href: "/plans", label: "Plans and fees", icon: Icon.plans },
   { href: "/activity", label: "Activity log", icon: Icon.activity },
 ] as const;
