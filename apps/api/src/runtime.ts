@@ -23,8 +23,10 @@ export function appFromEnv(env: NodeJS.ProcessEnv = process.env): Hono {
     rateText === undefined || rateText === "" ? {} : { rateMicro: parseNairaPerDollar(rateText) },
   );
   const tickSecret = env["WORKER_TICK_SECRET"] ?? "";
+  const siteKey = env["SITE_FORWARD_KEY"] ?? "";
   return createApp(
     buildDeps(postgresDatabase(url), { checker, fx, env }),
     tickSecret === "" ? null : tickSecret,
+    siteKey === "" ? null : siteKey,
   );
 }

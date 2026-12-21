@@ -73,6 +73,9 @@ const keyRequestWire = (r: ConsoleKeyRequest): v1.ConsoleKeyRequestItem => ({
   contactEmail: r.email,
   contactName: r.name,
   company: r.company,
+  framework: r.framework,
+  monthlyPayments: r.monthlyPayments,
+  callbackUrl: r.callbackUrl,
 });
 
 const planWire = (p: ConsolePlan): v1.PlanResponse => ({
