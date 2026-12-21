@@ -1,8 +1,9 @@
 -- The 18:00 Lagos daily summary (ADR 0016 rule 30; ADR 0017, 0025).
 --
 -- Every day at 17:00 UTC (18:00 in Lagos, which has no daylight saving)
--- Supabase pg_cron writes one notice per person who wants it, in each live
--- workspace whose agents asked for payments that day. It runs entirely in
+-- Supabase pg_cron writes one notice per person who wants it, in each
+-- workspace, live or sandbox (0046), whose agents asked for payments that
+-- day. It runs entirely in
 -- the database: no API call, nothing on Vercel. Emailing the notices is a
 -- later step and needs a sending service you choose.
 --
