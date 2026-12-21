@@ -415,6 +415,38 @@ export const workspaceApi = {
       body,
       workspaceId,
     }),
+  /** Screen 31: repeating payments. Everyone but developers reads them (rule 14). */
+  repeating: (workspaceId: string): Promise<ApiResult<v1.RepeatingResponse>> =>
+    call(v1.repeatingResponse, "/repeating-payments", { workspaceId }),
+  /** Owners only (rule 12). `approved` is false while it waits for a person. */
+  setUpRepeating: (
+    workspaceId: string,
+    body: z.input<typeof v1.createRepeatingRequest>,
+  ): Promise<ApiResult<v1.RepeatingSavedResponse>> =>
+    call(v1.repeatingSavedResponse, "/repeating-payments", { method: "POST", body, workspaceId }),
+  /** The owner or a trusted approver answers terms that wait (rules 3 and 12). */
+  answerRepeating: (
+    workspaceId: string,
+    id: string,
+    answer: "approve" | "decline",
+  ): Promise<ApiResult<v1.RepeatingItem>> =>
+    call(v1.repeatingItem, `/repeating-payments/${encodeURIComponent(id)}/answer`, {
+      method: "POST",
+      body: { answer },
+      workspaceId,
+    }),
+  /** Rule 11: the owner or a trusted approver. Paused dates are skipped, not saved up. */
+  moveRepeating: (
+    workspaceId: string,
+    id: string,
+    move: "pause" | "resume" | "stop",
+    confirmBankDetails = false,
+  ): Promise<ApiResult<v1.RepeatingItem>> =>
+    call(v1.repeatingItem, `/repeating-payments/${encodeURIComponent(id)}/${move}`, {
+      method: "POST",
+      body: move === "resume" && confirmBankDetails ? { confirmBankDetails: true } : {},
+      workspaceId,
+    }),
 };
 
 /**
