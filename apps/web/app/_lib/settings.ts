@@ -48,6 +48,14 @@ export function safeNext(raw: string | null | undefined): string {
   if (raw === null || raw === undefined) return "/app";
   // The invitation page, so someone signing in to accept comes back to it.
   if (raw === "/invite") return raw;
+  // The consent screen, so someone connecting an agent comes back to it.
+  if (
+    /^\/oauth\/consent\?request=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
+      raw,
+    )
+  ) {
+    return raw;
+  }
   if (!/^\/app(?:[/?#]|$)/.test(raw)) return "/app";
   if (raw.includes("//") || raw.includes("\\")) return "/app";
   return raw;

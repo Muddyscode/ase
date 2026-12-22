@@ -549,3 +549,29 @@ export const inviteApi = {
   accept: (token: string): Promise<ApiResult<z.infer<typeof v1.acceptInvitationResponse>>> =>
     call(v1.acceptInvitationResponse, "/invitations/accept", { method: "POST", body: { token } }),
 };
+
+/**
+ * The consent screen's calls (ADR 0019 (a), screen 28). The person is
+ * signed in; the API checks that they own the workspace they pick.
+ */
+export const oauthApi = {
+  request: (id: string): Promise<ApiResult<v1.OAuthConsentResponse>> =>
+    call(v1.oauthConsentResponse, `/oauth/requests/${encodeURIComponent(id)}`),
+  approve: (
+    id: string,
+    body: { workspaceId: string; budgetCents: bigint; capCents: bigint },
+  ): Promise<ApiResult<v1.OAuthRedirectResponse>> =>
+    call(v1.oauthRedirectResponse, `/oauth/requests/${encodeURIComponent(id)}/approve`, {
+      method: "POST",
+      body: {
+        workspaceId: body.workspaceId,
+        monthlyBudget: { minor: body.budgetCents.toString(), currency: "USD" },
+        paymentCap: { minor: body.capCents.toString(), currency: "USD" },
+      },
+    }),
+  deny: (id: string): Promise<ApiResult<v1.OAuthRedirectResponse>> =>
+    call(v1.oauthRedirectResponse, `/oauth/requests/${encodeURIComponent(id)}/deny`, {
+      method: "POST",
+      body: {},
+    }),
+};
