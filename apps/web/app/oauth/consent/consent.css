@@ -1,0 +1,392 @@
+/* Screen 28: an app asks to connect an agent. Built on the sign-in panel,
+   so the same seal frames the same kind of moment: granting àṣẹ. */
+
+.consent .signin-body {
+  gap: 20px;
+}
+
+.consent-eyebrow {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.consent-app {
+  overflow-wrap: anywhere;
+}
+
+.consent-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+/* Where it sends the person back: the one thing they can check. */
+
+.consent-return {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.consent-return-label {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.consent-return-host {
+  font-family: var(--mono);
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.consent-warn {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.consent-warn .consent-icon {
+  margin-top: 2px;
+  color: var(--vermilion);
+  animation: consent-nudge 1.6s var(--ease) 400ms 2 both;
+}
+
+.consent-return[data-loopback="true"] {
+  border-color: color-mix(in srgb, var(--vermilion) 45%, var(--line));
+}
+
+/* Can and can't: each line arrives in turn. */
+
+.consent-lists {
+  display: grid;
+  gap: 10px;
+}
+
+.consent-lists ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.consent-lists li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 16px;
+  animation: si-rise 320ms var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 60ms + 120ms);
+}
+
+.consent-can .consent-icon {
+  color: var(--paid);
+}
+
+.consent-cannot li {
+  color: var(--muted);
+}
+
+/* Workspaces: one card each, the dot fills when picked. */
+
+.consent-workspaces {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.consent-workspaces legend {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.consent-ws {
+  position: relative;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  cursor: pointer;
+  transition:
+    border-color 200ms var(--ease),
+    transform 200ms var(--ease);
+}
+
+.consent-ws:hover {
+  border-color: color-mix(in srgb, var(--text) 30%, transparent);
+}
+
+.consent-ws:active {
+  transform: scale(0.99);
+}
+
+.consent-ws input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.consent-ws-dot {
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--muted);
+  border-radius: 50%;
+  transition:
+    border-color 200ms var(--ease),
+    box-shadow 200ms var(--ease);
+}
+
+.consent-ws:has(input:checked) {
+  border-color: var(--text);
+}
+
+.consent-ws:has(input:checked) .consent-ws-dot {
+  border-color: var(--text);
+  box-shadow:
+    inset 0 0 0 4px var(--surface),
+    inset 0 0 0 9px var(--text);
+}
+
+.consent-ws:has(input:focus-visible) {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.consent-ws[data-usable="false"] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.consent-ws-name {
+  overflow-wrap: anywhere;
+}
+
+.consent-ws-kind {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.consent-workspaces[aria-invalid="true"] .consent-ws {
+  border-color: var(--vermilion);
+}
+
+.consent-empty {
+  color: var(--muted);
+  font-size: 15px;
+}
+
+/* Limits: two money fields side by side. */
+
+.consent-limits {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.consent-money input {
+  padding-left: 30px;
+  font-variant-numeric: tabular-nums;
+}
+
+.consent-money label {
+  left: 31px;
+}
+
+.consent-dollar {
+  position: absolute;
+  left: 17px;
+  bottom: 11px;
+  color: var(--muted);
+  font-size: 18px;
+  pointer-events: none;
+}
+
+.consent-money input[aria-invalid="true"] {
+  border-color: var(--vermilion);
+  animation: consent-shake 320ms var(--ease);
+}
+
+.consent-note {
+  margin-top: 0;
+}
+
+/* Allow and Don't allow. */
+
+.consent-actions {
+  display: grid;
+  gap: 10px;
+}
+
+.consent-deny {
+  justify-self: center;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+  transition:
+    color 200ms var(--ease),
+    background-color 200ms var(--ease);
+}
+
+.consent-deny:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.consent-deny:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.consent-deny:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+/* The ten minutes, as a ring that empties. */
+
+.consent-expiry {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.consent-expiry svg {
+  width: 16px;
+  height: 16px;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke-width: 2.5;
+}
+
+.consent-expiry circle {
+  stroke: var(--line);
+}
+
+.consent-expiry circle.left {
+  stroke: var(--text);
+  stroke-dasharray: 100;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 1s linear;
+}
+
+.consent-expiry[data-late="true"] {
+  color: var(--vermilion);
+}
+
+.consent-expiry[data-late="true"] circle.left {
+  stroke: var(--vermilion);
+}
+
+/* The answer: a mark draws itself, then the browser leaves. */
+
+.consent-done {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.consent-done-mark {
+  width: 56px;
+  height: 56px;
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.consent-done-mark circle,
+.consent-done-mark path {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: consent-draw 420ms var(--ease) forwards;
+}
+
+.consent-done-mark path {
+  animation-delay: 260ms;
+}
+
+.consent-done[data-answer="deny"] .consent-done-mark {
+  stroke: var(--muted);
+}
+
+@keyframes consent-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes consent-nudge {
+  0%,
+  100% {
+    transform: none;
+  }
+  40% {
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes consent-shake {
+  0%,
+  100% {
+    transform: none;
+  }
+  25% {
+    transform: translateX(-4px);
+  }
+  75% {
+    transform: translateX(4px);
+  }
+}
+
+@media (max-width: 420px) {
+  .consent-limits {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .consent-lists li,
+  .consent-warn .consent-icon,
+  .consent-money input[aria-invalid="true"] {
+    animation: none;
+  }
+
+  .consent-done-mark circle,
+  .consent-done-mark path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+
+  .consent-expiry circle.left {
+    transition: none;
+  }
+}
