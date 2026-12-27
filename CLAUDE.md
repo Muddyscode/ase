@@ -74,4 +74,4 @@ Standing rules for every Claude Code session in this repo. Read this file and `d
 
 - **Don't guess.** If unsure how a tool or API behaves, check its docs or tell me how sure you are.
 - **Surface architectural assumptions explicitly**, even when I've approved everything else.
-- Explain things so I learn. I'm relearning engineering fundamentals, so the "why" matters as much as the code.
+- Explain things so I learn. The "why" matters as much as the code.
