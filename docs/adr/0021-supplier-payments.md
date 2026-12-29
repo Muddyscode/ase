@@ -81,7 +81,10 @@ weekly regular -+    (branch,   (09:00 Lagos,    (budget, cap,      (Monnify    
 7. A bill is paid without a tap when it fits **both** what is left of the
    supplier's week and the owner's "ask me above" amount. Payments made, on
    their way or waiting all count toward the week, so splitting one big bill
-   into small ones does not get past it.
+   into small ones does not get past it. Bills use the allowance in due-date
+   order, so a later bill that is waiting, or that a person approved early,
+   does not take the place of an earlier one that fits. What the agent has
+   already paid without a tap always counts.
 8. Anything outside that waits for a person. The weekly budget and the
    one-payment limit still stop a payment outright. The agent then leaves the
    bill unpaid and tells the owner which limit to change.
