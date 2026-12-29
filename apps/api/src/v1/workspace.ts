@@ -111,6 +111,21 @@ export function workspaceRoutes(deps: ApiDeps): Hono<MemberEnv> {
     }
   });
 
+  app.post("/workspace/sandbox/refill", async (c) => {
+    const out = await deps.workspace.refill(c.get("member"));
+    switch (out.kind) {
+      case "refilled":
+        return c.json<v1.RefillSandboxResponse>({
+          added: out.added === null ? null : { minor: out.added.minor.toString(), currency: "NGN" },
+          balance: { minor: out.balance.minor.toString(), currency: "NGN" },
+        });
+      case "forbidden":
+        return fail(c, 403, ...OWNER_ONLY);
+      case "not_sandbox":
+        return fail(c, 409, "conflict", "Only a sandbox can be refilled.");
+    }
+  });
+
   app.post("/workspace/pause", async (c) => {
     const body = await readBody(c, v1.pauseRequest);
     if (!body.ok) return body.response;

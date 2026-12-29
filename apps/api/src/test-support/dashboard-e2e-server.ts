@@ -65,6 +65,10 @@ await pg.query(
 );
 // A sixth, not set up yet, whose owner finishes setup from start to end.
 const newcomer = await seedWorkspace(pg, "Bola Kitchens");
+await pg.query(
+  "update workspaces set kind = 'sandbox', sandbox_status = 'active', daily_intent_limit = 50 where id = $1",
+  [newcomer.workspaceId],
+);
 // One unread notice for the founder's owner, for the bell and screen 60 (unit 39).
 await pg.query(
   `insert into notifications (workspace_id, user_id, kind, title, body, summary_day)

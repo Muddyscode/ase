@@ -167,6 +167,45 @@ describe("GET and PATCH /v1/workspace", () => {
   });
 });
 
+describe("POST /v1/workspace/sandbox/refill", () => {
+  const REFILL = "/v1/workspace/sandbox/refill";
+
+  it("refuses a live workspace", async () => {
+    const live = await seedWorkspace(db, "Live one");
+    const res = await call(live.ownerId, "POST", REFILL);
+    expect([res.status, await code(res)]).toEqual([409, "conflict"]);
+  });
+
+  it("fills a sandbox once, however often it is pressed", async () => {
+    const s = await seedWorkspace(db, "Sandbox one");
+    await db.query(
+      "update workspaces set kind = 'sandbox', sandbox_status = 'active', daily_intent_limit = 50 where id = $1",
+      [s.workspaceId],
+    );
+    const wallet = async () =>
+      (
+        await db.query<{ total: string }>(
+          `select coalesce(sum(e.amount_minor), 0)::text as total from ledger_entries e
+           join ledger_accounts a on a.id = e.account_id
+           where a.workspace_id = $1 and a.kind = 'wallet' and a.currency = 'NGN'`,
+          [s.workspaceId],
+        )
+      ).rows[0]?.total;
+    const before = BigInt((await wallet()) ?? "0");
+    const first = v1.refillSandboxResponse.parse(
+      await (await call(s.ownerId, "POST", REFILL)).json(),
+    );
+    const second = v1.refillSandboxResponse.parse(
+      await (await call(s.ownerId, "POST", REFILL)).json(),
+    );
+    const want = before > 200_000_000n ? before : 200_000_000n;
+    expect(first.added?.minor).toBe((want - before).toString());
+    expect(second.added).toBeNull();
+    expect(await wallet()).toBe(want.toString());
+    expect((await call(s.approverId, "POST", REFILL)).status).toBe(403);
+  });
+});
+
 describe("POST /v1/workspace/onboarding", () => {
   it("sets who the workspace is for and the answers, once", async () => {
     const body = { audience: "founder", answers: { team: "2-10", pays_in: ["NGN", "USD"] } };

@@ -100,6 +100,14 @@ test("a new owner is sent to setup, and the limits typed become the agent's rule
   await expect(
     page.getByText("₦150,000.00 each day · up to ₦40,000.00 a payment · asks above ₦25,000.00"),
   ).toBeVisible();
+
+  // A sandbox's practice money can be filled back up; a second press adds nothing.
+  await page.goto("/app/settings");
+  const refill = page.getByRole("button", { name: "Refill the sandbox" });
+  await refill.click();
+  await expect(page.getByRole("status")).toContainText("The balance is");
+  await refill.click();
+  await expect(page.getByRole("status")).toContainText("Nothing to add.");
 });
 
 test("an approver who opens onboarding goes to the dashboard", async ({ page, context }) => {

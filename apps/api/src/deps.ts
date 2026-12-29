@@ -134,6 +134,7 @@ import {
   getWorkspace,
   listActivity,
   pauseWorkspace,
+  refillSandbox,
   resumeWorkspace,
   updateWorkspace,
   type RequestLog,
@@ -210,6 +211,7 @@ export interface WorkspaceDeps {
   readonly onboard: ReturnType<typeof completeOnboarding>;
   readonly pause: ReturnType<typeof pauseWorkspace>;
   readonly resume: ReturnType<typeof resumeWorkspace>;
+  readonly refill: ReturnType<typeof refillSandbox>;
   readonly activity: ReturnType<typeof listActivity>;
 }
 
@@ -766,6 +768,7 @@ function workspaceDeps(db: Database, clock: Clock): WorkspaceDeps {
     onboard: completeOnboarding({ store, clock }),
     pause: pauseWorkspace({ store, clock }),
     resume: resumeWorkspace({ store, clock }),
+    refill: refillSandbox({ store }),
     activity: listActivity({ store }),
   };
 }

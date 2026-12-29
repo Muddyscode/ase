@@ -73,7 +73,7 @@ export function payoutPosting(naira: Money): Posting {
   return legs(["hold", naira.negate()], ["external", naira]);
 }
 
-/** Sandbox top-up from outside (seed and tests only). */
+/** Sandbox top-up from outside (an owner refilling a sandbox; never live). */
 export function topUpPosting(naira: Money): Posting {
   positive(naira, "NGN");
   return legs(["external", naira.negate()], ["wallet", naira]);

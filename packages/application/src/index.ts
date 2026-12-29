@@ -170,6 +170,8 @@ export {
   listActivity,
   pauseUntil,
   pauseWorkspace,
+  refillSandbox,
+  SANDBOX_BALANCE,
   resumeWorkspace,
   summarise,
   updateWorkspace,

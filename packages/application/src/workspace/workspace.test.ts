@@ -11,6 +11,7 @@ import {
   listActivity,
   pauseUntil,
   pauseWorkspace,
+  refillSandbox,
   resumeWorkspace,
   summarise,
   updateWorkspace,
@@ -29,6 +30,7 @@ interface World {
   log: ActivityRow[];
   actors: string[];
   databaseRefusesAudience: boolean;
+  walletMinor: bigint;
 }
 
 let w: World;
@@ -72,6 +74,13 @@ function store(): WorkspaceStore {
         // Without caps in the answers or an agent, setup never touches the
         // rules; apps/api's workspace test writes them for real.
         rules: {} as RulesTransaction,
+        wallet: {
+          lockWallet: async () => {},
+          balance: async () => w.walletMinor,
+          post: async (posting) => {
+            for (const leg of posting) if (leg.kind === "wallet") w.walletMinor += leg.amount.minor;
+          },
+        },
         activity: async (before, limit) =>
           w.log
             .filter((r) => before === null || r.seq < before)
@@ -97,6 +106,7 @@ beforeEach(() => {
     log: [],
     actors: [],
     databaseRefusesAudience: false,
+    walletMinor: 0n,
   };
 });
 
@@ -247,6 +257,29 @@ describe("pause and resume (rules 20 and 24)", () => {
     expect(await resumeWorkspace({ store: store(), clock })(as("approver"))).toEqual({
       kind: "forbidden",
     });
+  });
+});
+
+describe("refillSandbox", () => {
+  const refill = (role: MemberRole) => refillSandbox({ store: store() })(as(role));
+
+  it("fills back up to the starting balance, and a second press adds nothing", async () => {
+    w.info = { ...w.info, mode: "sandbox" };
+    w.walletMinor = 1_500n;
+    const first = await refill("owner");
+    expect(first.kind === "refilled" && first.added?.minor).toBe(199_998_500n);
+    const second = await refill("owner");
+    expect(second.kind === "refilled" && second.added).toBeNull();
+    expect(w.walletMinor).toBe(200_000_000n);
+  });
+
+  it("never touches a live workspace, and only an owner may do it", async () => {
+    w.info = { ...w.info, mode: "live" };
+    w.walletMinor = 0n;
+    expect(await refill("owner")).toEqual({ kind: "not_sandbox" });
+    w.info = { ...w.info, mode: "sandbox" };
+    expect(await refill("approver")).toEqual({ kind: "forbidden" });
+    expect(w.walletMinor).toBe(0n);
   });
 });
 

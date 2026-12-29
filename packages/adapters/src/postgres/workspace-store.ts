@@ -13,6 +13,7 @@ import type {
 } from "@ase/application";
 import { AgentId, WorkspaceId } from "@ase/domain";
 import { LOCK_TIMEOUT_MS, STATEMENT_TIMEOUT_MS, at, ms, toInstant } from "./intent-store";
+import { executionTransaction } from "./execution-store";
 import { rulesTransaction } from "./rules-store";
 import type { Database, Sql } from "./sql";
 
@@ -148,6 +149,8 @@ function transaction(sql: Sql, workspaceId: string): WorkspaceTransaction {
     },
 
     rules: rulesTransaction(sql, workspaceId),
+
+    wallet: executionTransaction(sql, workspaceId),
 
     async pause(userId, until, when) {
       await sql.query(

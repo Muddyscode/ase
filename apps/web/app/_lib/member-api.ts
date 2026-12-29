@@ -280,6 +280,9 @@ export const workspaceApi = {
     body: z.input<typeof v1.onboardingRequest>,
   ): Promise<ApiResult<v1.OnboardingResponse>> =>
     call(v1.onboardingResponse, "/workspace/onboarding", { method: "POST", body, workspaceId }),
+  /** Owners of a sandbox only. Fills the pretend balance back up; a repeat adds nothing. */
+  refillSandbox: (workspaceId: string): Promise<ApiResult<v1.RefillSandboxResponse>> =>
+    call(v1.refillSandboxResponse, "/workspace/sandbox/refill", { method: "POST", workspaceId }),
   /** Owners only. The answer holds the join link once, because invitations are not emailed yet. */
   invite: (
     workspaceId: string,

@@ -4,6 +4,7 @@
  */
 import type { AgentId, Instant, WorkspaceId } from "@ase/domain";
 import type { MemberRole } from "../member/ports";
+import type { ExecTransaction } from "../rails/ports";
 import type { RulesTransaction } from "../rules/ports";
 
 export const AUDIENCES = ["household", "founder", "business"] as const;
@@ -78,6 +79,8 @@ export interface WorkspaceTransaction {
   setupAgent(): Promise<AgentId | null>;
   /** The rules, in this same transaction, so setup and its limits save together. */
   readonly rules: RulesTransaction;
+  /** The naira balance, in this same transaction. */
+  readonly wallet: Pick<ExecTransaction, "lockWallet" | "balance" | "post">;
   /** A pause event; `until` null means until someone resumes. */
   pause(userId: string, until: Instant | null, at: Instant): Promise<void>;
   resume(userId: string, at: Instant): Promise<void>;
