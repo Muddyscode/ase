@@ -1,6 +1,8 @@
 # ADR 0021: Supplier payments for restaurants with more than one branch
 
-- Status: Proposed (2026-12-29). Nothing here is built. Michael decides.
+- Status: Accepted (2026-12-29). Michael approved the design with the answers
+  marked in section 6. Unit 64 is being built; units 65 to 67 each wait for
+  his go-ahead.
 - Units: 64 to 67 (section 7)
 - Builds on: ADR 0004 (rails and payees), ADR 0016 (product rules), ADR 0017
   (the payments desk), ADR 0018 (API shapes), ADR 0020 (setup limits), and the
@@ -97,8 +99,8 @@ weekly regular -+    (branch,   (09:00 Lagos,    (budget, cap,      (Monnify    
     invoice number and paper when there are any. Owners and payers record
     bills.
 11. The same supplier and invoice number twice is refused. The same supplier,
-    branch and amount due within 7 days is marked "may be a repeat" and always
-    waits for a person.
+    branch and amount, due fewer than 7 days apart, is marked "may be a repeat"
+    and always waits for a person. A regular weekly bill is not marked.
 12. **One bill has at most one live payment.** A new try is allowed only once
     the last one has ended with no money sent. The database enforces it. A
     transfer with an unknown result is never tried again; a person settles it,
@@ -174,6 +176,8 @@ suppliers. Repeating payments stay for rent and for households.
 
 ## 6. Questions for Michael
 
+**Answered on 2026-12-29: (a) to all three.**
+
 **Q1. Can an owner approve a bill they recorded themselves?** Rule 7 says
 nobody approves a payment they prepared.
 
@@ -202,7 +206,10 @@ suppliers only unless you say it covers both.
 
 ## 7. Build order
 
-One unit at a time, each with its own pull request and your go-ahead.
+One unit at a time, each with its own pull request and your go-ahead. Unit 64
+adds `branches`, `suppliers`, `supplier_terms` and `supplier_bills`. The other
+tables in section 4, the mark on `agents` and the engine changes come with
+unit 65.
 
 | Unit | What you get                                                                                 | Done when                                                                       |
 | ---- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
