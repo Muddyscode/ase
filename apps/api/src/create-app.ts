@@ -94,7 +94,7 @@ export function createApp(
     app.route("/v1/oauth", oauthConsentRoutes(deps));
     mountOAuth(app, deps);
     // After /v1: its tools call those routes in process.
-    mountMcp(app);
+    mountMcp(app, deps);
   }
 
   app.notFound((c) => fail(c, 404, "not_found", "No such route."));

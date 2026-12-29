@@ -4,8 +4,9 @@
  * such as Claude's custom connectors.
  *
  * An agent signs in with its key, or with an OAuth access token (ADR 0019,
- * step 2), as a Bearer token. Without one, the 401 names the resource
- * metadata, so an MCP client can find the authorization server.
+ * step 2), as a Bearer token. Without one, or with one that no longer signs
+ * in, the 401 names the resource metadata: that status is what tells an MCP
+ * client to refresh its token or connect again.
  *
  * Stateless: every request builds its own server and transport, so nothing
  * is kept between calls and any function instance can answer. The tools
@@ -15,7 +16,8 @@
 import { createAseMcpServer } from "@ase/mcp";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ACCESS_TOKEN_PATTERN } from "@ase/application";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
+import type { ApiDeps } from "./deps.js";
 import { fail } from "./http.js";
 import { issuerOf } from "./oauth.js";
 
@@ -30,7 +32,18 @@ export interface McpOptions {
   readonly pollMs?: number;
 }
 
-export function mountMcp(app: Hono, options: McpOptions = {}): void {
+/** RFC 9728, 5.1: where to find out how to get a token. */
+function unauthorized(c: Context, error: string | null, message: string) {
+  const metadata = `resource_metadata="${issuerOf(c)}/.well-known/oauth-protected-resource/mcp"`;
+  c.header("WWW-Authenticate", `Bearer ${error === null ? "" : `error="${error}", `}${metadata}`);
+  return fail(c, 401, "unauthorized", message);
+}
+
+export function mountMcp(
+  app: Hono,
+  deps: Pick<ApiDeps, "authenticate">,
+  options: McpOptions = {},
+): void {
   app.all("/mcp", async (c) => {
     c.header("Access-Control-Allow-Origin", "*");
     c.header("Access-Control-Expose-Headers", "WWW-Authenticate");
@@ -52,14 +65,15 @@ export function mountMcp(app: Hono, options: McpOptions = {}): void {
     const bearer = /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "");
     const key = bearer?.[1];
     if (key === undefined || !(KEY.test(key) || ACCESS_TOKEN_PATTERN.test(key))) {
-      // RFC 9728, 5.1: where to find out how to get a token.
-      const metadata = `${issuerOf(c)}/.well-known/oauth-protected-resource/mcp`;
-      c.header("WWW-Authenticate", `Bearer resource_metadata="${metadata}"`);
-      return fail(
+      return unauthorized(c, null, "Connect with OAuth, or send an agent key as a Bearer token.");
+    }
+    // Checked here and not only by each tool's own call: a tool's refusal is
+    // a 200 with an error inside, which no client reads as "sign in again".
+    if ((await deps.authenticate(key)) === null) {
+      return unauthorized(
         c,
-        401,
-        "unauthorized",
-        "Connect with OAuth, or send an agent key as a Bearer token.",
+        "invalid_token",
+        "This sign-in has ended or was never valid. Refresh the token or connect again.",
       );
     }
 

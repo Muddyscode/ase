@@ -22,8 +22,18 @@ import { fail } from "./http.js";
 /** Registration and token bodies are small; this stops a flood. */
 const MAX_BODY = 16 * 1024;
 
-/** This server's address, as clients reached it. */
-export const issuerOf = (c: Context): string => new URL(c.req.url).origin;
+/**
+ * This server's address, as clients reached it. Vercel ends TLS in front of
+ * the function, so the request's own URL says http; x-forwarded-proto says
+ * what the client used. It only ever raises http to https, never the other
+ * way, so a forged header can't weaken the address.
+ */
+export const issuerOf = (c: Context): string => {
+  const url = new URL(c.req.url);
+  const proto = c.req.header("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+  if (proto === "https") url.protocol = "https:";
+  return url.origin;
+};
 export const resourceOf = (c: Context): string => `${issuerOf(c)}/mcp`;
 
 /** Browser-based MCP clients read these too. No cookies are used, so any origin may. */

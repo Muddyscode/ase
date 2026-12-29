@@ -135,7 +135,7 @@ async function until(check: () => Promise<boolean>, ms = 10_000): Promise<void> 
 }
 
 beforeAll(async () => {
-  db = await freshDatabase({ nightPayments: true });
+  db = await freshDatabase();
   world = await seed();
   demo = demoApp(pgliteDatabase(db), {
     clock,
@@ -430,7 +430,7 @@ describe("the remote MCP endpoint (ADR 0019, step 1)", () => {
     expect(get.headers.get("allow")).toBe("POST");
   });
 
-  it("lets the API refuse a well-formed key it does not know", async () => {
+  it("refuses a well-formed key it does not know, before any tool runs", async () => {
     const stranger = keyFor("strangeragnt");
     const res = await remote(
       { authorization: `Bearer ${stranger}` },
@@ -441,12 +441,8 @@ describe("the remote MCP endpoint (ADR 0019, step 1)", () => {
         params: { name: "check_budget", arguments: {} },
       },
     );
-    expect(res.status).toBe(200);
-    const json = (await res.json()) as {
-      result: { isError?: boolean; content: { text: string }[] };
-    };
-    expect(json.result.isError).toBe(true);
-    expect(json.result.content[0]?.text).toContain("unauthorized");
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toContain('error="invalid_token"');
   });
 
   it("refuses a body that is too big", async () => {
