@@ -4,14 +4,15 @@ import { E2E } from "./env";
 import { sessionCookie } from "./session";
 
 /**
- * The welcome (screen 19), then onboarding, screens 39 to 45, as far as the last step. It never presses
- * Finish setup, so the seeded workspace stays not set up and the other specs
- * see the state they expect.
+ * The welcome (screen 19), then onboarding, screens 39 to 45, as far as the last step. The
+ * shared workspace never presses Finish setup, so the other specs see the
+ * state they expect; a workspace of its own goes all the way.
  */
 
 interface Seeded {
   readonly userId: string;
   readonly ownerId: string;
+  readonly newcomerOwnerId: string;
 }
 
 const seeded = (): Seeded => JSON.parse(readFileSync(E2E.stateFile, "utf8")) as Seeded;
@@ -56,6 +57,57 @@ test("the owner picks who Àṣẹ works for, and the answers survive a reload",
 
   await page.getByRole("button", { name: "Back" }).click();
   await expect(page.getByRole("heading", { name: "Who is Àṣẹ working for?" })).toBeVisible();
+});
+
+test("a new owner is sent to setup, and the limits typed become the agent's rules", async ({
+  page,
+  context,
+}) => {
+  await context.addCookies([{ ...sessionCookie(seeded().newcomerOwnerId), url: E2E.webUrl }]);
+  await page.goto("/app");
+  await expect(page).toHaveURL(/\/welcome$/);
+  await page.getByRole("button", { name: "Set up your workspace" }).click();
+  await page.locator("label.wl-big-choice", { hasText: "A business" }).click();
+  const go = page.getByRole("button", { name: "Continue" });
+  await go.click();
+
+  await page.getByLabel("Business name").fill("Bola Kitchens");
+  await page.getByLabel("Industry").fill("Restaurants");
+  await page.locator("#q-payers label", { hasText: "One" }).click();
+  await page.locator("#q-suppliers label", { hasText: "Under 10" }).click();
+  await page.locator("#q-spendBand label", { hasText: "Under ₦1 million" }).click();
+  await go.click();
+
+  // What the business pays for is already picked.
+  await expect(page.getByRole("checkbox", { name: "Suppliers" })).toBeChecked();
+  await go.click();
+
+  await page.locator("label.wl-big-choice", { hasText: "Pay within my limits" }).click();
+  await page.getByLabel("Most for one payment").fill("40000");
+  await page.getByLabel("Daily cap").fill("150000");
+  await page.getByLabel(/Quiet hours/).fill("late");
+  await go.click();
+  await expect(page.getByText("Write two times, like 22:00 to 07:00.")).toBeVisible();
+  await page.getByLabel(/Quiet hours/).fill("23:00 to 05:00");
+  await go.click();
+
+  await page.getByLabel(/Approvers decide above/).fill("25000");
+  await page.getByRole("button", { name: "Finish setup" }).click();
+  await expect(page.getByRole("heading", { name: "Your workspace is ready" })).toBeVisible();
+  await expect(page.getByText(/^Your limits are on\./)).toBeVisible();
+
+  await page.goto("/app/rules");
+  await expect(
+    page.getByText("₦150,000.00 each day · up to ₦40,000.00 a payment · asks above ₦25,000.00"),
+  ).toBeVisible();
+
+  // A sandbox's practice money can be filled back up; a second press adds nothing.
+  await page.goto("/app/settings");
+  const refill = page.getByRole("button", { name: "Refill the sandbox" });
+  await refill.click();
+  await expect(page.getByRole("status")).toContainText("The balance is");
+  await refill.click();
+  await expect(page.getByRole("status")).toContainText("Nothing to add.");
 });
 
 test("an approver who opens onboarding goes to the dashboard", async ({ page, context }) => {

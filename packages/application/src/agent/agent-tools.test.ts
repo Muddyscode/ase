@@ -333,12 +333,19 @@ describe("payCheckout", () => {
 
 function approvalWorld(
   intent: StoredIntent,
-  opts: { committed?: bigint; approver?: boolean; mandateId?: string } = {},
+  opts: {
+    committed?: bigint;
+    approver?: boolean;
+    mandateId?: string;
+    agent?: "active" | "paused";
+    payee?: Payee | null;
+  } = {},
 ) {
   const state = { intent, written: [] as { userId: string; note: string | null }[] };
   const tx: ApprovalTransaction = {
     findIntentById: () => Promise.resolve(state.intent),
-    lockAgent: () => Promise.resolve({ id: AGENT, status: "active" }),
+    lockAgent: () => Promise.resolve({ id: AGENT, status: opts.agent ?? "active" }),
+    findPayee: () => Promise.resolve(opts.payee ?? null),
     mandateInForce: () =>
       Promise.resolve({ ...cardMandate(), id: MandateId(opts.mandateId ?? "m1") }),
     committedSpend: (_a, currency) => Promise.resolve(Money.of(opts.committed ?? 0n, currency)),

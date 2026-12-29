@@ -94,13 +94,35 @@ export function workspaceRoutes(deps: ApiDeps): Hono<MemberEnv> {
     const out = await deps.workspace.onboard(c.get("member"), body.value);
     switch (out.kind) {
       case "onboarded":
-        return c.json<v1.WorkspaceResponse>(workspaceWire(out.view));
+        return c.json<v1.OnboardingResponse>({
+          ...workspaceWire(out.view),
+          limitsApplied: out.limitsApplied,
+        });
+      case "invalid":
+        return fail(c, 400, "validation_failed", `${out.field} ${out.reason}.`, {
+          field: out.field,
+        });
       case "forbidden":
         return fail(c, 403, ...OWNER_ONLY);
       case "already_onboarded":
         return fail(c, 409, "conflict", "This workspace is already set up.");
       case "audience_fixed":
         return fail(c, 409, ...AUDIENCE_FIXED);
+    }
+  });
+
+  app.post("/workspace/sandbox/refill", async (c) => {
+    const out = await deps.workspace.refill(c.get("member"));
+    switch (out.kind) {
+      case "refilled":
+        return c.json<v1.RefillSandboxResponse>({
+          added: out.added === null ? null : { minor: out.added.minor.toString(), currency: "NGN" },
+          balance: { minor: out.balance.minor.toString(), currency: "NGN" },
+        });
+      case "forbidden":
+        return fail(c, 403, ...OWNER_ONLY);
+      case "not_sandbox":
+        return fail(c, 409, "conflict", "Only a sandbox can be refilled.");
     }
   });
 

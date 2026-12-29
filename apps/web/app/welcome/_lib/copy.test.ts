@@ -33,7 +33,7 @@ describe("ruleSentence", () => {
         perPaymentCap: "60000000",
         dailyCap: "150000000",
       }),
-    ).toBe("Àṣẹ pays up to ₦600,000 a payment and ₦1,500,000 a day, and asks you above that.");
+    ).toBe("Àṣẹ pays up to ₦600,000 a payment and ₦1,500,000 a day, and never above that.");
   });
 
   it("reads the week for a household", () => {
@@ -51,7 +51,7 @@ describe("ruleSentence", () => {
 
   it("leaves out caps that are not set yet", () => {
     expect(ruleSentence("founder", { powerMode: "within_limits" })).toBe(
-      "Àṣẹ pays within your caps, and asks you above that.",
+      "Àṣẹ pays within your caps, and never above that.",
     );
   });
 });

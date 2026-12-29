@@ -77,6 +77,10 @@ function explain(out: ApproveOutcome): string {
       return "The agent has no active mandate, so nothing can be approved.";
     case "mandate_changed":
       return "Not approved: the mandate changed after this was held. The agent must ask again.";
+    case "agent_paused":
+      return "Not approved: the agent is paused. Resume it first.";
+    case "payee_unavailable":
+      return "Not approved: the payee was removed or its bank details changed. The agent must ask again.";
     case "over_budget":
       return `Not approved: it would go over this period's budget (${out.remaining.minor} minor units left).`;
     case "price_changed":

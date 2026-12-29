@@ -114,7 +114,7 @@ export default async function RuleSetPage({ params }: { params: Promise<{ id: st
                 <span className="mono rl-numbers">
                   {formatAmount(v.budget)} {PERIOD_WORDS[v.period].each} · up to{" "}
                   {formatAmount(v.singleCap)} · asks {asks(v).toLowerCase()}
-                  {v.allowNight ? " · pays at night" : ""}
+                  {v.allowNight ? "" : " · asks at night"}
                 </span>
               </span>
             </li>

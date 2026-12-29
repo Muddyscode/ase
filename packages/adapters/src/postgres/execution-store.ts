@@ -198,7 +198,8 @@ function toWebhook(r: WebhookRow): StoredWebhook {
   };
 }
 
-function transaction(sql: Sql, workspaceId: string): ExecTransaction {
+/** Exported so a workspace transaction can post to the same ledger, one way. */
+export function executionTransaction(sql: Sql, workspaceId: string): ExecTransaction {
   const one = async <T extends object>(text: string, params: readonly unknown[] = []) =>
     (await sql.query<T>(text, params))[0];
 
@@ -583,7 +584,7 @@ export function postgresExecutionStore(db: Database): ExecutionStore {
                   set_config('statement_timeout', '${STATEMENT_TIMEOUT_MS}', true)`,
           [workspaceId],
         );
-        return fn(transaction(sql, workspaceId));
+        return fn(executionTransaction(sql, workspaceId));
       });
     },
 

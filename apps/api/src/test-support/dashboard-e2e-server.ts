@@ -33,7 +33,7 @@ if (secret.length < 32 || projectUrl === "" || stateFile === "") {
 }
 const port = Number(env["PORT"] ?? "3101");
 
-const pg = await freshDatabase({ nightPayments: true });
+const pg = await freshDatabase();
 const ws = await seedWorkspace(pg, "E2E workspace");
 // A second workspace that finished onboarding as a founder, for the home (unit 38).
 const founder = await seedWorkspace(pg, "Ledgerline");
@@ -62,6 +62,12 @@ const oauthSandbox = await seedWorkspace(pg, "Sandbox: Ada");
 await pg.query(
   "update workspaces set kind = 'sandbox', sandbox_status = 'active', daily_intent_limit = 50 where id = $1",
   [oauthSandbox.workspaceId],
+);
+// A sixth, not set up yet, whose owner finishes setup from start to end.
+const newcomer = await seedWorkspace(pg, "Bola Kitchens");
+await pg.query(
+  "update workspaces set kind = 'sandbox', sandbox_status = 'active', daily_intent_limit = 50 where id = $1",
+  [newcomer.workspaceId],
 );
 // One unread notice for the founder's owner, for the bell and screen 60 (unit 39).
 await pg.query(
@@ -149,6 +155,7 @@ writeFileSync(
     settingsOwnerId: fresh.ownerId,
     firstDayOwnerId: firstDay.ownerId,
     oauthOwnerId: oauthSandbox.ownerId,
+    newcomerOwnerId: newcomer.ownerId,
     workspaceId: ws.workspaceId,
     approveId,
     rejectId,

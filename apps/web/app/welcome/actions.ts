@@ -9,6 +9,8 @@ export type NotInvited = { readonly email: string; readonly message: string };
 export type FinishResult =
   | {
       readonly ok: true;
+      /** The limits typed are the agent's rules now. False: the workspace has no agent yet. */
+      readonly limitsApplied: boolean;
       /** Shown once to the owner: invitations are not emailed yet (ADR 0018, assumption 5). */
       readonly invited: readonly Invited[];
       readonly notInvited: readonly NotInvited[];
@@ -62,5 +64,5 @@ export async function finishOnboarding(saved: string): Promise<FinishResult> {
     if (r.ok) invited.push({ email, link: r.value.link });
     else notInvited.push({ email, message: r.message });
   }
-  return { ok: true, invited, notInvited };
+  return { ok: true, limitsApplied: done.value.limitsApplied, invited, notInvited };
 }

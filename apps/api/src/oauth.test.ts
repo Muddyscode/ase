@@ -168,6 +168,25 @@ describe("discovery", () => {
     });
   });
 
+  it("names https addresses behind a proxy that ends TLS", async () => {
+    const headers = { "x-forwarded-proto": "https" };
+    const inside = BASE.replace("https:", "http:");
+    const resource = await app.request(`${inside}/.well-known/oauth-protected-resource/mcp`, {
+      headers,
+    });
+    expect(await resource.json()).toMatchObject({ resource: MCP, authorization_servers: [BASE] });
+    const meta = await app.request(`${inside}/.well-known/oauth-authorization-server`, { headers });
+    expect(await meta.json()).toMatchObject({
+      issuer: BASE,
+      token_endpoint: `${BASE}/oauth/token`,
+    });
+    // The header never lowers https to http.
+    const lowered = await req("/.well-known/oauth-authorization-server", {
+      headers: { "x-forwarded-proto": "http" },
+    });
+    expect(await lowered.json()).toMatchObject({ issuer: BASE });
+  });
+
   it("points a client with no token at the metadata", async () => {
     const res = await req("/mcp", {
       method: "POST",
@@ -276,6 +295,16 @@ describe("tokens", () => {
     for (const t of [access, newest]) {
       const res = await req("/v1/budget", { headers: { authorization: `Bearer ${t}` } });
       expect(res.status).toBe(401);
+      // The MCP endpoint says so too, so the client knows to sign in again.
+      const mcp = await req("/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${t}` },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+      });
+      expect(mcp.status).toBe(401);
+      expect(mcp.headers.get("www-authenticate")).toBe(
+        `Bearer error="invalid_token", resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp"`,
+      );
     }
   });
 

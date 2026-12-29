@@ -338,6 +338,16 @@ describe("relock: expired quotes are rejected (the done-when)", () => {
     expect(world.quotes.filter((q) => q.lockedAt !== null)).toHaveLength(1);
   });
 
+  it("holds a second approver to the first one's price while the rate stays close, and stops once it moves", async () => {
+    const intent = await reviewed();
+    await relock(WS, intent.id);
+    now = NOW + 60 * 60_000; // the second yes comes an hour later
+    expect((await relock(WS, intent.id)).kind).toBe("already_locked");
+    fx.rateMicro = (N1600 * 110n) / 100n;
+    expect((await relock(WS, intent.id)).kind).toBe("locked_price_moved");
+    expect(world.quotes.filter((q) => q.lockedAt !== null)).toHaveLength(1);
+  });
+
   it("an approved intent is already locked; transfers and unknown intents are refused", async () => {
     const approved = await created(card());
     expect((await relock(WS, approved.id)).kind).toBe("already_locked");

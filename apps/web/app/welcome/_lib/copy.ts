@@ -57,8 +57,9 @@ export const AUDIENCES: readonly {
 
 export const POWER_LINES: Record<string, string> = {
   ask_every_time: "Àṣẹ prepares every payment and waits for your yes.",
-  within_limits: "It pays on its own up to your caps and asks above them.",
-  routine_bills: "It pays bills it has paid before and asks about anything new.",
+  within_limits:
+    "It pays on its own inside your caps. The first payment to anyone new still waits for you.",
+  routine_bills: "It pays people it has paid before and asks about anyone new.",
 };
 
 /** Kobo as a string ("60000000") to "₦600,000". Null when it is not an amount. */
@@ -81,6 +82,6 @@ export function ruleSentence(audience: Audience, answers: Answers): string | nul
       : one !== null
         ? ` up to ${one} a payment`
         : " within your caps";
-  if (mode === "within_limits") return `Àṣẹ pays${limits}, and asks you above that.`;
+  if (mode === "within_limits") return `Àṣẹ pays${limits}, and never above that.`;
   return `Àṣẹ pays bills it knows${limits}, and asks about anything new.`;
 }

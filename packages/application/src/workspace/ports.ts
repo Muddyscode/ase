@@ -2,8 +2,10 @@
  * Ports for a person's own workspace (ADR 0018, 4.2): who they are, the
  * workspace's settings, onboarding, pausing the agent, and the activity log.
  */
-import type { Instant, WorkspaceId } from "@ase/domain";
+import type { AgentId, Instant, WorkspaceId } from "@ase/domain";
 import type { MemberRole } from "../member/ports";
+import type { ExecTransaction } from "../rails/ports";
+import type { RulesTransaction } from "../rules/ports";
 
 export const AUDIENCES = ["household", "founder", "business"] as const;
 export type Audience = (typeof AUDIENCES)[number];
@@ -70,6 +72,15 @@ export interface WorkspaceTransaction {
     answers: Readonly<Record<string, OnboardingAnswer>>,
     at: Instant,
   ): Promise<void>;
+  /**
+   * The agent setup is for: the workspace's oldest that isn't the payments
+   * desk. Null when it has none yet.
+   */
+  setupAgent(): Promise<AgentId | null>;
+  /** The rules, in this same transaction, so setup and its limits save together. */
+  readonly rules: RulesTransaction;
+  /** The naira balance, in this same transaction. */
+  readonly wallet: Pick<ExecTransaction, "lockWallet" | "balance" | "post">;
   /** A pause event; `until` null means until someone resumes. */
   pause(userId: string, until: Instant | null, at: Instant): Promise<void>;
   resume(userId: string, at: Instant): Promise<void>;

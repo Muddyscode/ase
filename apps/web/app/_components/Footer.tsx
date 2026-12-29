@@ -84,7 +84,7 @@ export function Footer({ close = true }: { close?: boolean }) {
       <div className="wrap footer-bottom">
         <span className="footer-legal">
           Àṣẹ is software, not a bank. Live payments will move through licensed partners. The
-          sandbox moves no real money. Made in Nigeria, 2026.
+          sandbox moves no real money. Made in Nigeria.
         </span>
         <span className="footer-tools">
           <a

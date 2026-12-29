@@ -4,7 +4,7 @@ import { ConnectPanel } from "../_components/ConnectPanel";
 import { DotGlobe } from "../_components/DotGlobe";
 import { Footer } from "../_components/Footer";
 import { NightTimeline } from "../_components/NightTimeline";
-import { PhotoBand, THIRD_MAINLAND_BRIDGE } from "../_components/PhotoBand";
+import { LagosNight } from "../_components/LagosNight";
 import { ReceiptNotification } from "../_components/ReceiptNotification";
 import { ScenarioPlayer } from "../_components/ScenarioPlayer";
 import { ScrollCue } from "../_components/ScrollCue";
@@ -69,7 +69,7 @@ export default function Home() {
               <h2 id="receipts-title">Every payment explains itself.</h2>
               <p className="lede">
                 A notification when it happens. Open it and the receipt shows who asked, why, which
-                rail carried it, and the eight checks it passed before the seal closed.
+                rail carried it, and every check it passed before the seal closed.
               </p>
               <RailsLine />
             </div>
@@ -77,7 +77,7 @@ export default function Home() {
           </div>
         </section>
 
-        <PhotoBand photo={THIRD_MAINLAND_BRIDGE} />
+        <LagosNight />
 
         <section className="section" id="connect" aria-labelledby="connect-title">
           <div className="wrap stack rise">

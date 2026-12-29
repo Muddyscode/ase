@@ -11,8 +11,10 @@ import type {
   WorkspaceStore,
   WorkspaceTransaction,
 } from "@ase/application";
-import { WorkspaceId } from "@ase/domain";
+import { AgentId, WorkspaceId } from "@ase/domain";
 import { LOCK_TIMEOUT_MS, STATEMENT_TIMEOUT_MS, at, ms, toInstant } from "./intent-store";
+import { executionTransaction } from "./execution-store";
+import { rulesTransaction } from "./rules-store";
 import type { Database, Sql } from "./sql";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -136,6 +138,19 @@ function transaction(sql: Sql, workspaceId: string): WorkspaceTransaction {
         [workspaceId, audience, JSON.stringify(answers), String(when)],
       );
     },
+
+    async setupAgent() {
+      const rows = await sql.query<{ id: string }>(
+        `select id from public.agents where workspace_id = $1 and not is_desk
+         order by created_at, id limit 1`,
+        [workspaceId],
+      );
+      return rows[0] === undefined ? null : AgentId(rows[0].id);
+    },
+
+    rules: rulesTransaction(sql, workspaceId),
+
+    wallet: executionTransaction(sql, workspaceId),
 
     async pause(userId, until, when) {
       await sql.query(

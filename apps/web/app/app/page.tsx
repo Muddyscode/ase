@@ -12,6 +12,7 @@ import { Problem } from "./_components/Problem";
  */
 export default async function InboxPage() {
   if (await operatorWithoutWorkspace()) return <OperatorHome />;
+  if (await ownerBeforeSetup()) redirect("/welcome");
   if (await firstVisitAfterApproval()) redirect("/app/developers");
   const home = await setUpWorkspace();
   if (home !== null) {
@@ -70,6 +71,15 @@ function OperatorHome() {
   );
 }
 
+/**
+ * An owner who hasn't finished setup does that first (screens 19 and 39 to
+ * 45): it is where the agent's limits come from.
+ */
+async function ownerBeforeSetup(): Promise<boolean> {
+  const current = await currentWorkspace();
+  return current?.role === "owner" && current.workspace.onboardedAt === null;
+}
+
 /** The person's workspace, when onboarding is finished; null keeps the inbox. */
 async function setUpWorkspace() {
   const current = await currentWorkspace();
@@ -84,7 +94,7 @@ async function operatorWithoutWorkspace(): Promise<boolean> {
 }
 
 /**
- * ADR 0015, rule 10: an approved person's first stop is the Developers page,
+ * ADR 0015, rule 10: once set up, an approved person goes to the Developers page,
  * to make their key. Approval makes the sandbox's agent with a key nobody
  * has seen, so "no key made since approval" means they have not been there.
  */

@@ -30,6 +30,7 @@ Standing rules for every Claude Code session in this repo. Read this file and `d
   2. **Engineer:** build only that unit, with tests. Make small commits using conventional messages (`feat:`, `fix:`, `chore:`, `test:`, `docs:`).
   3. **Reviewer:** do a strict self-review covering correctness, security, money safety and smells. List findings by severity and fix the real ones.
   4. **Optimizer:** measure first, then change only what the numbers justify. Report the measurements.
+- Work lands by pull request, not straight to `main`. I merge it.
 - A unit is done when CI is green on `main`.
 - Close every unit with:
   - `docs/build-log/unit-NN.md`: what was built, plain-English lessons for me, and one line I could post publicly.

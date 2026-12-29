@@ -6,7 +6,7 @@
  * the audience is fixed after the first settled live payment, and the log
  * is append-only.
  */
-import { instant, type Instant } from "@ase/domain";
+import { Money, instant, topUpPosting, type Instant } from "@ase/domain";
 import type { Clock } from "../ports";
 import type { Member } from "../member/ports";
 import type {
@@ -20,6 +20,7 @@ import type {
   WorkspaceInfo,
   WorkspaceStore,
 } from "./ports";
+import { applySetupLimits, readSetupLimits } from "./setup-limits";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -110,7 +111,13 @@ export function updateWorkspace(deps: { readonly store: WorkspaceStore; readonly
 }
 
 export type OnboardingOutcome =
-  | { readonly kind: "onboarded"; readonly view: WorkspaceView }
+  | {
+      readonly kind: "onboarded";
+      readonly view: WorkspaceView;
+      /** The limits typed are now an agent's rules. False: no caps given, or no agent yet. */
+      readonly limitsApplied: boolean;
+    }
+  | { readonly kind: "invalid"; readonly field: string; readonly reason: string }
   | Forbidden
   | { readonly kind: "already_onboarded" }
   | { readonly kind: "audience_fixed" };
@@ -127,6 +134,8 @@ export function completeOnboarding(deps: {
     },
   ): Promise<OnboardingOutcome> => {
     if (!ownerOnly(member)) return forbidden;
+    const read = readSetupLimits(body.audience, body.answers);
+    if (read.kind === "invalid") return read;
     const now = deps.clock.now();
     return deps.store.inWorkspace(member.workspaceId, member.userId, async (tx) => {
       const before = await tx.info();
@@ -135,9 +144,12 @@ export function completeOnboarding(deps: {
         return { kind: "audience_fixed" } as const;
       }
       await tx.onboard(body.audience, body.answers, now);
+      const limitsApplied =
+        read.kind === "limits" && (await applySetupLimits(tx, member, read.limits, now));
       return {
         kind: "onboarded",
         view: { info: await tx.info(), pause: await tx.pauseState(now) },
+        limitsApplied,
       } as const;
     });
   };
@@ -169,6 +181,38 @@ export function resumeWorkspace(deps: { readonly store: WorkspaceStore; readonly
       if (!(await tx.pauseState(now)).paused) return { kind: "not_paused" } as const;
       await tx.resume(member.userId, now);
       return { kind: "resumed", pause: await tx.pauseState(now) } as const;
+    });
+  };
+}
+
+/** What every sandbox starts with (migration 0019): N2,000,000.00 in kobo. */
+export const SANDBOX_BALANCE = Money.of(200_000_000n, "NGN");
+
+export type RefillOutcome =
+  | { readonly kind: "refilled"; readonly added: Money | null; readonly balance: Money }
+  | Forbidden
+  /** A live workspace's balance only ever comes from real money. */
+  | { readonly kind: "not_sandbox" };
+
+/**
+ * Brings a sandbox's pretend naira back up to what it started with. It fills
+ * to a level instead of adding an amount, and holds the wallet lock, so a
+ * double press or a retried request can never add twice.
+ */
+export function refillSandbox(deps: { readonly store: WorkspaceStore }) {
+  return async (member: Member): Promise<RefillOutcome> => {
+    if (!ownerOnly(member)) return forbidden;
+    return deps.store.inWorkspace(member.workspaceId, member.userId, async (tx) => {
+      if ((await tx.info()).mode !== "sandbox") return { kind: "not_sandbox" } as const;
+      await tx.wallet.lockWallet();
+      const held = await tx.wallet.balance("wallet", "NGN");
+      const missing = SANDBOX_BALANCE.minor - held;
+      if (missing <= 0n) {
+        return { kind: "refilled", added: null, balance: Money.of(held, "NGN") } as const;
+      }
+      const added = Money.of(missing, "NGN");
+      await tx.wallet.post(topUpPosting(added));
+      return { kind: "refilled", added, balance: SANDBOX_BALANCE } as const;
     });
   };
 }

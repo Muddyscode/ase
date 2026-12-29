@@ -116,6 +116,20 @@ export const onboardingRequest = z.strictObject({
   ),
 });
 
+export const onboardingResponse = workspaceResponse.extend({
+  /** The limits typed are an agent's rules now. False: none given, or no agent yet. */
+  limitsApplied: z.boolean(),
+});
+export type OnboardingResponse = z.infer<typeof onboardingResponse>;
+
+/** POST /v1/workspace/sandbox/refill: `added` is null when it was already full. */
+export const refillSandboxResponse = z.object({ added: amount.nullable(), balance: amount });
+export type RefillSandboxResponse = z.infer<typeof refillSandboxResponse>;
+
+/** "22:00 to 07:00": the quiet hours typed at setup. Nothing is paid inside them. */
+export const QUIET_HOURS =
+  /^([01]?\d|2[0-3]):([0-5]\d)\s*(?:to|-|\u2013)\s*([01]?\d|2[0-3]):([0-5]\d)$/i;
+
 export const pauseRequest = z.strictObject({ for: z.enum(PAUSE_FOR) });
 
 export const ACTORS = ["person", "agent", "operator", "system"] as const;

@@ -3,7 +3,7 @@
 import { useActionState, useId } from "react";
 import type { v1 } from "@ase/contracts";
 import { CheckIcon } from "../../_components/Icons";
-import { chooseAudience, renameWorkspace, type SettingState } from "./actions";
+import { chooseAudience, refillSandbox, renameWorkspace, type SettingState } from "./actions";
 import { AUDIENCE_ORDER, AUDIENCE_WORDS } from "./words";
 
 const IDLE: SettingState = { kind: "idle" };
@@ -22,8 +22,16 @@ function Saved({ state }: { state: SettingState }) {
   );
 }
 
-function Submit({ pending, label }: { pending: boolean; label: string }) {
-  const words = pending ? "Saving" : label;
+function Submit({
+  pending,
+  label,
+  busy = "Saving",
+}: {
+  pending: boolean;
+  label: string;
+  busy?: string;
+}) {
+  const words = pending ? busy : label;
   return (
     <button type="submit" className="button button--primary" disabled={pending} aria-busy={pending}>
       <span className="button-label">
@@ -118,6 +126,29 @@ export function AudienceForm({ audience }: { audience: v1.Audience | null }) {
         )}
         <div className="mg-actions">
           <Submit pending={pending} label="Save who it's for" />
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** Owners of a sandbox: more pretend naira, so a test never gets stuck. */
+export function RefillForm() {
+  const [state, action, pending] = useActionState(refillSandbox, IDLE);
+  return (
+    <div className="mg-form-wrap">
+      <Saved state={state} />
+      <form className="mg-form" action={action}>
+        <p className="mg-hint muted">
+          Fills the practice balance back up to ₦2,000,000. No real money moves.
+        </p>
+        {state.kind === "failed" && (
+          <p className="form-error" role="alert">
+            {state.message}
+          </p>
+        )}
+        <div className="mg-actions">
+          <Submit pending={pending} label="Refill the sandbox" busy="Refilling" />
         </div>
       </form>
     </div>

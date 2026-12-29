@@ -1,0 +1,13 @@
+-- 0049: agents may pay at night unless the owner says otherwise (Michael,
+-- 29 December).
+--
+-- 0022 made every payment between 22:00 and 06:00 wait for a person. That
+-- held up the bills Àṣẹ is for: a meter or a diesel supplier at 2 am, with
+-- the owner asleep. The other checks don't sleep: the caps and the budget,
+-- the first payment to a payee, the hold after a bank detail change, the
+-- purpose check and the anomaly checks.
+--
+-- Only the default changes, for rule sets made from now on. Rule sets are
+-- never edited, so one that already asks at night keeps asking until its
+-- owner saves a new version. Turning it off is a switch on the rules page.
+alter table public.mandates alter column allow_night set default true;

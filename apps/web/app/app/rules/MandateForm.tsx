@@ -143,7 +143,8 @@ export function MandateForm({ current }: { current: MandateVersion }) {
             <span>
               May pay at night without a person
               <span className="mg-hint muted rl-switch-hint">
-                For bills that can&apos;t wait, like fuel or power.
+                Between 22:00 and 06:00. The limits, first payments and bank changes are still
+                checked.
               </span>
             </span>
           </label>

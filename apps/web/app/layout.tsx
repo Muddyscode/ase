@@ -1,16 +1,23 @@
 import { GeistMono } from "geist/font/mono";
-import type { Viewport } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import type { ReactNode } from "react";
+import { LAUNCHED } from "./_lib/launch";
 import "./globals.css";
 
 /** Inter for everything; Geist Mono for money and code (redesign decision 6). */
 const inter = Inter({ subsets: ["latin", "latin-ext"], variable: "--font-inter", display: "swap" });
 
-export const metadata = {
-  title: { default: "àṣẹ", template: "%s · àṣẹ" },
-  description:
-    "Àṣẹ is an agent that pays your business's bills inside a mandate you set, and wakes you only when it should.",
+const TITLE = "Àṣẹ: the agent that pays your business's bills";
+const DESCRIPTION =
+  "Àṣẹ is an agent that pays your business's bills inside a mandate you set, and wakes you only when it should.";
+
+export const metadata: Metadata = {
+  title: { default: TITLE, template: "%s · àṣẹ" },
+  description: DESCRIPTION,
+  openGraph: { title: TITLE, description: DESCRIPTION, siteName: "Àṣẹ", type: "website" },
+  twitter: { card: "summary_large_image" },
+  ...(LAUNCHED ? {} : { robots: { index: false, follow: false } }),
 };
 
 export const viewport: Viewport = {

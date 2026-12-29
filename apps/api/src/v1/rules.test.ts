@@ -96,7 +96,7 @@ const mandateBody = {
   singleCap: naira("1000000"),
   approvalThreshold: naira("0"),
   maxRequestsPerHour: 30,
-  allowNight: true,
+  allowNight: false,
 };
 
 describe("the approval ladder", () => {
@@ -174,7 +174,7 @@ describe("mandates", () => {
     expect(naira).toMatchObject({
       agentId: a.agentId,
       agentName: "Ops agent",
-      current: { id: a.ngnMandateId, version: 2, allowNight: false },
+      current: { id: a.ngnMandateId, version: 2, allowNight: true },
     });
     expect(naira!.versions.map((v) => v.version)).toEqual([2]);
     const dollars = ops.find((i) => i.current.budget.currency === "USD");
@@ -195,7 +195,7 @@ describe("mandates", () => {
     expect(saved).toMatchObject({
       version: 3,
       period: "month",
-      allowNight: true,
+      allowNight: false,
       approvalThreshold: naira("0"),
     });
     expect(saved.id).not.toBe(a.ngnMandateId);

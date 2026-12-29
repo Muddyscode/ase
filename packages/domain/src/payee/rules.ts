@@ -16,9 +16,9 @@ export interface SavedPayeeRule {
   readonly payeeIds: readonly PayeeId[];
   readonly tags: readonly string[];
   /**
-   * Every payee the workspace has saved. Only the payments desk's mandate
-   * may say this (ADR 0017, D1; the database refuses it on any other
-   * agent). The first payment to a new payee still needs a person (ADR 0016,
+   * Every payee the workspace has saved, now or later. The payments desk's
+   * mandate says this (ADR 0017, D1), and so do the limits an owner types at
+   * setup, when no payee exists yet (ADR 0020). Only people save payees. The first payment to a new payee still needs a person (ADR 0016,
    * rule 13).
    */
   readonly everySaved?: true;

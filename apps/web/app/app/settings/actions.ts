@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import type { v1 } from "@ase/contracts";
 import type { z } from "zod";
 import { currentWorkspace, workspaceApi } from "../../_lib/member-api";
+import { formatAmount } from "../../_lib/wire";
 import { AUDIENCE_ORDER, cleanName } from "./words";
 
 /**
@@ -67,4 +68,21 @@ export async function chooseAudience(_prev: SettingState, form: FormData): Promi
       words: "Saved. Home now shows what matters for this choice.",
     }
   );
+}
+
+export async function refillSandbox(): Promise<SettingState> {
+  const current = await currentWorkspace();
+  if (current === null) return failed("", "Sign in to a workspace first.");
+  const r = await workspaceApi.refillSandbox(current.workspace.id);
+  if (!r.ok) return failed("", r.message);
+  revalidatePath("/app", "layout");
+  const balance = formatAmount(r.value.balance);
+  return {
+    kind: "saved",
+    seq: next(),
+    words:
+      r.value.added === null
+        ? `Nothing to add. The balance is ${balance}.`
+        : `Added ${formatAmount(r.value.added)}. The balance is ${balance}.`,
+  };
 }

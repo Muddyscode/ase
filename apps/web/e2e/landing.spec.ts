@@ -1,16 +1,13 @@
 import { expect, test } from "@playwright/test";
 
-test("the landing page tells its story in drawings and one photograph of Lagos at night", async ({
-  page,
-}) => {
+test("the landing page tells its story in drawings, with no photographs", async ({ page }) => {
   await page.goto("/");
-  // The only photograph is Third Mainland Bridge, credited as its licence asks.
-  await expect(page.locator("main img")).toHaveCount(1);
-  await expect(page.locator("main img")).toHaveAttribute("alt", /Third Mainland Bridge/);
-  await expect(page.getByRole("link", { name: "CC BY-SA 4.0" })).toHaveAttribute(
-    "href",
-    "https://creativecommons.org/licenses/by-sa/4.0/",
-  );
+  await expect(page.locator("main img")).toHaveCount(0);
+  await expect(page.getByRole("img", { name: /Third Mainland Bridge/ })).toBeAttached();
+  // The nav is frosted: the build must keep the unprefixed property.
+  await expect(page.locator(".nav-bar")).toHaveCSS("backdrop-filter", /blur\(16px\)/);
+  // The way in is there on a phone too.
+  await expect(page.locator("header").getByRole("link", { name: /Get.*access/ })).toBeVisible();
   await expect(page.getByRole("img", { name: /globe of dots over Nigeria/ })).toBeVisible();
   // Log in goes to the workspace; the sign-in page sends people back there.
   await expect(page.getByRole("link", { name: "Log in", exact: true }).first()).toHaveAttribute(
@@ -23,6 +20,24 @@ test("the landing page tells its story in drawings and one photograph of Lagos a
   // The header links to real pages, not to anchors on this one.
   for (const path of ["/product", "/developers", "/pricing", "/security"]) {
     await expect(page.locator(`header a[href="${path}"]`).first()).toBeVisible();
+  }
+});
+
+test("the sitemap lists real pages, and the site has an icon and a share picture", async ({
+  page,
+  request,
+}) => {
+  const map = await (await request.get("/sitemap.xml")).text();
+  const paths = [...map.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1] ?? "").pathname);
+  expect(paths.length).toBeGreaterThan(5);
+  for (const path of paths) expect((await request.get(path)).status(), path).toBe(200);
+  expect(await (await request.get("/robots.txt")).text()).toContain("Disallow: /app");
+  await page.goto("/");
+  for (const selector of ['link[rel="icon"]', 'meta[property="og:image"]']) {
+    const el = page.locator(selector).first();
+    const url = (await el.getAttribute("href")) ?? (await el.getAttribute("content")) ?? "";
+    const { pathname, search } = new URL(url, page.url());
+    expect((await request.get(`${pathname}${search}`)).status(), selector).toBe(200);
   }
 });
 

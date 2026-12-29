@@ -21,9 +21,11 @@ import { approveHeld } from "../agent/agent-tools";
 import type { RelockResult } from "../fx/relock-fx-quote";
 import type { Member } from "../member/ports";
 import type { Clock, StoredIntent } from "../ports";
-import type { ApprovalsStore, HeldPaymentRecord } from "./ports";
+import type { ApprovalsStore, ApprovalsTransaction, HeldPaymentRecord } from "./ports";
 
 export const APPROVALS_PAGE_MAX = 100;
+/** Pages read for one inbox: 1,000 waiting payments, far past any real queue. */
+const APPROVALS_PAGES_MAX = 10;
 export const DECLINE_REASON_MAX = 1000;
 /** What the agent and the preparer read when a person declines without a reason. */
 export const DEFAULT_DECLINE_MESSAGE = "Declined by a person.";
@@ -45,6 +47,8 @@ export type ListApprovalsOutcome =
  * Owners and approvers. Only payments this person may approve now: not
  * ones they prepared or already answered, not above their limit, and not
  * a second step's payment the owner hasn't answered yet (rules 7, 8, 11).
+ * Oldest first, because those expire first. Reads on past payments this
+ * person can't approve, so other people's never push theirs off the list.
  */
 export function listApprovals(deps: { readonly store: ApprovalsStore; readonly clock: Clock }) {
   return async (member: Member): Promise<ListApprovalsOutcome> => {
@@ -55,10 +59,9 @@ export function listApprovals(deps: { readonly store: ApprovalsStore; readonly c
       if (me === null) return { kind: "forbidden" } as const;
       const max = await tx.singleApproverMax();
       const items: ApprovalItem[] = [];
-      for (const payment of await tx.waiting(APPROVALS_PAGE_MAX)) {
-        // A dollar payment's price is locked when someone approves it, so
-        // until then the newest quote stands in for it.
-        const priced = { ...payment, nairaMinor: payment.nairaMinor ?? payment.quotedNairaMinor };
+      for await (const payment of waitingPayments(tx)) {
+        if (items.length === APPROVALS_PAGE_MAX) break;
+        const priced = atNewestQuote(payment);
         // A sign-in of "now" tells apart the payments that only need a fresh one.
         const check = checkAnswer({
           payment: priced,
@@ -88,6 +91,25 @@ export function listApprovals(deps: { readonly store: ApprovalsStore; readonly c
   };
 }
 
+async function* waitingPayments(tx: ApprovalsTransaction): AsyncGenerator<HeldPaymentRecord> {
+  let after: IntentId | null = null;
+  for (let page = 0; page < APPROVALS_PAGES_MAX; page++) {
+    const batch: readonly HeldPaymentRecord[] = await tx.waiting(APPROVALS_PAGE_MAX, after);
+    yield* batch;
+    if (batch.length < APPROVALS_PAGE_MAX) return;
+    after = batch.at(-1)?.intent.id ?? null;
+  }
+}
+
+/**
+ * A dollar payment's price is locked when someone approves it, so until
+ * then the newest quote stands in for it.
+ */
+const atNewestQuote = (payment: HeldPaymentRecord): HeldPaymentRecord => ({
+  ...payment,
+  nairaMinor: payment.nairaMinor ?? payment.quotedNairaMinor,
+});
+
 export type AnswerOutcome =
   | { readonly kind: "not_found" }
   | { readonly kind: "not_awaiting_approval"; readonly status: StoredIntent["status"] }
@@ -97,6 +119,8 @@ export type AnswerOutcome =
   | { readonly kind: "price_changed"; readonly relock: RelockResult }
   | { readonly kind: "no_mandate" }
   | { readonly kind: "mandate_changed" }
+  | { readonly kind: "agent_paused" }
+  | { readonly kind: "payee_unavailable" }
   | { readonly kind: "over_budget"; readonly remaining: Money }
   /** `step` is the step this answer took. */
   | { readonly kind: "declined"; readonly intent: StoredIntent; readonly step: 1 | 2 }
@@ -137,13 +161,34 @@ export function answerPayment(deps: AnswerDeps) {
     if (reason.length > DECLINE_REASON_MAX) return { kind: "bad_reason" };
     const id = IntentId(intentId);
 
-    const first = await deps.store.inWorkspace(member.workspaceId, (tx) => tx.findIntentById(id));
+    const before = await deps.store.inWorkspace(member.workspaceId, async (tx) => {
+      const payment = await tx.held(id);
+      const me = await tx.answerer(member.userId);
+      if (payment === null || me === null) return { payment, refused: null };
+      // Locking a price can't be undone, so someone the rules refuse never
+      // gets that far. With no quote at all the size is unknown (no_price):
+      // the relock below finds a price and the check after it has the last word.
+      const check = checkAnswer({
+        payment: atNewestQuote(payment),
+        answerer: me,
+        answer: body.answer,
+        singleApproverMaxMinor: await tx.singleApproverMax(),
+        signedInAt: session.signedInAt,
+        now: deps.clock.now(),
+      });
+      return {
+        payment,
+        refused: check.kind === "refused" && check.why !== "no_price" ? check : null,
+      };
+    });
+    const first = before.payment?.intent ?? null;
     if (first === null) return { kind: "not_found" };
     if (first.status !== "awaiting_approval") {
       return { kind: "not_awaiting_approval", status: first.status };
     }
     // A card payment locks a price that is good now before anyone says yes.
     if (body.answer === "approve" && first.rail === "card") {
+      if (before.refused !== null) return before.refused;
       const relock = await deps.relock(member.workspaceId, id);
       if (relock.kind === "not_found") return { kind: "not_found" };
       if (relock.kind === "not_awaiting_approval") {
@@ -156,7 +201,7 @@ export function answerPayment(deps: AnswerDeps) {
 
     try {
       return await deps.store.inWorkspace(member.workspaceId, async (tx) => {
-        await tx.lockAgent(first.agentId);
+        const agent = await tx.lockAgent(first.agentId);
         const payment = await tx.held(id);
         if (payment === null) return { kind: "not_found" } as const;
         const intent = payment.intent;
@@ -202,6 +247,7 @@ export function answerPayment(deps: AnswerDeps) {
         if (!check.completes) return { kind: "awaiting_second", intent, step: check.step } as const;
         const out = await approveHeld(
           tx,
+          agent,
           intent,
           member.userId,
           reason === "" ? null : reason,

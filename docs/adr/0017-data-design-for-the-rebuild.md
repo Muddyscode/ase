@@ -100,7 +100,8 @@ Rules 11 to 13.
   `bank_change_hold_hours` (default 24), `created_by`, `created_at`.
   The newest version applies. A new workspace gets version 1.
 - `mandates` gets `allow_night boolean not null default false`. Mandates
-  are versioned, so this rides on the next mandate version.
+  are versioned, so this rides on the next mandate version. (Migration
+  0049 changed the default to true.)
 - `payees.details_changed_at timestamptz null`, and a new append-only table
   `payee_detail_changes` with the old and new bank code and last 4 digits
   (never the full old number), who changed it and when.

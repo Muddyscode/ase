@@ -43,8 +43,11 @@ export interface ApprovalsTransaction extends ApprovalTransaction {
   singleApproverMax(): Promise<bigint>;
   /** Any status. */
   held(id: IntentId): Promise<HeldPaymentRecord | null>;
-  /** Every payment awaiting approval, newest first, at most `limit`. */
-  waiting(limit: number): Promise<readonly HeldPaymentRecord[]>;
+  /**
+   * Payments awaiting approval, oldest first (they expire first), at most
+   * `limit`; with `after`, the ones that follow that payment.
+   */
+  waiting(limit: number, after: IntentId | null): Promise<readonly HeldPaymentRecord[]>;
   addAnswer(input: {
     readonly intentId: IntentId;
     readonly userId: string;

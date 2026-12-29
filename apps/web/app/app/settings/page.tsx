@@ -4,7 +4,7 @@ import { ArrowIcon, BellIcon, InvoiceIcon, SettingsIcon } from "../../_component
 import { accountApi, currentWorkspace, workspaceApi } from "../../_lib/member-api";
 import { formatAmount } from "../../_lib/wire";
 import { ROLE_WORDS } from "../people/roles";
-import { AudienceForm, NameForm } from "./SettingsForms";
+import { AudienceForm, NameForm, RefillForm } from "./SettingsForms";
 import { AUDIENCE_WORDS } from "./words";
 import "../_components/manage.css";
 import "./settings.css";
@@ -93,6 +93,15 @@ export default async function SettingsPage() {
               This is fixed now, because the workspace&apos;s first live payment has gone through.
             </p>
           )}
+        </section>
+      )}
+
+      {isOwner && !live && (
+        <section className="mg-panel" aria-labelledby="refill">
+          <h2 id="refill" className="mg-panel-title">
+            Sandbox money
+          </h2>
+          <RefillForm />
         </section>
       )}
 

@@ -19,12 +19,16 @@ export default function SecurityPage() {
           <RailsLine />
         </div>
       </section>
-      <Block title="Eight checks on every payment">
+      <Block title="What every payment is checked for">
         <p>
-          The agent&rsquo;s key is active; the mandate is active; the amount is under the
-          single-payment cap and inside the period budget; the payee is allowed; it is not a burst
-          of repeats; it is inside the hours you set; and anything over your line waits for you. A
-          payment that fails a check is blocked and stays blocked.
+          The agent and its mandate are active; the amount is under the cap for one payment and
+          inside the budget; the payee is allowed; the agent is not asking too often; and it is
+          inside the hours you set. A payment that fails one of these is blocked and stays blocked.
+        </p>
+        <p>
+          Some payments wait for a person instead: anything over your line, the first payment to a
+          new payee, a payee whose bank details just changed, the same payment twice in ten minutes,
+          an amount far above the usual, and a reason that doesn&rsquo;t fit what the agent is for.
         </p>
       </Block>
       <Block title="Saved payees only">
