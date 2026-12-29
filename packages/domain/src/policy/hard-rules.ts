@@ -54,7 +54,7 @@ export type CheckCode =
   | "velocity_exceeded"
   | "outside_time_window"
   | "over_approval_threshold"
-  /** Above what was approved for a repeating payment, but within what an owner may allow (unit 68). */
+  /** Above what a person authorised ahead of time, but within what an owner may allow (unit 68). */
   | "over_approved_amount"
   /** A limit an owner approved this one payment past (unit 61). The check passes. */
   | "passed_by_owner";
@@ -117,8 +117,8 @@ export interface HardRuleInput {
   readonly usage: Usage;
   readonly now: Instant;
   /**
-   * The most a person already approved for this exact payment: a repeating
-   * payment's approved terms (rules 3 and 5 of the repeating payment rules).
+   * The most a person already authorised for this payment: a repeating
+   * payment's approved terms (its rules 3 and 5), or any other bill's.
    * It replaces the approval threshold: up to it the payment passes, above it
    * a person approves even below the threshold. Every other rule still
    * applies. Omitted or null: no standing approval.
@@ -126,7 +126,7 @@ export interface HardRuleInput {
   readonly standingApproval?: Money | null;
   /**
    * The owner checked the bank's name for this payee and signed in again when
-   * they set this repeating payment up (unit 68, rule 2), so it does not wait
+   * they authorised it (unit 68, rule 2), so it does not wait
    * out a new payee's cooling-off. Nothing else about the payee is loosened.
    */
   readonly payeeConfirmed?: boolean;
@@ -445,10 +445,10 @@ function checkThreshold({ request, standingApproval }: HardRuleInput, m: Mandate
     return wrongCurrency("approval_threshold", m, request.amount);
   const details = { amount: money(request.amount), threshold: money(m.approvalThreshold) };
   const standing = standingApproval ?? null;
-  // A repeating payment: what a person approved replaces the threshold, both
+  // Authorised ahead of time: what a person said yes to replaces the threshold, both
   // ways. Up to it, no one is asked again (rule 3); above it, a person is,
   // even below the threshold (rule 5). Up to the threshold that person can be
-  // the owner, who allows the one date (unit 68, rule 3); above it, someone
+  // the owner, who allows the one payment (unit 68, rule 3); above it, someone
   // else approves, as for any payment that size.
   if (standing !== null && standing.currency === request.amount.currency) {
     const withStanding = { ...details, standing_approval: money(standing) };
@@ -458,7 +458,7 @@ function checkThreshold({ request, standingApproval }: HardRuleInput, m: Mandate
           "approval_threshold",
           "review",
           "over_approved_amount",
-          "Above the amount approved for this repeating payment.",
+          "Above the amount a person authorised for this payment.",
           withStanding,
         );
       }
@@ -466,13 +466,13 @@ function checkThreshold({ request, standingApproval }: HardRuleInput, m: Mandate
         "approval_threshold",
         "review",
         "over_approval_threshold",
-        "Above the amount approved for this repeating payment; a person must approve.",
+        "Above the amount a person authorised for this payment; a person must approve.",
         withStanding,
       );
     }
     return pass(
       "approval_threshold",
-      "Within the amount a person approved for this repeating payment.",
+      "Within the amount a person authorised for this payment.",
       withStanding,
     );
   }

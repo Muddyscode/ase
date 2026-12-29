@@ -43,6 +43,7 @@ import type {
   KeyGrant,
   KeyHasher,
   NewIntent,
+  PaymentTarget,
   StoredIntent,
   Timer,
 } from "../ports";
@@ -66,6 +67,32 @@ import {
 } from "./decide";
 import { lagosDayStart, overPerDayLimit, overPerPaymentLimit } from "./key-limits";
 
+/**
+ * A person's yes, given before the payment was made, as its caller states it
+ * (unit 68). The engine never looks up where it came from, so every kind of
+ * bill is judged by the same check: a repeating payment states its approved
+ * terms, and a supplier's bill will state the account the owner said yes to
+ * and what is left of its week (unit 65).
+ *
+ * Only Àṣẹ's own schedules state one. Nothing an agent or a person sends to
+ * the API becomes one, and the database refuses one off the payments desk
+ * (0043; unit 65 widens that to the supplier agent).
+ */
+export interface AuthorisedAhead {
+  /** Who the yes was for. A payment to anyone else is refused as a bug. */
+  readonly payTo: PaymentTarget;
+  /**
+   * The most this one payment may be, in minor units of its currency. It
+   * replaces the approval threshold both ways: up to it nobody is asked
+   * again, above it a person is. Zero: always ask.
+   */
+  readonly upToMinor: bigint;
+  /** The owner who confirmed the bank's name for the payee at set-up (rule 2). */
+  readonly payeeConfirmedBy?: string;
+  /** An owner's yes to this one payment past some limits (unit 61, and rule 3). */
+  readonly ownerPass?: OwnerPass;
+}
+
 export interface SubmitCommand {
   readonly agent: AuthenticatedAgent;
   /** The key the agent signed in with, for its limits (rule 41). None: no key limits. */
@@ -85,21 +112,10 @@ export interface SubmitCommand {
   /** The person who prepared it, when the agent is the payments desk (0028). */
   readonly preparedBy?: string;
   /**
-   * A repeating payment's standing approval, in minor units of the payment's
-   * currency (repeating rule 3). Up to it the payment needs no new approval;
-   * above it a person approves. Only for the desk, so only with preparedBy.
+   * What a person authorised before this payment was made. None: nobody did,
+   * so it is judged as a payment asked for now.
    */
-  readonly standingApprovalMinor?: bigint;
-  /**
-   * An owner's yes to this repeating payment date past some limits (unit
-   * 61). Only with a standing approval, so only for a repeating payment.
-   */
-  readonly ownerPass?: OwnerPass;
-  /**
-   * The owner who confirmed the bank's name for the payee when they set the
-   * repeating payment up (unit 68, rule 2). Only with a standing approval.
-   */
-  readonly payeeConfirmedBy?: string;
+  readonly authorised?: AuthorisedAhead;
 }
 
 export type SubmitResult =
@@ -216,7 +232,7 @@ export function submitSpendIntent(deps: SubmitDeps) {
       }
 
       const request = toSpendRequest(cmd, amount);
-      const given = authorityIn(cmd, amount);
+      const given = authorityIn(cmd, request);
       const authority = authorityOf(given);
       const ahead = authorisedAhead(authority);
       const { mandate, payee, hard } = await judge(tx, agent, request, now, null, authority);
@@ -351,37 +367,29 @@ async function askMetered(
 
 /** What the command says a person authorised, checked, as it is stored with the payment. */
 function authorityIn(
-  cmd: SubmitCommand,
-  amount: Money,
+  { authorised }: SubmitCommand,
+  request: SpendRequest,
 ): Required<Pick<NewIntent, "standingApproval" | "ownerPass" | "payeeConfirmedBy">> {
-  if (cmd.payeeConfirmedBy !== undefined && cmd.standingApprovalMinor === undefined) {
-    throw new InvalidSubmitCommandError("a payee confirmed at set-up is for a repeating payment");
+  if (authorised === undefined) {
+    return { standingApproval: null, ownerPass: null, payeeConfirmedBy: null };
+  }
+  const { payTo, upToMinor, ownerPass = null, payeeConfirmedBy = null } = authorised;
+  const same =
+    request.rail === "card"
+      ? payTo.merchant !== undefined && normaliseMerchant(payTo.merchant) === request.merchant
+      : payTo.payeeId === request.payeeId;
+  if (!same) {
+    throw new InvalidSubmitCommandError("this payment is not to whom a person authorised");
+  }
+  if (upToMinor < 0n) throw new InvalidSubmitCommandError("an authorised amount is not below zero");
+  if (ownerPass?.rules.length === 0) {
+    throw new InvalidSubmitCommandError("an owner's yes names a limit");
   }
   return {
-    standingApproval: standingOf(cmd, amount),
-    ownerPass: ownerPassOf(cmd),
-    payeeConfirmedBy: cmd.payeeConfirmedBy ?? null,
+    standingApproval: Money.of(upToMinor, request.amount.currency),
+    ownerPass,
+    payeeConfirmedBy,
   };
-}
-
-function ownerPassOf(cmd: SubmitCommand): OwnerPass | null {
-  const pass = cmd.ownerPass;
-  if (pass === undefined) return null;
-  if (cmd.standingApprovalMinor === undefined) {
-    throw new InvalidSubmitCommandError("an owner's yes past a limit is for a repeating payment");
-  }
-  if (pass.rules.length === 0) throw new InvalidSubmitCommandError("an owner's yes names a limit");
-  return pass;
-}
-
-function standingOf(cmd: SubmitCommand, amount: Money): Money | null {
-  const minor = cmd.standingApprovalMinor;
-  if (minor === undefined) return null;
-  if (cmd.preparedBy === undefined) {
-    throw new InvalidSubmitCommandError("a standing approval comes only with the payments desk");
-  }
-  if (minor <= 0n) throw new InvalidSubmitCommandError("a standing approval is above zero");
-  return Money.of(minor, amount.currency);
 }
 
 function toSpendRequest(cmd: SubmitCommand, amount: Money): SpendRequest {
@@ -417,14 +425,9 @@ export function previewSpend(deps: Pick<SubmitDeps, "store">) {
       const agent = await tx.lockAgent(cmd.agent.agentId);
       if (agent === null) return [{ rule: "agent_active", outcome: "block", code: "agent_paused" }];
       const amount = Money.of(cmd.amountMinor, cmd.currency);
-      const { hard } = await judge(
-        tx,
-        agent,
-        toSpendRequest(cmd, amount),
-        at,
-        null,
-        authorityOf(authorityIn(cmd, amount)),
-      );
+      const request = toSpendRequest(cmd, amount);
+      const authority = authorityOf(authorityIn(cmd, request));
+      const { hard } = await judge(tx, agent, request, at, null, authority);
       return hard.checks.map((c) => ({ rule: c.rule, outcome: c.outcome, code: c.code }));
     });
 }

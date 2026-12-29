@@ -109,11 +109,11 @@ export interface StoredIntent {
   readonly fx: StoredQuote | null;
   readonly createdAt: Instant;
   /**
-   * A repeating payment's standing approval, in the intent's currency (0043):
-   * it replaces the approval threshold for this one payment. None otherwise.
+   * The most a person authorised for this payment ahead of time, in its own
+   * currency (0043). It replaces the approval threshold. None otherwise.
    */
   readonly standingApproval?: Money | null;
-  /** An owner's yes to this repeating payment date past some limits (0048, unit 61). */
+  /** An owner's yes to this one payment past some limits (0048, unit 61). */
   readonly ownerPass?: OwnerPass | null;
   /** The owner who confirmed the bank's name for this payee at set-up (unit 68, rule 2). */
   readonly payeeConfirmedBy?: string | null;
@@ -142,7 +142,7 @@ export interface NewIntent {
   readonly apiKeyId?: string | null;
   /** The person who prepared it on the payments desk (0028). None for an agent's own payment. */
   readonly preparedBy?: string | null;
-  /** A repeating payment's standing approval (0043). Only with preparedBy. */
+  /** The most a person authorised for it ahead of time (0043). */
   readonly standingApproval?: Money | null;
   /** An owner's yes past some limits (0048). Only with a standing approval. */
   readonly ownerPass?: OwnerPass | null;

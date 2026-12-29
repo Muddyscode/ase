@@ -156,7 +156,7 @@ export interface Judged {
 
 /** What a person authorised before this payment was made. */
 export interface Authority {
-  /** The most they approved for it (0043); null when nobody authorised it ahead of time. */
+  /** The most this payment may be (0043); null when nobody authorised it ahead of time. */
   readonly standing: Money | null;
   readonly ownerPass: OwnerPass | null;
   /** They confirmed the bank's name for the payee at set-up (unit 68, rule 2). */
@@ -179,9 +179,9 @@ export const authorityOf = (
 
 /**
  * What a set-up yes covers besides the amount (unit 68, rules 1 and 4): a
- * Claude check that can't answer, and the first payment to the payee. Today
- * only a repeating payment has one. If another kind of payment gets a
- * standing approval and should be treated differently, decide it here.
+ * Claude check that can't answer, and the first payment to the payee. It is
+ * the same for every kind of bill: the caller says what was authorised
+ * (`AuthorisedAhead`), and nothing here asks what kind of bill it is.
  */
 export const authorisedAhead = (authority: Authority): boolean => authority.standing !== null;
 

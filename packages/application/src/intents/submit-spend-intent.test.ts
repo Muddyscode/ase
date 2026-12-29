@@ -23,7 +23,7 @@ import {
   type MemoryWorld,
 } from "../test-support/memory-store";
 import type { KeyGrant } from "../ports";
-import type { SubmitCommand } from "./submit-spend-intent";
+import type { AuthorisedAhead, SubmitCommand } from "./submit-spend-intent";
 import { submitSpendIntent } from "./submit-spend-intent";
 
 // Wednesday 2 December 2026, 12:00 in Lagos.
@@ -274,7 +274,7 @@ describe("SubmitSpendIntent: a bill authorised ahead of time (unit 68)", () => {
       activeFrom,
       createdAt: instant(Date.UTC(2026, 10, 19)),
     });
-  const bill = (over: Partial<SubmitCommand> = {}) =>
+  const bill = (over: Partial<AuthorisedAhead> = {}, payment: Partial<SubmitCommand> = {}) =>
     card({
       rail: "transfer",
       currency: "NGN",
@@ -282,8 +282,8 @@ describe("SubmitSpendIntent: a bill authorised ahead of time (unit 68)", () => {
       merchant: null,
       payeeId: RIDER,
       preparedBy: "u-owner",
-      standingApprovalMinor: 350_000n,
-      ...over,
+      authorised: { payTo: { payeeId: RIDER }, upToMinor: 350_000n, ...over },
+      ...payment,
     });
   /** The same kind of payment, that nobody authorised ahead of time. */
   const oneOff = (over: Partial<SubmitCommand> = {}) =>
@@ -319,14 +319,12 @@ describe("SubmitSpendIntent: a bill authorised ahead of time (unit 68)", () => {
 
   it("rule 3: above the approved amount it is not paid, whatever Claude does", async () => {
     checker.answer = { result: "timeout", reason: null, model: null, cached: false };
-    expect((await outcomeOf(bill({ standingApprovalMinor: 349_999n }))).status).toBe(
-      "awaiting_approval",
-    );
+    expect((await outcomeOf(bill({ upToMinor: 349_999n }))).status).toBe("awaiting_approval");
   });
 
   it("rule 3: an owner who allows that one payment is enough, however unusual its size", async () => {
     history({ payeeId: RIDER }, [ngn(100_000n), ngn(100_000n), ngn(100_000n)]);
-    const above = { standingApprovalMinor: 120_000n };
+    const above = { upToMinor: 120_000n };
     const allowed = { rules: ["approval_threshold" as const], by: "u-owner" };
     const intent = await outcomeOf(bill({ ...above, ownerPass: allowed }));
     expect(intent.status).toBe("approved");
@@ -337,16 +335,31 @@ describe("SubmitSpendIntent: a bill authorised ahead of time (unit 68)", () => {
     expect((await outcomeOf(bill())).status).toBe("blocked");
     const intent = await outcomeOf(bill({ payeeConfirmedBy: "u-owner" }));
     expect(intent.status).toBe("approved");
-    await expect(submit(oneOff({ payeeConfirmedBy: "u-owner" }))).rejects.toThrow(
-      /repeating payment/,
-    );
+  });
+
+  it("covers bills whose amount changes, up to what the caller says is left", async () => {
+    // A supplier's week: no repeating payment and no fixed amount (unit 65).
+    checker.answer = { result: "timeout", reason: null, model: null, cached: false };
+    const pay = (key: string, amountMinor: bigint, upToMinor: bigint) =>
+      outcomeOf(
+        bill({ upToMinor }, { idempotencyKey: key, amountMinor, task: "Tomatoes", reason: key }),
+      );
+    expect((await pay("supplier-1", 200_000n, 500_000n)).status).toBe("approved");
+    expect((await pay("supplier-2", 300_000n, 300_000n)).status).toBe("approved");
+    expect((await pay("supplier-3", 100_000n, 0n)).status).toBe("awaiting_approval");
+  });
+
+  it("refuses a payment to anyone but the payee a person authorised", async () => {
+    for (const payTo of [{ payeeId: PayeeId("someone-else") }, { merchant: "vercel.com" }]) {
+      await expect(submit(bill({ payTo }))).rejects.toThrow(/not to whom a person authorised/);
+    }
   });
 
   it("rule 4: the set-up yes covers the first payment; night and new bank details still wait", async () => {
     world.personFacts.set(WS, { payeeHasSettled: false });
     expect((await outcomeOf(bill())).status).toBe("approved");
     world.personFacts.set(WS, { payeeHasSettled: false, bankChangedAt: NOW });
-    const changed = await outcomeOf(bill({ amountMinor: 330_000n }));
+    const changed = await outcomeOf(bill({}, { amountMinor: 330_000n }));
     expect(changed.status).toBe("awaiting_approval");
     expect(changed.decision?.checks.at(-1)).toMatchObject({
       rule: "needs_person",

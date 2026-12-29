@@ -13,12 +13,12 @@ belong to supplier payments, ADR 0021.)
 
 ## How
 
-- **One engine.** `Authority` in `intents/decide.ts` holds what a person
-  authorised before a payment was made. `authorisedAhead` is the one place
-  that says which payments rules 1 and 4 cover. Supplier payments (unit 65)
-  will follow
-  the same rules (Michael, 29 December) and can build on it; nothing here gives
-  them an authority.
+- **One engine, and the caller says what was authorised.** `authorised` on
+  `SubmitCommand` states who may be paid, the most this one payment may be, who
+  confirmed the bank's name and any limit an owner allowed it past. The engine
+  compares the payment with that and never with a repeating payment, so every
+  kind of bill gets the same check. `authorisedAhead` in `intents/decide.ts` is
+  the one place that says what rules 1 and 4 cover.
 - **Rule 1** passes the `intent_match` check with the code
   `covered_by_authority`, for a timeout, an error or a paused check only. The
   record still says Claude didn't answer. If the agent's rules changed while
@@ -32,6 +32,33 @@ belong to supplier payments, ADR 0021.)
   bill's amount, so before this they could have raised it after the owner's yes.
 - **Rule 4** leaves out the first-payment reason only. Night and changed bank
   details still need a person.
+
+## For supplier payments (unit 65)
+
+Michael confirmed on 29 December that suppliers follow the same rules. Nothing
+here gives them an authority; this is how unit 65 states one. Call
+`submitSpendIntent` (`packages/application/src/intents/submit-spend-intent.ts`)
+with the recorded bill's amount as `amountMinor`, and:
+
+```ts
+authorised: {
+  payTo: { payeeId }, // the account the owner said yes to, from the supplier's terms
+  upToMinor, // the lower of what is left of the week and "ask me above"; 0 means always ask
+  payeeConfirmedBy, // the owner who confirmed the bank's name; leave out if nobody did
+}
+```
+
+- `upToMinor` replaces the agent's approval threshold, so the caller takes the
+  lower of the two amounts. The caller also keeps two bills from using the same
+  part of the week, checks the due date, and leaves `authorised` out of a bill
+  marked for a person.
+- `previewSpend` takes the same command and writes nothing.
+- The database still allows this only on the payments desk and for a repeating
+  payment's date. 0053 needs to widen two things of `spend_intents`: the
+  constraint `spend_intents_standing_approval` (it needs a preparer and an
+  amount above zero) and the function `app.spend_intents_payee_confirmed_guard`
+  (add the supplier's own terms and bill next to the repeating date).
+- Assumption 4 below matters more for suppliers, whose amounts change.
 
 ## Assumptions, for Michael to correct
 

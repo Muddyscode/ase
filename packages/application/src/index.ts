@@ -13,6 +13,7 @@ export {
   InvalidSubmitCommandError,
   previewSpend,
   submitSpendIntent,
+  type AuthorisedAhead,
   type SubmitCommand,
   type SubmitDeps,
   type SubmitResult,

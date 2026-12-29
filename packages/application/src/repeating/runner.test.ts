@@ -396,7 +396,7 @@ describe("the reminder and the payment", () => {
       payeeId: BANK,
       merchant: null,
       preparedBy: "u-owner",
-      standingApprovalMinor: 15_000_000n,
+      authorised: { payTo: { payeeId: BANK }, upToMinor: 15_000_000n },
     });
   });
 
@@ -462,26 +462,28 @@ describe("the reminder and the payment", () => {
     w.at(instant(day("2026-12-20") + 4 * HOUR));
     await w.run();
     expect(w.submitted).toHaveLength(0);
-    expect(w.previewed.at(-1)!.command.ownerPass).toBeUndefined();
+    expect(w.previewed.at(-1)!.command.authorised?.ownerPass).toBeUndefined();
 
     w.pass();
     await w.run();
     expect(w.submitted).toMatchObject([
       {
         amountMinor: 2_600_000n,
-        standingApprovalMinor: 2_000_000n,
-        ownerPass: { rules: ["approval_threshold"], by: "u-owner" },
+        authorised: {
+          upToMinor: 2_000_000n,
+          ownerPass: { rules: ["approval_threshold"], by: "u-owner" },
+        },
       },
     ]);
   });
 
   it("names who confirmed the payee at set-up, so a new one doesn't wait (unit 68, rule 2)", async () => {
     await w.tickAt(day("2026-12-20"));
-    expect(w.submitted[0]!.payeeConfirmedBy).toBeUndefined();
+    expect(w.submitted[0]!.authorised?.payeeConfirmedBy).toBeUndefined();
     w = world();
     w.confirmPayee();
     await w.tickAt(day("2026-12-20"));
-    expect(w.submitted[0]!.payeeConfirmedBy).toBe("u-owner");
+    expect(w.submitted[0]!.authorised?.payeeConfirmedBy).toBe("u-owner");
   });
 
   it("takes an amount set after the reminder", async () => {
@@ -752,7 +754,7 @@ describe("limits an owner can pass (unit 61)", () => {
     expect(w.submitted).toHaveLength(1);
     expect(w.submitted[0]).toMatchObject({
       idempotencyKey: `repeating:${RID}:2026-12-20:1`,
-      ownerPass: { rules: ["single_payment_cap"], by: "u-owner" },
+      authorised: { ownerPass: { rules: ["single_payment_cap"], by: "u-owner" } },
     });
   });
 
@@ -780,7 +782,7 @@ describe("limits an owner can pass (unit 61)", () => {
     expect(w.runs[0]).toMatchObject({ state: "paying", attempts: 2 });
     expect(w.submitted.at(-1)).toMatchObject({
       idempotencyKey: `repeating:${RID}:2026-12-20:2`,
-      ownerPass: { rules: ["single_payment_cap"], by: "u-owner" },
+      authorised: { ownerPass: { rules: ["single_payment_cap"], by: "u-owner" } },
     });
   });
 
@@ -791,7 +793,7 @@ describe("limits an owner can pass (unit 61)", () => {
     w.previewWith([]);
     await w.tickAt(instant(day("2026-12-20") + 4 * HOUR));
     expect(w.runs[0]).toMatchObject({ state: "paying", attempts: 2 });
-    expect(w.submitted.at(-1)!.ownerPass).toBeUndefined();
+    expect(w.submitted.at(-1)!.authorised?.ownerPass).toBeUndefined();
   });
 
   it("reminds every 4 hours while still stopped, then declines at 72 hours", async () => {

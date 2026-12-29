@@ -32,6 +32,7 @@ import {
   REPEATING_CURRENCY,
   afterAttempt,
   PAY_HOUR,
+  PayeeId,
   heldStep,
   lagosTime,
   limitsStopping,
@@ -620,9 +621,12 @@ function command(
     task: `The repeating payment "${rec.label}" for ${dayWords(dueOn)}.`,
     reason: `A repeating payment a person set up and approved; this is its ${dayWords(dueOn)} date.`,
     preparedBy: terms.proposedBy,
-    standingApprovalMinor: mostPerDate(terms),
-    ...(ownerPass === null ? {} : { ownerPass }),
-    ...(terms.payeeConfirmedBy === null ? {} : { payeeConfirmedBy: terms.payeeConfirmedBy }),
+    authorised: {
+      payTo: { payeeId: PayeeId(terms.payeeId) },
+      upToMinor: mostPerDate(terms),
+      ...(ownerPass === null ? {} : { ownerPass }),
+      ...(terms.payeeConfirmedBy === null ? {} : { payeeConfirmedBy: terms.payeeConfirmedBy }),
+    },
   };
 }
 

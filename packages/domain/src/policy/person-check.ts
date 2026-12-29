@@ -1,8 +1,8 @@
 /**
  * Payments that always need a person, whatever the amount (ADR 0016 rule 13):
  *
- * - the first payment to a saved payee, unless a person's yes when a
- *   repeating payment was set up already covers it (unit 68, rule 4: the
+ * - the first payment to a saved payee, unless a person who
+ *   authorised the bill ahead of time already covers it (unit 68, rule 4: the
  *   caller then passes payeeHasSettled as null);
  * - a payment in the ladder's night (22:00 to 06:00 Lagos by default),
  *   unless the mandate says it may pay at night;

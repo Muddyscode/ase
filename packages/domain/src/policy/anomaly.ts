@@ -56,7 +56,7 @@ export interface AnomalyInput {
    */
   readonly duplicatesInWindow: number;
   /**
-   * A person already approved paying this target, for a repeating payment
+   * A person already authorised paying this target ahead of time
    * (repeating rule 3): that answers "a person decides the first time".
    * The amount and duplicate checks still apply.
    */
@@ -154,7 +154,7 @@ export function evaluateAnomalies(input: AnomalyInput): AnomalyResult {
     !first
       ? "This agent has paid here before."
       : setUp
-        ? "A person approved paying here when the repeating payment was set up."
+        ? "A person authorised paying here ahead of time."
         : "This agent has never paid here before, so a person decides the first time.",
     setUp ? { first_payment: first, approved_at_setup: true } : { first_payment: first },
   );
