@@ -59,6 +59,7 @@ Standing rules for every Claude Code session in this repo. Read this file and `d
   - financial rows are append-only, never updated in place.
 - **Idempotency** on every write endpoint that moves money or issues cards.
 - **The LLM intent check can only make a decision stricter**, never approve what the rules block. A timeout means review.
+  - One exception (Michael, 29 December 2026): a payment a person authorised ahead of time, whose payee, amount and date all match, is still paid when the check can't answer. An answer Claude does give always counts (ADR 0016, rule 13a).
 - **Never store full card numbers.**
 - **Never commit secrets.**
   - Real values go in `.env` (git-ignored).

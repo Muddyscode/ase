@@ -35,9 +35,11 @@ import {
   repeatingTerms,
   resumeNeedsConfirmation,
   termsChanged,
+  FRESH_SIGN_IN_WINDOW_MS,
   REPEATING_LABEL_MAX,
   type AnswerRefusal,
   type ApprovalAnswer,
+  type Instant,
   type LocalDay,
   type RepeatingStatus,
   type RepeatingTerms,
@@ -48,6 +50,8 @@ import type { Clock } from "../ports";
 import type {
   DateAmount,
   LimitCheck,
+  PayeeConfirmation,
+  RepeatingPayee,
   RepeatingRecord,
   RepeatingStore,
   RepeatingTransaction,
@@ -139,12 +143,45 @@ export type PayeeProblem = "payee_not_found" | "payee_disabled" | "payee_wrong_k
 async function checkPayee(
   tx: RepeatingTransaction,
   terms: RepeatingTerms,
-): Promise<PayeeProblem | null> {
+): Promise<RepeatingPayee | PayeeProblem> {
   const payee = await tx.payee(terms.payeeId);
   if (payee === null) return "payee_not_found";
   if (payee.status === "disabled") return "payee_disabled";
   const wanted = terms.rail === "transfer" ? "bank_account" : "biller";
-  return payee.kind === wanted ? null : "payee_wrong_kind";
+  return payee.kind === wanted ? payee : "payee_wrong_kind";
+}
+
+/** Why the owner's yes to the bank's name was not taken. */
+export type ConfirmProblem =
+  /** Not the name the bank gave: it changed, or the screen is old. */
+  | "payee_name_differs"
+  /** A biller has no bank name, and changed bank details always wait (rule 13). */
+  | "payee_must_wait"
+  | "confirm_fresh_sign_in";
+
+/** The bank's name as the owner read it, and their sign-in (unit 68, rule 2). */
+export interface ConfirmInput {
+  readonly name: string;
+  readonly session: SessionTimes;
+}
+
+/**
+ * Unit 68, rule 2: an authorised bill skips a new payee's waiting time once
+ * the owner says the bank's name is who they mean to pay, having signed in
+ * within the last 15 minutes. Without that yes the payee waits as before.
+ */
+function confirmPayee(
+  payee: RepeatingPayee,
+  input: ConfirmInput | null,
+  by: string,
+  now: Instant,
+): PayeeConfirmation | ConfirmProblem | null {
+  if (input === null) return null;
+  if (payee.verifiedName === null || payee.replacesAnother) return "payee_must_wait";
+  if (input.name !== payee.verifiedName) return "payee_name_differs";
+  const at = input.session.signedInAt;
+  if (at === null || at > now || now - at > FRESH_SIGN_IN_WINDOW_MS) return "confirm_fresh_sign_in";
+  return { name: payee.verifiedName, by, signedInAt: at };
 }
 
 /** Thrown when the desk is missing: every workspace gets one (migration 0028). */
@@ -163,26 +200,35 @@ async function ownersLine(tx: RepeatingTransaction): Promise<bigint> {
 export type SetUpOutcome =
   | { readonly kind: "forbidden" }
   | { readonly kind: "bad_label" }
-  | { readonly kind: PayeeProblem }
+  | { readonly kind: PayeeProblem | ConfirmProblem }
   /** `approved`: the owner's own line covers it, so it is active now. */
   | { readonly kind: "created"; readonly item: RepeatingView; readonly approved: boolean };
 
 export function setUpRepeating(deps: RepeatingDeps) {
   return async (
     member: Member,
-    input: { label: string; terms: RepeatingTerms },
+    input: { label: string; terms: RepeatingTerms; confirm?: ConfirmInput | null },
   ): Promise<SetUpOutcome> => {
     if (!isOwner(member)) return { kind: "forbidden" };
     const label = input.label.trim();
     if (label.length < 1 || label.length > REPEATING_LABEL_MAX) return { kind: "bad_label" };
-    const today = lagosDay(deps.clock.now());
+    const now = deps.clock.now();
+    const today = lagosDay(now);
     // Throws InvalidRepeatingError, which the edge turns into a 422.
     const terms = repeatingTerms(input.terms, today);
     return deps.store.inWorkspace(member.workspaceId, async (tx) => {
-      const problem = await checkPayee(tx, terms);
-      if (problem !== null) return { kind: problem } as const;
+      const payee = await checkPayee(tx, terms);
+      if (typeof payee === "string") return { kind: payee } as const;
+      const payeeConfirmed = confirmPayee(payee, input.confirm ?? null, member.userId, now);
+      if (typeof payeeConfirmed === "string") return { kind: payeeConfirmed } as const;
       const approved = !needsSetupApproval(terms, await ownersLine(tx));
-      const id = await tx.create({ label, createdBy: member.userId, terms, approved });
+      const id = await tx.create({
+        label,
+        createdBy: member.userId,
+        terms,
+        approved,
+        payeeConfirmed,
+      });
       const record = await tx.find(id);
       if (record === null) throw new Error("repeating payment vanished after insert");
       return { kind: "created", item: await view(tx, record, today), approved } as const;
@@ -273,18 +319,25 @@ export type ChangeOutcome =
   /** A version already waits: answer it, or stop and start again. */
   | { readonly kind: "already_waiting" }
   | { readonly kind: "no_change" }
-  | { readonly kind: PayeeProblem }
+  | { readonly kind: PayeeProblem | ConfirmProblem }
   | { readonly kind: "changed"; readonly item: RepeatingView; readonly approved: boolean };
 
 /**
  * Rule 3: any change to what, whom or when is a new version. At or below
  * the owner's line it takes over at once; above it, it waits for approval
- * while the approved terms keep running.
+ * while the approved terms keep running. A yes to the bank's name belongs to
+ * the version it was given for, so new terms ask for it again.
  */
 export function changeRepeating(deps: RepeatingDeps) {
-  return async (member: Member, id: string, input: RepeatingTerms): Promise<ChangeOutcome> => {
+  return async (
+    member: Member,
+    id: string,
+    input: RepeatingTerms,
+    confirm: ConfirmInput | null = null,
+  ): Promise<ChangeOutcome> => {
     if (!isOwner(member)) return { kind: "forbidden" };
-    const today = lagosDay(deps.clock.now());
+    const now = deps.clock.now();
+    const today = lagosDay(now);
     const terms = repeatingTerms(input, today);
     return deps.store.inWorkspace(member.workspaceId, async (tx) => {
       const record = await tx.find(id, true);
@@ -294,8 +347,10 @@ export function changeRepeating(deps: RepeatingDeps) {
       if (record.current !== null && !termsChanged(record.current, terms)) {
         return { kind: "no_change" } as const;
       }
-      const problem = await checkPayee(tx, terms);
-      if (problem !== null) return { kind: problem } as const;
+      const payee = await checkPayee(tx, terms);
+      if (typeof payee === "string") return { kind: payee } as const;
+      const payeeConfirmed = confirmPayee(payee, confirm, member.userId, now);
+      if (typeof payeeConfirmed === "string") return { kind: payeeConfirmed } as const;
       const approved = !needsSetupApproval(terms, await ownersLine(tx));
       const version = record.lastVersion + 1;
       const termsId = await tx.addTerms({
@@ -304,6 +359,7 @@ export function changeRepeating(deps: RepeatingDeps) {
         terms,
         proposedBy: member.userId,
         approved: false,
+        payeeConfirmed,
       });
       if (approved) await approve(tx, record, termsId);
       return { kind: "changed", item: await reread(tx, id, today), approved } as const;

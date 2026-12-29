@@ -64,6 +64,8 @@ export function mergeDecision(
   intent: IntentCheck,
   anomaly: AnomalyResult,
   fx: FxRateCheck,
+  /** A person authorised this payment ahead of time (unit 68, rule 1). */
+  authorised = false,
 ): Decision {
   if (hard.outcome !== "block" && intent.result === "skipped") {
     // Skipping is only safe when the hard rules already block (A1).
@@ -72,9 +74,10 @@ export function mergeDecision(
   if (hard.outcome !== "block" && fx.details["checked"] === false) {
     throw new InvalidPolicyInputError("the FX check may be skipped only on a hard block");
   }
+  const intentMatch = intentMatchCheck(intent, authorised);
   const checks: readonly DecisionCheck[] = Object.freeze([
     ...hard.checks,
-    intentMatchCheck(intent),
+    intentMatch,
     ...anomaly.checks,
     fx,
   ]);
@@ -85,7 +88,12 @@ export function mergeDecision(
     throw new InvalidPolicyInputError("checks are missing or out of order");
   }
   return Object.freeze({
-    outcome: strictest(hard.outcome, intentOutcome(intent.result), anomaly.outcome, fxOutcome(fx)),
+    outcome: strictest(
+      hard.outcome,
+      intentMatch.code === "covered_by_authority" ? "approve" : intentOutcome(intent.result),
+      anomaly.outcome,
+      fxOutcome(fx),
+    ),
     checks,
   });
 }

@@ -46,7 +46,16 @@ export default async function RepeatingPage() {
     payees?.ok === true
       ? payees.value.items
           .filter((p) => p.holdUntil === null || Date.parse(p.holdUntil) <= nowMs)
-          .map((p) => ({ id: p.id, name: p.name, last4: p.accountLast4 }))
+          .map((p) => ({
+            id: p.id,
+            name: p.name,
+            last4: p.accountLast4,
+            // Changed bank details always wait, so only a new payee can be confirmed.
+            waiting:
+              p.replaces === null && Date.parse(p.activeFrom) > nowMs
+                ? { bankName: p.verifiedName, until: p.activeFrom }
+                : null,
+          }))
       : [];
 
   return (

@@ -190,9 +190,9 @@ function LimitNotice({
         <div className="mg-confirm rp-limit-confirm" role="group" aria-label={`Approve ${day}`}>
           <p>
             Pay {amount !== null ? <strong>{formatAmount(amount)}</strong> : "this payment"} on{" "}
-            {day} past {limits.toLowerCase()}? Your yes covers this date only, and the receipt
-            records it. A payee that isn&apos;t allowed or still in its waiting period still stops
-            it.
+            {day} past {limits.toLowerCase()}? Your yes covers this date and this amount only, and
+            the receipt records it. A payee that isn&apos;t allowed or still in its waiting period
+            still stops it.
           </p>
           <div className="mg-actions">
             <button

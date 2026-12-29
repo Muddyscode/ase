@@ -28,6 +28,19 @@ export interface StoredTerms extends RepeatingTerms {
   readonly decidedAt: Instant | null;
   /** Oldest first. */
   readonly answers: readonly GivenAnswer[];
+  /** The owner's yes to the bank's name for the payee (unit 68, rule 2). */
+  readonly payeeConfirmed: PayeeConfirmation | null;
+}
+
+/**
+ * The owner read the bank's name for the payee, said it is who they mean to
+ * pay, and had signed in just before. It spares the payment a new payee's
+ * waiting time (unit 68, rule 2). Kept with the terms, as proof.
+ */
+export interface PayeeConfirmation {
+  readonly name: string;
+  readonly by: string;
+  readonly signedInAt: Instant;
 }
 
 export interface RepeatingRecord {
@@ -55,6 +68,10 @@ export interface RepeatingPayee {
   readonly label: string;
   readonly kind: "bank_account" | "biller";
   readonly status: "cooling_off" | "active" | "disabled";
+  /** The account holder's name from the bank's name check. Null for a biller, which has none. */
+  readonly verifiedName: string | null;
+  /** Its bank details replaced another payee's: those always wait (rule 13). */
+  readonly replacesAnother: boolean;
 }
 
 export interface DateAmount {
@@ -71,6 +88,7 @@ export interface LimitCheck {
   readonly state: "upcoming" | "held";
   /** The passable limits that stop it. */
   readonly limits: readonly PassableLimit[];
+  /** What an owner said yes to, for the amount it would pay now: none if that went up since. */
   readonly passed: readonly PassableLimit[];
   readonly passedBy: string | null;
   readonly heldSince: Instant | null;
@@ -94,6 +112,7 @@ export interface RepeatingTransaction {
     readonly terms: RepeatingTerms;
     /** True: the owner's own line covers it, so it starts active. */
     readonly approved: boolean;
+    readonly payeeConfirmed: PayeeConfirmation | null;
   }): Promise<string>;
   addTerms(input: {
     readonly repeatingId: string;
@@ -101,6 +120,7 @@ export interface RepeatingTransaction {
     readonly terms: RepeatingTerms;
     readonly proposedBy: string;
     readonly approved: boolean;
+    readonly payeeConfirmed: PayeeConfirmation | null;
   }): Promise<string>;
   setTermsState(termsId: string, state: TermsState): Promise<void>;
   addAnswer(input: {
@@ -163,7 +183,12 @@ export type FinalRunState = "paid" | "failed" | "declined" | "skipped";
 export type RunTerms = Pick<
   RepeatingTerms,
   "rail" | "payeeId" | "amountKind" | "amountMinor" | "ceilingMinor"
-> & { readonly id: string; readonly proposedBy: string };
+> & {
+  readonly id: string;
+  readonly proposedBy: string;
+  /** Who confirmed the payee's bank name at set-up, if anyone (unit 68, rule 2). */
+  readonly payeeConfirmedBy: string | null;
+};
 
 export interface OpenRun {
   readonly id: string;
@@ -193,8 +218,11 @@ export interface OpenRun {
   readonly heldNoticeAt: Instant | null;
   /** The passable limits that stop it, at the check three days before or on the day. */
   readonly limitsStopping: readonly PassableLimit[];
-  /** An owner's yes past some limits, for this date only. */
-  readonly pass: OwnerPass | null;
+  /**
+   * An owner's yes past some limits, for this date only and up to the amount
+   * they saw (unit 68): a higher one asks again.
+   */
+  readonly pass: (OwnerPass & { readonly upToMinor: bigint }) | null;
 }
 
 export interface RunUpdate {

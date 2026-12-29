@@ -121,6 +121,7 @@ describe("standing", () => {
   it("says a date above its limit waits", () => {
     const s = standing(item({ next: { dueOn: "2026-12-31", amount: N("1"), overCeiling: true } }));
     expect(s.tone).toBe("wait");
+    expect(s.detail).toContain("nothing is paid until an owner allows that one payment");
   });
   it("tells the three kinds of pause apart", () => {
     expect(standing(item({ status: "paused", pauseReason: "failures" })).tone).toBe("blocked");
@@ -221,6 +222,7 @@ describe("a limit that stops a date (unit 61)", () => {
     expect(limitListWords(["single_payment_cap", "velocity", "time_window"])).toBe(
       "The most for one payment, the number of payments an hour and the hours payments may go out",
     );
+    expect(limitListWords(["approval_threshold"])).toBe("The amount you approved");
   });
 
   it("shows a held date as waiting for an owner", () => {

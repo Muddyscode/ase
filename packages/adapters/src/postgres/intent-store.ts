@@ -177,6 +177,8 @@ export interface IntentRow {
   /** Read by SELECT_INTENT only (0048). */
   owner_pass_limits?: string[] | null;
   owner_pass_by?: string | null;
+  /** Read by SELECT_INTENT only (unit 68). */
+  payee_confirmed_by?: string | null;
 }
 
 interface QuoteRow {
@@ -259,6 +261,7 @@ export function toIntent(r: IntentRow): StoredIntent {
       r.owner_pass_by === null
         ? null
         : { rules: r.owner_pass_limits.filter(isPassableLimit), by: r.owner_pass_by },
+    payeeConfirmedBy: r.payee_confirmed_by ?? null,
   };
 }
 
@@ -270,6 +273,7 @@ export const SELECT_INTENT = `
          i.task, i.reason, i.status, ${ms("i.created_at")} as created_at,
          i.standing_approval_minor::text as standing_approval_minor,
          i.owner_pass_limits, i.owner_pass_by::text as owner_pass_by,
+         i.payee_confirmed_by::text as payee_confirmed_by,
          d.outcome, d.checks, ${QUOTE_COLUMNS("q_")}
   from public.spend_intents i
   left join lateral (
@@ -492,11 +496,12 @@ export function intentTransaction(sql: Sql, workspaceId: string): AllTransaction
            (workspace_id, agent_id, mandate_id, idempotency_key, request_hash, rail,
             amount_minor, currency, merchant, payee_id, unknown_payee_id, task, reason,
             status, created_at, api_key_id, prepared_by, standing_approval_minor,
-            owner_pass_limits, owner_pass_by)
+            owner_pass_limits, owner_pass_by, payee_confirmed_by)
          -- A payee id RLS cannot see goes to unknown_payee_id (migration 0009).
          select $1, $2, $3, $4, $5, $6, $7::bigint, $8, $9, p.id,
                 case when p.id is null then $10::uuid end, $11, $12, 'submitted',
-                ${at("$13")}, $14::uuid, $15::uuid, $16::bigint, $17::text[], $18::uuid
+                ${at("$13")}, $14::uuid, $15::uuid, $16::bigint, $17::text[], $18::uuid,
+                $19::uuid
          from (select 1) one
          left join public.payees p on p.id = $10::uuid
          returning id, ${ms("created_at")} as created_at`,
@@ -519,6 +524,7 @@ export function intentTransaction(sql: Sql, workspaceId: string): AllTransaction
           n.standingApproval?.minor.toString() ?? null,
           n.ownerPass === undefined || n.ownerPass === null ? null : [...n.ownerPass.rules],
           n.ownerPass?.by ?? null,
+          n.payeeConfirmedBy ?? null,
         ],
       );
       const row = rows[0];

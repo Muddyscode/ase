@@ -134,3 +134,17 @@ describe("a repeating payment approved at setup", () => {
     expect(spike.checks[0]?.outcome).toBe("review");
   });
 });
+
+it("an amount an owner allowed for this one payment is not unusual (unit 68)", () => {
+  const input = {
+    amount: usd(1_000n),
+    priorAmounts: [usd(100n), usd(100n), usd(100n)],
+    duplicatesInWindow: 0,
+  };
+  expect(evaluateAnomalies(input).outcome).toBe("review");
+  expect(evaluateAnomalies({ ...input, amountAllowed: true }).outcome).toBe("approve");
+  // A second one minutes later still asks.
+  expect(evaluateAnomalies({ ...input, amountAllowed: true, duplicatesInWindow: 1 }).outcome).toBe(
+    "review",
+  );
+});

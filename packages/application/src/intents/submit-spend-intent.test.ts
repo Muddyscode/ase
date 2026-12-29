@@ -258,6 +258,103 @@ describe("SubmitSpendIntent: transfers and bills", () => {
   });
 });
 
+describe("SubmitSpendIntent: a bill authorised ahead of time (unit 68)", () => {
+  const SOON = instant(NOW + 60 * 60_000);
+  const saved = (activeFrom = instant(Date.UTC(2026, 10, 20))) =>
+    createPayee({
+      id: RIDER,
+      workspaceId: WS,
+      kind: "bank_account",
+      label: "Rider: Emeka O.",
+      tags: ["riders"],
+      bankCode: "058",
+      accountNumber: "0123456789",
+      verifiedName: "EMEKA OKONKWO",
+      status: "active",
+      activeFrom,
+      createdAt: instant(Date.UTC(2026, 10, 19)),
+    });
+  const bill = (over: Partial<SubmitCommand> = {}) =>
+    card({
+      rail: "transfer",
+      currency: "NGN",
+      amountMinor: 350_000n,
+      merchant: null,
+      payeeId: RIDER,
+      preparedBy: "u-owner",
+      standingApprovalMinor: 350_000n,
+      ...over,
+    });
+  /** The same kind of payment, that nobody authorised ahead of time. */
+  const oneOff = (over: Partial<SubmitCommand> = {}) =>
+    card({
+      rail: "transfer",
+      currency: "NGN",
+      amountMinor: 340_000n,
+      merchant: null,
+      payeeId: RIDER,
+      ...over,
+    });
+
+  beforeEach(() => {
+    world.mandates.push(riders());
+    world.payees.push(saved());
+  });
+
+  it("rule 1: is paid when Claude can't answer; a one-off still waits", async () => {
+    history({ payeeId: RIDER }, [ngn(350_000n)]);
+    checker.answer = { result: "error", reason: null, model: null, cached: false };
+    const intent = await outcomeOf(bill());
+    expect(intent.status).toBe("approved");
+    expect(intent.decision?.checks.find((c) => c.rule === "intent_match")?.code).toBe(
+      "covered_by_authority",
+    );
+    expect((await outcomeOf(oneOff())).status).toBe("awaiting_approval");
+  });
+
+  it("rule 1: an answer Claude gives still counts", async () => {
+    checker.answer = { result: "unclear", reason: "Not sure.", model: "m", cached: false };
+    expect((await outcomeOf(bill())).status).toBe("awaiting_approval");
+  });
+
+  it("rule 3: above the approved amount it is not paid, whatever Claude does", async () => {
+    checker.answer = { result: "timeout", reason: null, model: null, cached: false };
+    expect((await outcomeOf(bill({ standingApprovalMinor: 349_999n }))).status).toBe(
+      "awaiting_approval",
+    );
+  });
+
+  it("rule 3: an owner who allows that one payment is enough, however unusual its size", async () => {
+    history({ payeeId: RIDER }, [ngn(100_000n), ngn(100_000n), ngn(100_000n)]);
+    const above = { standingApprovalMinor: 120_000n };
+    const allowed = { rules: ["approval_threshold" as const], by: "u-owner" };
+    const intent = await outcomeOf(bill({ ...above, ownerPass: allowed }));
+    expect(intent.status).toBe("approved");
+  });
+
+  it("rule 2: a payee confirmed at set-up doesn't wait; without that it does", async () => {
+    world.payees[0] = saved(SOON);
+    expect((await outcomeOf(bill())).status).toBe("blocked");
+    const intent = await outcomeOf(bill({ payeeConfirmedBy: "u-owner" }));
+    expect(intent.status).toBe("approved");
+    await expect(submit(oneOff({ payeeConfirmedBy: "u-owner" }))).rejects.toThrow(
+      /repeating payment/,
+    );
+  });
+
+  it("rule 4: the set-up yes covers the first payment; night and new bank details still wait", async () => {
+    world.personFacts.set(WS, { payeeHasSettled: false });
+    expect((await outcomeOf(bill())).status).toBe("approved");
+    world.personFacts.set(WS, { payeeHasSettled: false, bankChangedAt: NOW });
+    const changed = await outcomeOf(bill({ amountMinor: 330_000n }));
+    expect(changed.status).toBe("awaiting_approval");
+    expect(changed.decision?.checks.at(-1)).toMatchObject({
+      rule: "needs_person",
+      details: { first_payment: false, bank_change_hold_until: expect.any(String) },
+    });
+  });
+});
+
 describe("SubmitSpendIntent: no authority", () => {
   it("blocks and records an agent that has never had a mandate", async () => {
     world.mandates = [];

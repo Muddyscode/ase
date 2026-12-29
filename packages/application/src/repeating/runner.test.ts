@@ -8,7 +8,6 @@ import {
   type Answerer,
   type Instant,
   type LocalDay,
-  type OwnerPass,
   type PassableLimit,
   type PauseReason,
   type RepeatingStatus,
@@ -69,7 +68,7 @@ interface Run {
   heldSince: Instant | null;
   heldNoticeAt: Instant | null;
   limitsStopping: PassableLimit[];
-  pass: OwnerPass | null;
+  pass: OpenRun["pass"];
 }
 
 interface Intent {
@@ -100,6 +99,7 @@ function world(terms: RepeatingTerms = rent()) {
     createdAt: now,
     decidedAt: now,
     answers: [],
+    payeeConfirmed: null,
   };
   let current = approved;
   const allTerms = new Map<string, StoredTerms>([["t1", approved]]);
@@ -130,7 +130,14 @@ function world(terms: RepeatingTerms = rent()) {
     current: state.status === "awaiting_approval" ? null : current,
     lastVersion: current.version,
     pending: null,
-    payee: { id: BANK, label: "Landlord", kind: "bank_account", status: "active" },
+    payee: {
+      id: BANK,
+      label: "Landlord",
+      kind: "bank_account",
+      status: "active",
+      verifiedName: "LAND LORD",
+      replacesAnother: false,
+    },
   });
 
   const open = (): OpenRun | null => {
@@ -147,7 +154,7 @@ function world(terms: RepeatingTerms = rent()) {
       attempts: r.attempts,
       firstAttemptAt: r.firstAttemptAt,
       nextAttemptAt: r.nextAttemptAt,
-      terms: { ...t },
+      terms: { ...t, payeeConfirmedBy: t.payeeConfirmed?.by ?? null },
       lastIntent:
         intent === null
           ? null
@@ -320,10 +327,17 @@ function world(terms: RepeatingTerms = rent()) {
       previewAnswer = checks;
     },
     previewed,
+    /** The owner said yes to the bank's name when they set it up. */
+    confirmPayee: () => {
+      const payeeConfirmed = { name: "LAND LORD", by: "u-owner", signedInAt: now };
+      current = { ...current, payeeConfirmed };
+      allTerms.set(current.id, current);
+    },
     /** An owner says yes past the limits stopping the open date (0048's function). */
     pass: (by = "u-owner") => {
       const r = runs.find((x) => ["upcoming", "held"].includes(x.state))!;
-      r.pass = { rules: [...r.limitsStopping], by };
+      const upToMinor = amounts.get(r.dueOn) ?? allTerms.get(r.termsId)!.amountMinor;
+      r.pass = { rules: [...r.limitsStopping], by, upToMinor };
       state.nextRunAt = now;
     },
     setTerms: (t: RepeatingTerms, id: string) => {
@@ -416,7 +430,7 @@ describe("the reminder and the payment", () => {
     expect(w.notices).toHaveLength(0);
   });
 
-  it("uses the amount a person set for the date, and asks above the ceiling (rule 5)", async () => {
+  it("pays nothing above the ceiling until an owner allows that one payment (unit 68, rule 3)", async () => {
     w = world(
       rent({
         rail: "bill",
@@ -428,13 +442,46 @@ describe("the reminder and the payment", () => {
     w.amounts.set("2026-12-20", 2_500_000n);
     await w.tickAt(day("2026-12-19"));
     expect(w.notices[0]!.body).toBe(
-      "₦25,000.00 goes out on 20 December 2026, above its approved amount, so a person approves it first.",
+      "₦25,000.00 goes out on 20 December 2026, above the amount you approved, so it is not paid until an owner allows that one payment.",
     );
+    w.previewWith([OVER_APPROVED]);
     await w.tickAt(day("2026-12-20"));
-    expect(w.submitted[0]).toMatchObject({
-      amountMinor: 2_500_000n,
-      standingApprovalMinor: 2_000_000n,
+    expect(w.submitted).toHaveLength(0);
+    expect(w.runs[0]).toMatchObject({ state: "held", limitsStopping: ["approval_threshold"] });
+    expect(w.notices.at(-1)).toEqual({
+      title: "Rent is waiting for an owner",
+      body:
+        "the amount you approved stops the 20 December 2026 payment, so nothing is paid and it waits. " +
+        "An owner can approve this one date past it on the repeating payments screen, or raise the limit on the rules screen. " +
+        "With no answer in 72 hours, it is declined.",
     });
+
+    // Raised after the owner's yes: they never agreed to that amount.
+    w.pass();
+    w.amounts.set("2026-12-20", 2_600_000n);
+    w.at(instant(day("2026-12-20") + 4 * HOUR));
+    await w.run();
+    expect(w.submitted).toHaveLength(0);
+    expect(w.previewed.at(-1)!.command.ownerPass).toBeUndefined();
+
+    w.pass();
+    await w.run();
+    expect(w.submitted).toMatchObject([
+      {
+        amountMinor: 2_600_000n,
+        standingApprovalMinor: 2_000_000n,
+        ownerPass: { rules: ["approval_threshold"], by: "u-owner" },
+      },
+    ]);
+  });
+
+  it("names who confirmed the payee at set-up, so a new one doesn't wait (unit 68, rule 2)", async () => {
+    await w.tickAt(day("2026-12-20"));
+    expect(w.submitted[0]!.payeeConfirmedBy).toBeUndefined();
+    w = world();
+    w.confirmPayee();
+    await w.tickAt(day("2026-12-20"));
+    expect(w.submitted[0]!.payeeConfirmedBy).toBe("u-owner");
   });
 
   it("takes an amount set after the reminder", async () => {
@@ -643,6 +690,11 @@ describe("crashes and replays", () => {
 
 const CAP: CheckSeen = { rule: "single_payment_cap", outcome: "block", code: "over_single_cap" };
 const BUDGET: CheckSeen = { rule: "period_budget", outcome: "block", code: "over_period_budget" };
+const OVER_APPROVED: CheckSeen = {
+  rule: "approval_threshold",
+  outcome: "review",
+  code: "over_approved_amount",
+};
 const COOLING: CheckSeen = { rule: "payee_allowed", outcome: "block", code: "payee_cooling_off" };
 
 describe("limits an owner can pass (unit 61)", () => {

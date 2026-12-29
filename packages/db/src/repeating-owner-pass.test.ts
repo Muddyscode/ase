@@ -1,6 +1,6 @@
 /**
  * Migration 0048: an owner's yes past a limit, for one repeating payment
- * date (unit 61).
+ * date (unit 61), bound to one amount since 0052 (unit 68).
  */
 import { randomUUID } from "node:crypto";
 import type { PGlite, Transaction } from "@electric-sql/pglite";
@@ -169,6 +169,62 @@ describe("an owner's yes past a limit", () => {
         [runId],
       ),
     ).rejects.toThrow(/limits_stopping/);
+  });
+});
+
+describe("the amount a yes covers (0052)", () => {
+  const amount = (repeatingId: string, minor: number) =>
+    db.query(
+      `insert into repeating_payment_date_amounts (workspace_id, repeating_id, due_on, amount_minor,
+         set_by) values ($1, $2, '2027-01-31', $3, $4)`,
+      [a.workspaceId, repeatingId, minor, a.approverId],
+    );
+  const passedFor = async (runId: string) =>
+    (
+      await db.query<{ limits: string[]; amount: string }>(
+        `select pass_limits as limits, pass_amount_minor::text as amount
+         from repeating_payment_runs where id = $1`,
+        [runId],
+      )
+    ).rows[0];
+
+  it("is what the date would pay when the owner said yes", async () => {
+    const { repeatingId, runId } = await openDate(a, ["approval_threshold"]);
+    await pass(a, a.ownerId, runId);
+    expect(await passedFor(runId)).toEqual({ limits: ["approval_threshold"], amount: "15000000" });
+    const key = `repeating:${repeatingId}:2027-01-31:1`;
+    await deskIntent(a, ["approval_threshold"], a.ownerId, key);
+  });
+
+  it("starts again for a higher one, and refuses a payment above it", async () => {
+    const { repeatingId, runId } = await openDate(a, ["velocity"]);
+    await amount(repeatingId, 14_000_000);
+    await pass(a, a.ownerId, runId);
+    const key = (n: number) => `repeating:${repeatingId}:2027-01-31:${n}`;
+    // deskIntent asks for 15,000,000.
+    await expect(deskIntent(a, ["velocity"], a.ownerId, key(1))).rejects.toThrow(
+      /no owner's yes covers/,
+    );
+    await amount(repeatingId, 15_000_000);
+    await db.query(
+      "update repeating_payment_runs set limits_stopping = '{period_budget}' where id = $1",
+      [runId],
+    );
+    await pass(a, a.ownerId, runId);
+    expect(await passedFor(runId)).toEqual({ limits: ["period_budget"], amount: "15000000" });
+    await deskIntent(a, ["period_budget"], a.ownerId, key(2));
+  });
+
+  it("is never written straight into the table", async () => {
+    const { runId } = await openDate(a, ["velocity"]);
+    await pass(a, a.ownerId, runId);
+    await expect(
+      app(a, (tx) =>
+        tx.query("update repeating_payment_runs set pass_amount_minor = 900000000 where id = $1", [
+          runId,
+        ]),
+      ),
+    ).rejects.toThrow(/only through app.pass_repeating_date/);
   });
 });
 

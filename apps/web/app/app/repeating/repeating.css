@@ -108,6 +108,37 @@
   outline-offset: 2px;
 }
 
+.rp-confirm {
+  display: grid;
+  gap: 8px;
+  border-left: 2px solid var(--wait);
+  padding-left: 10px;
+  transition: border-color 240ms var(--ease);
+}
+
+.rp-confirm:has(input:checked) {
+  border-left-color: var(--paid);
+}
+
+.rp-confirm p {
+  margin: 0;
+}
+
+.rp-confirm-tick {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.rp-confirm-tick input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--paid);
+}
+
 .rp-preview {
   margin: 0;
   font-size: 14px;
@@ -217,6 +248,7 @@
   }
 
   .rp-mark svg,
+  .rp-confirm,
   .rp-preview,
   .rp-step-icon {
     animation: none;

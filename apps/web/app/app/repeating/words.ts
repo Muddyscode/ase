@@ -141,7 +141,8 @@ export function standing(item: v1.RepeatingItem): {
           ? {
               words: "Next date waits",
               tone: "wait",
-              detail: "The next amount is above its limit, so that date waits for a person.",
+              detail:
+                "The next amount is above what was approved, so nothing is paid until an owner allows that one payment.",
             }
           : {
               words: "Running",
@@ -251,6 +252,7 @@ export const LIMIT_WORDS: Record<v1.PassableLimitName, string> = {
   period_budget: "the budget",
   velocity: "the number of payments an hour",
   time_window: "the hours payments may go out",
+  approval_threshold: "the amount you approved",
 };
 
 /** "The budget", "The budget and the most for one payment", and so on. */
@@ -271,8 +273,9 @@ export function limitPassed(check: LimitCheck): boolean {
 
 /**
  * Whether this person can pass the limits on its next date: owners only, on
- * a running one, once per date. A payee that isn't allowed, a payee still in
- * its waiting period and a paused agent can't be passed; those never show here.
+ * a running one, once per date and amount. A payee that isn't allowed, a payee
+ * still in its waiting period and a paused agent can't be passed; those never
+ * show here.
  */
 export function canPassLimit(item: v1.RepeatingItem, role: Role): boolean {
   if (role !== "owner" || item.status !== "active") return false;

@@ -536,6 +536,8 @@ export {
   stopRepeating,
   type AnswerRepeatingOutcome,
   type ChangeOutcome,
+  type ConfirmInput,
+  type ConfirmProblem,
   type GetRepeatingOutcome,
   type ListRepeatingOutcome,
   type PassDateOutcome,
@@ -549,6 +551,7 @@ export {
 export type {
   DateAmount,
   LimitCheck,
+  PayeeConfirmation,
   RepeatingPayee,
   RepeatingRecord,
   RepeatingStore,

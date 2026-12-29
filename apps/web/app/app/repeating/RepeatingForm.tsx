@@ -8,7 +8,7 @@ import {
   type RepeatFormState,
   type RepeatTyped,
 } from "./actions";
-import { scheduleWords } from "./words";
+import { declineWords, scheduleWords } from "./words";
 
 const IDLE: RepeatFormState = { kind: "idle" };
 
@@ -16,6 +16,8 @@ export interface PayeeChoice {
   readonly id: string;
   readonly name: string;
   readonly last4: string;
+  /** Set while a new payee waits its first 24 hours: the bank's name for it, and until when. */
+  readonly waiting: { readonly bankName: string; readonly until: string } | null;
 }
 
 function blank(firstDay: string): RepeatTyped {
@@ -28,6 +30,7 @@ function blank(firstDay: string): RepeatTyped {
     ends: "never",
     endsOn: "",
     endsCount: "",
+    confirmed: "",
   };
 }
 
@@ -111,6 +114,8 @@ function Fields({
   const [every, setEvery] = useState(typed.every);
   const [startsOn, setStartsOn] = useState(typed.startsOn);
   const [ends, setEnds] = useState(typed.ends);
+  const [payeeId, setPayeeId] = useState(typed.payeeId);
+  const waiting = payees.find((p) => p.id === payeeId)?.waiting ?? null;
   const uid = useId();
   const id = (n: string) => `${uid}-${n}`;
   const failed = state.kind === "failed" ? state : null;
@@ -158,7 +163,8 @@ function Fields({
         <select
           id={id("payee")}
           name="payeeId"
-          defaultValue={typed.payeeId}
+          value={payeeId}
+          onChange={(e) => setPayeeId(e.target.value)}
           aria-invalid={wrong("payee")}
           aria-describedby={described("payee")}
           required
@@ -173,6 +179,25 @@ function Fields({
           ))}
         </select>
       </div>
+
+      {waiting !== null && (
+        <div key={payeeId} className="rp-confirm mg-appear">
+          <p>
+            The bank says this account belongs to <strong>{waiting.bankName}</strong>. It is new, so
+            nothing can be paid to it until {declineWords(waiting.until)}.
+          </p>
+          <label className="rp-confirm-tick">
+            <input
+              type="checkbox"
+              name="confirmPayeeName"
+              value={waiting.bankName}
+              defaultChecked={typed.confirmed === waiting.bankName}
+            />
+            <span>That is who I mean to pay. Skip the wait for this payment.</span>
+          </label>
+          <p className="mg-hint">You need to have signed in within the last 15 minutes.</p>
+        </div>
+      )}
 
       <fieldset className="mg-field rp-every">
         <legend>How often</legend>

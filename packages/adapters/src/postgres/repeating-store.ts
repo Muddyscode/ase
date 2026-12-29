@@ -68,6 +68,9 @@ interface TermsRow {
   proposed_by: string;
   created_at: string;
   decided_at: string | null;
+  payee_confirmed_name: string | null;
+  payee_confirmed_by: string | null;
+  signed_ms: string | null;
 }
 
 interface PayeeRow {
@@ -75,7 +78,21 @@ interface PayeeRow {
   label: string;
   kind: RepeatingPayee["kind"];
   status: RepeatingPayee["status"];
+  verified_name: string | null;
+  replaces: boolean;
 }
+
+const PAYEE_COLUMNS = `p.id::text, p.label, p.kind, p.status, p.verified_name,
+  p.replaces_payee_id is not null as replaces`;
+
+const toPayee = (r: PayeeRow): RepeatingPayee => ({
+  id: r.id,
+  label: r.label,
+  kind: r.kind,
+  status: r.status,
+  verifiedName: r.verified_name,
+  replacesAnother: r.replaces,
+});
 
 const PAYMENT_COLUMNS = `r.id::text, r.label, r.status, r.pause_reason, r.paid_count,
   r.failures_in_row, r.created_by::text, ${ms("r.created_at")} as created_at,
@@ -85,7 +102,10 @@ const TERMS_COLUMNS = `t.id::text, t.repeating_id::text, t.version, t.rail, t.pa
   t.amount_kind, t.amount_minor::text, t.ceiling_minor::text, t.every,
   ${day("t.starts_on")} as starts_on, t.ends, ${day("t.ends_on")} as ends_on, t.end_count,
   t.state, t.proposed_by::text, ${ms("t.created_at")} as created_at,
-  case when t.decided_at is null then null else ${ms("t.decided_at")} end as decided_at`;
+  case when t.decided_at is null then null else ${ms("t.decided_at")} end as decided_at,
+  t.payee_confirmed_name, t.payee_confirmed_by::text,
+  case when t.payee_signed_in_at is null then null else ${ms("t.payee_signed_in_at")} end
+    as signed_ms`;
 
 const toTerms = (r: TermsRow, answers: readonly GivenAnswer[]): StoredTerms => ({
   id: r.id,
@@ -105,6 +125,14 @@ const toTerms = (r: TermsRow, answers: readonly GivenAnswer[]): StoredTerms => (
   createdAt: toInstant(r.created_at),
   decidedAt: r.decided_at === null ? null : toInstant(r.decided_at),
   answers,
+  payeeConfirmed:
+    r.payee_confirmed_name === null || r.payee_confirmed_by === null || r.signed_ms === null
+      ? null
+      : {
+          name: r.payee_confirmed_name,
+          by: r.payee_confirmed_by,
+          signedInAt: toInstant(r.signed_ms),
+        },
 });
 
 /** Each payment with its terms, their answers and the payee, in three more queries. */
@@ -123,7 +151,7 @@ async function records(sql: Sql, rows: readonly PaymentRow[]): Promise<Repeating
     [terms.map((t) => t.id)],
   );
   const payees = await sql.query<PayeeRow>(
-    `select p.id::text, p.label, p.kind, p.status from public.payees p
+    `select ${PAYEE_COLUMNS} from public.payees p
      where p.id = any($1::uuid[])`,
     [[...new Set(terms.map((t) => t.payee_id))]],
   );
@@ -157,7 +185,7 @@ async function records(sql: Sql, rows: readonly PaymentRow[]): Promise<Repeating
       current,
       pending,
       lastVersion: mine.reduce((most, t) => Math.max(most, t.version), 0),
-      payee: payee === undefined ? null : { ...payee },
+      payee: payee === undefined ? null : toPayee(payee),
     };
   });
 }
@@ -206,11 +234,11 @@ function transaction(sql: Sql, workspaceId: string): RepeatingTransaction {
     async payee(id) {
       if (!UUID.test(id)) return null;
       const rows = await sql.query<PayeeRow>(
-        `select p.id::text, p.label, p.kind, p.status from public.payees p
+        `select ${PAYEE_COLUMNS} from public.payees p
          where p.workspace_id = $1 and p.id = $2`,
         [workspaceId, id],
       );
-      return rows[0] === undefined ? null : { ...rows[0] };
+      return rows[0] === undefined ? null : toPayee(rows[0]);
     },
 
     async list() {
@@ -232,24 +260,32 @@ function transaction(sql: Sql, workspaceId: string): RepeatingTransaction {
       return (await records(sql, rows))[0] ?? null;
     },
 
-    async create({ label, createdBy, terms, approved }) {
+    async create({ label, createdBy, terms, approved, payeeConfirmed }) {
       const rows = await sql.query<{ id: string }>(
         `insert into public.repeating_payments (workspace_id, label, status, created_by)
          values ($1, $2, $3, $4) returning id::text`,
         [workspaceId, label, approved ? "active" : "awaiting_approval", createdBy],
       );
       const id = rows[0]!.id;
-      await this.addTerms({ repeatingId: id, version: 1, terms, proposedBy: createdBy, approved });
+      await this.addTerms({
+        repeatingId: id,
+        version: 1,
+        terms,
+        proposedBy: createdBy,
+        approved,
+        payeeConfirmed,
+      });
       return id;
     },
 
-    async addTerms({ repeatingId, version, terms: t, proposedBy, approved }) {
+    async addTerms({ repeatingId, version, terms: t, proposedBy, approved, payeeConfirmed }) {
       const rows = await sql.query<{ id: string }>(
         `insert into public.repeating_payment_terms
            (workspace_id, repeating_id, version, rail, payee_id, amount_kind, amount_minor,
-            ceiling_minor, every, starts_on, ends, ends_on, end_count, state, proposed_by)
+            ceiling_minor, every, starts_on, ends, ends_on, end_count, state, proposed_by,
+            payee_confirmed_name, payee_confirmed_by, payee_signed_in_at)
          values ($1, $2, $3, $4, $5, $6, $7::bigint, $8::bigint, $9, $10::date, $11,
-                 $12::date, $13, $14, $15)
+                 $12::date, $13, $14, $15, $16, $17::uuid, ${at("$18")})
          returning id::text`,
         [
           workspaceId,
@@ -267,6 +303,9 @@ function transaction(sql: Sql, workspaceId: string): RepeatingTransaction {
           t.endCount,
           approved ? "approved" : "awaiting_approval",
           proposedBy,
+          payeeConfirmed?.name ?? null,
+          payeeConfirmed?.by ?? null,
+          payeeConfirmed === null ? null : String(payeeConfirmed.signedInAt),
         ],
       );
       return rows[0]!.id;
@@ -337,10 +376,13 @@ function transaction(sql: Sql, workspaceId: string): RepeatingTransaction {
         limits_stopping: string[];
         pass_limits: string[] | null;
         pass_by: string | null;
+        pass_holds: boolean;
         held_ms: string | null;
       }>(
         `select r.id::text, ${day("r.due_on")} as due_on, r.state, r.limits_stopping,
                 r.pass_limits, r.pass_by::text,
+                coalesce(app.repeating_date_amount(r.id) <= r.pass_amount_minor, false)
+                  as pass_holds,
                 case when r.held_since is null then null else ${ms("r.held_since")} end as held_ms
          from public.repeating_payment_runs r
          where r.workspace_id = $1 and r.repeating_id = $2
@@ -355,8 +397,8 @@ function transaction(sql: Sql, workspaceId: string): RepeatingTransaction {
         dueOn: r.due_on,
         state: r.state,
         limits: r.limits_stopping.filter(isPassableLimit),
-        passed: (r.pass_limits ?? []).filter(isPassableLimit),
-        passedBy: r.pass_by,
+        passed: r.pass_holds ? (r.pass_limits ?? []).filter(isPassableLimit) : [],
+        passedBy: r.pass_holds ? r.pass_by : null,
         heldSince: r.held_ms === null ? null : toInstant(r.held_ms),
       };
     },
@@ -404,6 +446,7 @@ interface OpenRunRow {
   terms_amount_minor: string;
   ceiling_minor: string | null;
   proposed_by: string;
+  payee_confirmed_by: string | null;
   intent_id: string | null;
   intent_status: string | null;
   failure_code: string | null;
@@ -414,6 +457,7 @@ interface OpenRunRow {
   limits_stopping: string[] | null;
   pass_limits: string[] | null;
   pass_by: string | null;
+  pass_amount_minor: string | null;
 }
 
 const passable = (v: readonly string[] | null): PassableLimit[] =>
@@ -446,7 +490,7 @@ function runnerTransaction(sql: Sql, workspaceId: string): RunnerTransaction {
                   as next_ms,
                 t.id::text as terms_id, t.rail, t.payee_id::text, t.amount_kind,
                 t.amount_minor::text as terms_amount_minor, t.ceiling_minor::text,
-                t.proposed_by::text,
+                t.proposed_by::text, t.payee_confirmed_by::text,
                 i.id::text as intent_id, i.status as intent_status, f.code as failure_code,
                 d.checks as intent_checks,
                 case when r.reminded_at is null then null else ${ms("r.reminded_at")} end
@@ -454,7 +498,7 @@ function runnerTransaction(sql: Sql, workspaceId: string): RunnerTransaction {
                 case when r.held_since is null then null else ${ms("r.held_since")} end as held_ms,
                 case when r.held_notice_at is null then null else ${ms("r.held_notice_at")} end
                   as held_notice_ms,
-                r.limits_stopping, r.pass_limits, r.pass_by::text
+                r.limits_stopping, r.pass_limits, r.pass_by::text, r.pass_amount_minor::text
          from public.repeating_payment_runs r
          join public.repeating_payment_terms t
            on t.workspace_id = r.workspace_id and t.id = r.terms_id
@@ -494,6 +538,7 @@ function runnerTransaction(sql: Sql, workspaceId: string): RunnerTransaction {
           amountMinor: BigInt(r.terms_amount_minor),
           ceilingMinor: r.ceiling_minor === null ? null : BigInt(r.ceiling_minor),
           proposedBy: r.proposed_by,
+          payeeConfirmedBy: r.payee_confirmed_by,
         },
         lastIntent:
           r.intent_id === null || r.intent_status === null
@@ -513,9 +558,13 @@ function runnerTransaction(sql: Sql, workspaceId: string): RunnerTransaction {
         heldNoticeAt: maybe(r.held_notice_ms),
         limitsStopping: passable(r.limits_stopping),
         pass:
-          r.pass_limits === null || r.pass_by === null
+          r.pass_limits === null || r.pass_by === null || r.pass_amount_minor === null
             ? null
-            : { rules: passable(r.pass_limits), by: r.pass_by },
+            : {
+                rules: passable(r.pass_limits),
+                by: r.pass_by,
+                upToMinor: BigInt(r.pass_amount_minor),
+              },
       };
       return run;
     },

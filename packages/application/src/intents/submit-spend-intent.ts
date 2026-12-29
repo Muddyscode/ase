@@ -42,6 +42,7 @@ import type {
   IntentStore,
   KeyGrant,
   KeyHasher,
+  NewIntent,
   StoredIntent,
   Timer,
 } from "../ports";
@@ -52,6 +53,8 @@ import {
   anomaliesFor,
   askChecker,
   askRate,
+  authorisedAhead,
+  authorityOf,
   finishEvaluation,
   fxFor,
   isStuck,
@@ -92,6 +95,11 @@ export interface SubmitCommand {
    * 61). Only with a standing approval, so only for a repeating payment.
    */
   readonly ownerPass?: OwnerPass;
+  /**
+   * The owner who confirmed the bank's name for the payee when they set the
+   * repeating payment up (unit 68, rule 2). Only with a standing approval.
+   */
+  readonly payeeConfirmedBy?: string;
 }
 
 export type SubmitResult =
@@ -208,17 +216,10 @@ export function submitSpendIntent(deps: SubmitDeps) {
       }
 
       const request = toSpendRequest(cmd, amount);
-      const standing = standingOf(cmd, amount);
-      const ownerPass = ownerPassOf(cmd);
-      const { mandate, payee, hard } = await judge(
-        tx,
-        agent,
-        request,
-        now,
-        null,
-        standing,
-        ownerPass,
-      );
+      const given = authorityIn(cmd, amount);
+      const authority = authorityOf(given);
+      const ahead = authorisedAhead(authority);
+      const { mandate, payee, hard } = await judge(tx, agent, request, now, null, authority);
       const base = {
         agentId,
         mandateId: mandate?.id ?? null,
@@ -233,8 +234,7 @@ export function submitSpendIntent(deps: SubmitDeps) {
         createdAt: now,
         apiKeyId: cmd.key?.keyId ?? null,
         preparedBy: cmd.preparedBy ?? null,
-        standingApproval: standing,
-        ownerPass,
+        ...given,
       };
 
       // A hard block is final: Claude is not asked (A1).
@@ -247,6 +247,7 @@ export function submitSpendIntent(deps: SubmitDeps) {
           mandate?.id ?? null,
           request,
           now,
+          ahead,
         );
         const intent = await tx.record({
           ...base,
@@ -261,16 +262,17 @@ export function submitSpendIntent(deps: SubmitDeps) {
       const cached = await tx.findCachedIntentCheck(hash, instant(now - INTENT_CACHE_TTL_MS));
       if (cached !== null) {
         const check: IntentCheck = { result: cached.verdict, ...cached, cached: true };
-        const anomaly = await anomaliesFor(tx, request, now, null, standing !== null);
+        const anomaly = await anomaliesFor(tx, request, now, null, authority);
         const fxStep = fxFor(request, hard.outcome, rate, now);
         if (fxStep.unavailable !== null) onFxUnavailable?.(fxStep.unavailable);
         const decision = await lastWord(
           tx,
           agent,
-          mergeDecision(hard, check, anomaly, fxStep.check),
+          mergeDecision(hard, check, anomaly, fxStep.check, ahead),
           mandate.id,
           request,
           now,
+          ahead,
         );
         const intent = await tx.record({
           ...base,
@@ -347,6 +349,21 @@ async function askMetered(
   return answer;
 }
 
+/** What the command says a person authorised, checked, as it is stored with the payment. */
+function authorityIn(
+  cmd: SubmitCommand,
+  amount: Money,
+): Required<Pick<NewIntent, "standingApproval" | "ownerPass" | "payeeConfirmedBy">> {
+  if (cmd.payeeConfirmedBy !== undefined && cmd.standingApprovalMinor === undefined) {
+    throw new InvalidSubmitCommandError("a payee confirmed at set-up is for a repeating payment");
+  }
+  return {
+    standingApproval: standingOf(cmd, amount),
+    ownerPass: ownerPassOf(cmd),
+    payeeConfirmedBy: cmd.payeeConfirmedBy ?? null,
+  };
+}
+
 function ownerPassOf(cmd: SubmitCommand): OwnerPass | null {
   const pass = cmd.ownerPass;
   if (pass === undefined) return null;
@@ -406,8 +423,7 @@ export function previewSpend(deps: Pick<SubmitDeps, "store">) {
         toSpendRequest(cmd, amount),
         at,
         null,
-        standingOf(cmd, amount),
-        ownerPassOf(cmd),
+        authorityOf(authorityIn(cmd, amount)),
       );
       return hard.checks.map((c) => ({ rule: c.rule, outcome: c.outcome, code: c.code }));
     });

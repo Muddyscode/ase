@@ -115,6 +115,8 @@ export interface StoredIntent {
   readonly standingApproval?: Money | null;
   /** An owner's yes to this repeating payment date past some limits (0048, unit 61). */
   readonly ownerPass?: OwnerPass | null;
+  /** The owner who confirmed the bank's name for this payee at set-up (unit 68, rule 2). */
+  readonly payeeConfirmedBy?: string | null;
 }
 
 export interface NewIntent {
@@ -144,6 +146,8 @@ export interface NewIntent {
   readonly standingApproval?: Money | null;
   /** An owner's yes past some limits (0048). Only with a standing approval. */
   readonly ownerPass?: OwnerPass | null;
+  /** Who confirmed the payee's bank name at set-up (unit 68). Only with a standing approval. */
+  readonly payeeConfirmedBy?: string | null;
 }
 
 /** Where a payment goes: a card merchant, or a saved payee. */

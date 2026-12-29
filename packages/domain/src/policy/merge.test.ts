@@ -14,7 +14,13 @@ import {
   type CheckResult,
   type HardRuleDecision,
 } from "./hard-rules";
-import { INTENT_RESULTS, SKIPPED_INTENT_CHECK, type IntentCheck } from "./intent-check";
+import {
+  INTENT_RESULTS,
+  NO_ANSWER,
+  SKIPPED_INTENT_CHECK,
+  failedIntentCheck,
+  type IntentCheck,
+} from "./intent-check";
 import { fxRateCheck, type FxRateCheck } from "./fx-check";
 import { quoteFor } from "../fx/fx";
 import { instant } from "../time/instant";
@@ -228,5 +234,48 @@ describe("withFxCheck (re-quoting, ADR 0008 2.7)", () => {
     const again = withFxCheck(old, PASS_FX);
     expect(again.checks.at(-1)?.rule).toBe("fx_rate");
     expect(again.outcome).toBe("review");
+  });
+});
+
+describe("a payment a person already authorised (unit 68, rule 1)", () => {
+  const quiet = evaluateAnomalies({
+    amount: usd(100n),
+    priorAmounts: [usd(100n), usd(100n), usd(100n)],
+    duplicatesInWindow: 0,
+  });
+
+  it("is paid when Claude can't answer, and says so", () => {
+    for (const result of ["timeout", "error", "paused"] as const) {
+      const check = failedIntentCheck(result, null);
+      expect(mergeDecision(allPass, check, quiet, PASS_FX).outcome).toBe("review");
+      const d = mergeDecision(allPass, check, quiet, PASS_FX, true);
+      expect(d.outcome).toBe("approve");
+      expect(d.checks.find((c) => c.rule === "intent_match")).toMatchObject({
+        outcome: "pass",
+        code: "covered_by_authority",
+        details: { result },
+      });
+    }
+  });
+
+  it("an answer Claude did give counts exactly as before", () => {
+    fc.assert(
+      fc.property(legalInputs, ([hard, intent, anom, fx]) => {
+        fc.pre(!NO_ANSWER.has(intent.result));
+        expect(mergeDecision(hard, intent, anom, fx, true)).toEqual(
+          mergeDecision(hard, intent, anom, fx),
+        );
+      }),
+    );
+  });
+
+  it("is still never looser than the hard rules, the anomaly checks or the FX check", () => {
+    fc.assert(
+      fc.property(legalInputs, ([hard, intent, anom, fx]) => {
+        const d = mergeDecision(hard, intent, anom, fx, true);
+        expect(atLeastAsStrict(d.outcome, strictest(hard.outcome, anom.outcome))).toBe(true);
+        expect(d.outcome).toBe(strictest(...d.checks.map((c) => asOutcome(c.outcome))));
+      }),
+    );
   });
 });

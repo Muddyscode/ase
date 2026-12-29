@@ -23,6 +23,8 @@ export interface RepeatTyped {
   readonly ends: string;
   readonly endsOn: string;
   readonly endsCount: string;
+  /** The bank's name for a new payee, once the owner ticked that it is who they mean. */
+  readonly confirmed: string;
 }
 
 export type RepeatFormState =
@@ -91,6 +93,7 @@ export async function setUpRepeating(
     ends: text(form, "ends", 12),
     endsOn: text(form, "endsOn", 10),
     endsCount: text(form, "endsCount", 6),
+    confirmed: text(form, "confirmPayeeName", 100),
   };
   const name = typed.name.trim().replace(/\s+/g, " ");
   if (name === "") return failed(typed, "Give it a name, like Rent or School fees.", "name");
@@ -117,6 +120,7 @@ export async function setUpRepeating(
       startsOn: typed.startsOn,
       ends,
     },
+    ...(typed.confirmed === "" ? {} : { confirmPayeeName: typed.confirmed }),
   });
   if (!r.ok) return failed(typed, r.message, null);
   revalidatePath("/app/repeating");
