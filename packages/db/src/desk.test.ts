@@ -129,7 +129,7 @@ describe("the payments desk", () => {
 });
 
 describe("paying every saved payee", () => {
-  it("is refused on any other agent's mandate", async () => {
+  it("is allowed on an agent's mandate since 0050, for the limits an owner sets up", async () => {
     await expect(
       db.query(
         `insert into mandates (workspace_id, agent_id, version, purpose, currency, period,
@@ -139,7 +139,7 @@ describe("paying every saved payee", () => {
            '{"transfer": {"payeeIds": [], "tags": [], "everySaved": true}}', 10, now())`,
         [ws.workspaceId, ws.agentId],
       ),
-    ).rejects.toThrow(/only the payments desk may pay every saved payee/);
+    ).resolves.toBeDefined();
   });
 });
 

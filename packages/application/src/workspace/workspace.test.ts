@@ -2,6 +2,7 @@
 import { WorkspaceId, instant, type Instant } from "@ase/domain";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Member, MemberRole } from "../member/ports";
+import type { RulesTransaction } from "../rules/ports";
 import type { ActivityRow, PauseState, WorkspaceInfo, WorkspaceStore } from "./ports";
 import {
   completeOnboarding,
@@ -67,6 +68,10 @@ function store(): WorkspaceStore {
         resume: async (by, at) => {
           w.events.push({ action: "resume", until: null, at, by });
         },
+        setupAgent: async () => null,
+        // Without caps in the answers or an agent, setup never touches the
+        // rules; apps/api's workspace test writes them for real.
+        rules: {} as RulesTransaction,
         activity: async (before, limit) =>
           w.log
             .filter((r) => before === null || r.seq < before)
@@ -184,7 +189,7 @@ describe("completeOnboarding", () => {
   it("sets the audience, the answers and when, once", async () => {
     const onboard = completeOnboarding({ store: store(), clock });
     const out = await onboard(as("owner"), { audience: "founder", answers });
-    expect(out.kind).toBe("onboarded");
+    expect(out).toMatchObject({ kind: "onboarded", limitsApplied: false });
     expect(w.info.audience).toBe("founder");
     expect(w.info.onboardedAt).toBe(NOW);
     expect(w.answers).toEqual(answers);
@@ -192,6 +197,15 @@ describe("completeOnboarding", () => {
       kind: "already_onboarded",
     });
     expect(w.info.audience).toBe("founder");
+  });
+
+  it("stays not set up when a limit can't be read", async () => {
+    const out = await completeOnboarding({ store: store(), clock })(as("owner"), {
+      audience: "founder",
+      answers: { perPaymentCap: "500000", dailyCap: "1000000", quietHours: "late" },
+    });
+    expect(out).toMatchObject({ kind: "invalid", field: "quietHours" });
+    expect(w.info.onboardedAt).toBeNull();
   });
 
   it("only an owner may", async () => {

@@ -59,7 +59,8 @@ const toRecord = (r: RecordRow): MandateRecord => ({
   createdAt: toInstant(r.created_at),
 });
 
-function transaction(sql: Sql, workspaceId: string): RulesTransaction {
+/** Also used by the workspace store: finishing setup writes the first limits. */
+export function rulesTransaction(sql: Sql, workspaceId: string): RulesTransaction {
   return {
     async ladder() {
       const rows = await sql.query<LadderRow>(
@@ -192,7 +193,7 @@ export function postgresRulesStore(db: Database): RulesStore {
                   set_config('statement_timeout', '${STATEMENT_TIMEOUT_MS}', true)`,
           [workspaceId, UUID.test(actorUserId) ? actorUserId : ""],
         );
-        return fn(transaction(sql, workspaceId));
+        return fn(rulesTransaction(sql, workspaceId));
       });
     },
   };

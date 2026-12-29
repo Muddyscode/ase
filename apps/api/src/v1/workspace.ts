@@ -94,7 +94,14 @@ export function workspaceRoutes(deps: ApiDeps): Hono<MemberEnv> {
     const out = await deps.workspace.onboard(c.get("member"), body.value);
     switch (out.kind) {
       case "onboarded":
-        return c.json<v1.WorkspaceResponse>(workspaceWire(out.view));
+        return c.json<v1.OnboardingResponse>({
+          ...workspaceWire(out.view),
+          limitsApplied: out.limitsApplied,
+        });
+      case "invalid":
+        return fail(c, 400, "validation_failed", `${out.field} ${out.reason}.`, {
+          field: out.field,
+        });
       case "forbidden":
         return fail(c, 403, ...OWNER_ONLY);
       case "already_onboarded":

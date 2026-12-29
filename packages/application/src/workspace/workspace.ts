@@ -20,6 +20,7 @@ import type {
   WorkspaceInfo,
   WorkspaceStore,
 } from "./ports";
+import { applySetupLimits, readSetupLimits } from "./setup-limits";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -110,7 +111,13 @@ export function updateWorkspace(deps: { readonly store: WorkspaceStore; readonly
 }
 
 export type OnboardingOutcome =
-  | { readonly kind: "onboarded"; readonly view: WorkspaceView }
+  | {
+      readonly kind: "onboarded";
+      readonly view: WorkspaceView;
+      /** The limits typed are now an agent's rules. False: no caps given, or no agent yet. */
+      readonly limitsApplied: boolean;
+    }
+  | { readonly kind: "invalid"; readonly field: string; readonly reason: string }
   | Forbidden
   | { readonly kind: "already_onboarded" }
   | { readonly kind: "audience_fixed" };
@@ -127,6 +134,8 @@ export function completeOnboarding(deps: {
     },
   ): Promise<OnboardingOutcome> => {
     if (!ownerOnly(member)) return forbidden;
+    const read = readSetupLimits(body.audience, body.answers);
+    if (read.kind === "invalid") return read;
     const now = deps.clock.now();
     return deps.store.inWorkspace(member.workspaceId, member.userId, async (tx) => {
       const before = await tx.info();
@@ -135,9 +144,12 @@ export function completeOnboarding(deps: {
         return { kind: "audience_fixed" } as const;
       }
       await tx.onboard(body.audience, body.answers, now);
+      const limitsApplied =
+        read.kind === "limits" && (await applySetupLimits(tx, member, read.limits, now));
       return {
         kind: "onboarded",
         view: { info: await tx.info(), pause: await tx.pauseState(now) },
+        limitsApplied,
       } as const;
     });
   };

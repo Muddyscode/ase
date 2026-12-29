@@ -278,8 +278,8 @@ export const workspaceApi = {
   onboard: (
     workspaceId: string,
     body: z.input<typeof v1.onboardingRequest>,
-  ): Promise<ApiResult<WorkspaceResponse>> =>
-    call(v1.workspaceResponse, "/workspace/onboarding", { method: "POST", body, workspaceId }),
+  ): Promise<ApiResult<v1.OnboardingResponse>> =>
+    call(v1.onboardingResponse, "/workspace/onboarding", { method: "POST", body, workspaceId }),
   /** Owners only. The answer holds the join link once, because invitations are not emailed yet. */
   invite: (
     workspaceId: string,

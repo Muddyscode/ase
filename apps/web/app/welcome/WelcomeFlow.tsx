@@ -706,9 +706,12 @@ function Done({ result }: { result: Extract<FinishResult, { ok: true }> }) {
                 ))}
               </ul>
             </>
-          ) : (
-            <p className="wl-lede">Your limits are saved. Your home shows what Àṣẹ is doing.</p>
-          )}
+          ) : null}
+          <p className="wl-lede">
+            {result.limitsApplied
+              ? "Your limits are on. Your agent can pay the people you save under Payees, and the first payment to each one waits for you. You can change all of this under Rules."
+              : "Your answers are saved. Add an agent, then set its limits under Rules."}
+          </p>
           {result.notInvited.map((n) => (
             <p key={n.email} className="wl-error" role="alert">
               {n.email}: {n.message}

@@ -343,6 +343,12 @@ export function nairaToMinor(typed: string): string | null {
   return NAIRA.test(t) ? `${t}00` : null;
 }
 
+/** Two different times of day. The API reads them the same way and refuses anything else. */
+function isQuietHours(typed: string): boolean {
+  const m = v1.QUIET_HOURS.exec(typed);
+  return m !== null && (Number(m[1]) !== Number(m[3]) || m[2] !== m[4]);
+}
+
 export type Problem = { readonly key: string; readonly message: string };
 
 /** What stops this step from being answered; empty when it is. */
@@ -357,6 +363,8 @@ export function problems(step: Step, answers: Answers): Problem[] {
           out.push({ key: q.key, message: `Add the ${q.label.toLowerCase()}.` });
         else if (s.length > q.max)
           out.push({ key: q.key, message: `Keep it to ${q.max} characters.` });
+        else if (q.key === "quietHours" && s !== "" && !isQuietHours(s))
+          out.push({ key: q.key, message: "Write two times, like 22:00 to 07:00." });
         break;
       }
       case "one":

@@ -183,6 +183,89 @@ describe("POST /v1/workspace/onboarding", () => {
     );
     expect(stored.rows[0]?.onboarding).toEqual(body.answers);
   });
+
+  it("makes the limits typed the agent's rules, for naira and dollars", async () => {
+    const d = await seedWorkspace(db, "limits");
+    const res = await call(d.ownerId, "POST", "/v1/workspace/onboarding", {
+      audience: "business",
+      answers: {
+        categories: ["suppliers", "utilities"],
+        powerMode: "ask_every_time",
+        perPaymentCap: "2500000",
+        dailyCap: "10000000",
+        quietHours: "22:00 to 07:00",
+        twoPeopleAbove: "2000000",
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(v1.onboardingResponse.parse(await res.json()).limitsApplied).toBe(true);
+    const rules = await db.query<Record<string, unknown>>(
+      `select distinct on (currency) currency, purpose, period, budget_minor::text as budget,
+         single_cap_minor::text as cap, approval_threshold_minor::text as threshold,
+         payee_rules, time_window, allow_night
+       from mandates where agent_id = $1 order by currency, version desc`,
+      [d.agentId],
+    );
+    const open = { days: [1, 2, 3, 4, 5, 6, 7], startMinute: 420, endMinute: 1320 };
+    expect(rules.rows).toMatchObject([
+      {
+        currency: "NGN",
+        purpose: "Pay for suppliers, utilities",
+        period: "day",
+        budget: "10000000",
+        cap: "2500000",
+        threshold: "0",
+        time_window: open,
+        allow_night: true,
+      },
+      { currency: "USD", threshold: "0", time_window: open },
+    ]);
+    const ladder = await db.query<{ max: string; version: number }>(
+      `select single_approver_max_minor::text as max, version from approval_ladders
+       where workspace_id = $1 order by version desc limit 1`,
+      [d.workspaceId],
+    );
+    expect(ladder.rows).toEqual([{ max: "2000000", version: 2 }]);
+  });
+
+  it("lets a sandbox agent pay any payee people save, once it had only dollar rules", async () => {
+    const d = await seedWorkspace(db, "sandbox-like");
+    const agentId = randomUUID();
+    await db.query(
+      `insert into agents (id, workspace_id, name, api_key_hash, key_prefix, created_at)
+       values ($1, $2, 'Sandbox agent', $3, 'ase_setupagent01', now() - interval '1 year')`,
+      [agentId, d.workspaceId, "e".repeat(64)],
+    );
+    const res = await call(d.ownerId, "POST", "/v1/workspace/onboarding", {
+      audience: "household",
+      answers: { powerMode: "within_limits", perPaymentCap: "500000", weeklyCap: "2000000" },
+    });
+    expect(res.status).toBe(200);
+    const rule = await db.query<{ payee_rules: unknown; period: string }>(
+      "select payee_rules, period from mandates where agent_id = $1",
+      [agentId],
+    );
+    expect(rule.rows).toEqual([
+      {
+        period: "week",
+        payee_rules: {
+          transfer: { payeeIds: [], tags: [], everySaved: true },
+          bill: { payeeIds: [], tags: [], everySaved: true },
+        },
+      },
+    ]);
+  });
+
+  it("refuses a limit it can't read, and saves nothing", async () => {
+    const d = await seedWorkspace(db, "bad-limit");
+    const res = await call(d.ownerId, "POST", "/v1/workspace/onboarding", {
+      audience: "founder",
+      answers: { perPaymentCap: "500000", dailyCap: "1000000", quietHours: "late" },
+    });
+    expect(res.status).toBe(400);
+    const me = await call(d.ownerId, "GET", "/v1/workspace");
+    expect(v1.workspaceResponse.parse(await me.json()).onboardedAt).toBeNull();
+  });
 });
 
 describe("pause and resume", () => {
