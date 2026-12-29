@@ -1278,6 +1278,110 @@ export const repeatingDateAmountResponse = z.object({
 });
 export type RepeatingDateAmountResponse = z.infer<typeof repeatingDateAmountResponse>;
 
+// --- Branches, suppliers and bills (ADR 0021, unit 64) ------------------------
+
+export const branchItem = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  createdAt: isoTime,
+  closedAt: isoTime.nullable(),
+});
+export type BranchItem = z.infer<typeof branchItem>;
+export const branchesResponse = z.object({ items: z.array(branchItem) });
+export type BranchesResponse = z.infer<typeof branchesResponse>;
+export const createBranchRequest = z.strictObject({ name: line(60) });
+
+/** Where a supplier stands with the owner (rules 6 and 9). */
+export const SUPPLIER_STANDINGS = ["needs_yes", "approved", "new_bank_details", "stopped"] as const;
+
+export const supplierItem = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  /** Its account now. An owner sends this id back with a yes. */
+  payeeId: z.uuid(),
+  bankCode: z.string(),
+  accountLast4: z.string(),
+  verifiedName: z.string(),
+  standing: z.enum(SUPPLIER_STANDINGS),
+  /** The most to pay in a week without asking, from the newest yes. Zero: always ask. */
+  weeklyAllowance: nairaOrZero.nullable(),
+  approvedBy: z.uuid().nullable(),
+  approvedAt: isoTime.nullable(),
+  addedBy: z.uuid(),
+  createdAt: isoTime,
+  stoppedAt: isoTime.nullable(),
+});
+export type SupplierItem = z.infer<typeof supplierItem>;
+export const suppliersResponse = z.object({ items: z.array(supplierItem) });
+export type SuppliersResponse = z.infer<typeof suppliersResponse>;
+
+/** Without `weeklyAllowance` it is a suggestion. Only an owner may send one. */
+export const createSupplierRequest = z.strictObject({
+  payeeId: z.uuid(),
+  weeklyAllowance: nairaOrZero.optional(),
+});
+/** An owner's yes, naming the account they were shown. */
+export const approveSupplierRequest = z.strictObject({
+  payeeId: z.uuid(),
+  weeklyAllowance: nairaOrZero,
+});
+
+/** Why a bill will wait for a person (rules 7, 8, 9 and 11). */
+export const BILL_ASK_REASONS = [
+  "supplier_needs_yes",
+  "new_bank_details",
+  "supplier_stopped",
+  "may_be_repeat",
+  "over_week",
+  "above_ask_line",
+] as const;
+
+export const supplierBillItem = z.object({
+  id: z.uuid(),
+  supplier: z.object({ id: z.uuid(), name: z.string() }),
+  branch: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+  amount: naira,
+  dueOn: isoDay,
+  invoiceNumber: z.string().nullable(),
+  status: z.enum(["open", "cancelled"]),
+  /** A bill this one looks like, so it always asks (rule 11). */
+  repeatOf: z.uuid().nullable(),
+  /** The cancelled bill this one corrects (rule 14). */
+  replaces: z.uuid().nullable(),
+  recordedBy: z.uuid(),
+  createdAt: isoTime,
+  cancelledBy: z.uuid().nullable(),
+  cancelledAt: isoTime.nullable(),
+  /**
+   * What the rules say about it today. `askBecause` is empty when it fits the
+   * supplier's week. Null once the bill is closed.
+   */
+  plan: z
+    .object({
+      payOn: isoDay,
+      askBecause: z.array(z.enum(BILL_ASK_REASONS)),
+      leftInWeek: nairaOrZero,
+    })
+    .nullable(),
+});
+export type SupplierBillItem = z.infer<typeof supplierBillItem>;
+export const supplierBillsQuery = z.strictObject({
+  status: z.enum(["open", "cancelled"]).default("open"),
+});
+export const supplierBillsResponse = z.object({ items: z.array(supplierBillItem) });
+export type SupplierBillsResponse = z.infer<typeof supplierBillsResponse>;
+
+/** Sent with an Idempotency-Key. `replaces` cancels that open bill in the same step. */
+export const createSupplierBillRequest = z.strictObject({
+  supplierId: z.uuid(),
+  branchId: z.uuid().optional(),
+  amount: naira,
+  dueOn: isoDay,
+  invoiceNumber: line(60).optional(),
+  replaces: z.uuid().optional(),
+});
+export type CreateSupplierBillRequest = z.infer<typeof createSupplierBillRequest>;
+
 // --- Agents connect with OAuth (ADR 0019 (a), unit 60) ------------------------
 
 export const OAUTH_SCOPES = ["payments:create", "receipts:read"] as const;

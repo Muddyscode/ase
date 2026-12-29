@@ -24,6 +24,7 @@ import { webhookEndpointRoutes } from "./v1/webhook-endpoints.js";
 import { balancesRoutes } from "./v1/balances.js";
 import { noticesRoutes } from "./v1/notices.js";
 import { payeesRoutes } from "./v1/payees.js";
+import { suppliersRoutes } from "./v1/suppliers.js";
 import { repeatingRoutes } from "./v1/repeating.js";
 import { rulesRoutes } from "./v1/rules.js";
 import { acceptRoutes, teamRoutes } from "./v1/team.js";
@@ -82,6 +83,7 @@ export function createApp(
     app.route("/v1", approvalsRoutes(deps));
     app.route("/v1", paymentsRoutes(deps));
     app.route("/v1", payeesRoutes(deps));
+    app.route("/v1", suppliersRoutes(deps));
     app.route("/v1", repeatingRoutes(deps));
     app.route("/v1", noticesRoutes(deps));
     app.route("/v1", balancesRoutes(deps));
