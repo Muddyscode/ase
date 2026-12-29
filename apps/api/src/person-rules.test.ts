@@ -28,7 +28,7 @@ beforeAll(async () => {
 });
 
 describe("rule 13 facts on Postgres", () => {
-  it("reads the first ladder, a payee nobody has paid yet, and no night payments", async () => {
+  it("reads the first ladder, a payee nobody has paid yet, and night payments allowed", async () => {
     expect(await facts(a.ngnMandateId, a.payeeId)).toEqual({
       payeeHasSettled: false,
       bankChangedAt: null,
@@ -36,7 +36,7 @@ describe("rule 13 facts on Postgres", () => {
       nightStarts: "22:00",
       nightEnds: "06:00",
       timezone: "Africa/Lagos",
-      allowNight: false,
+      allowNight: true,
     });
   });
 
@@ -80,7 +80,7 @@ describe("rule 13 facts on Postgres", () => {
     expect(out.payeeHasSettled).toBe(false);
   });
 
-  it("follows the newest ladder and a mandate that may pay at night", async () => {
+  it("follows the newest ladder and a mandate that asks at night", async () => {
     const d = await seedWorkspace(db, "d");
     await db.query(
       `insert into approval_ladders (workspace_id, version, night_starts, night_ends, timezone,
@@ -94,7 +94,7 @@ describe("rule 13 facts on Postgres", () => {
          budget_minor, single_cap_minor, approval_threshold_minor, payee_rules,
          max_requests_per_hour, active_from, allow_night)
        values ($1, $2, $3, 3, 'Fuel', 'NGN', 'week', 20000000, 500000, 400000,
-         '{"transfer": {"payeeIds": [], "tags": ["riders"]}}', 60, now(), true)`,
+         '{"transfer": {"payeeIds": [], "tags": ["riders"]}}', 60, now(), false)`,
       [night, d.workspaceId, d.agentId],
     );
     expect(await facts(night, d.payeeId, d)).toMatchObject({
@@ -102,7 +102,7 @@ describe("rule 13 facts on Postgres", () => {
       nightEnds: "05:15",
       timezone: "UTC",
       bankChangeHoldHours: 48,
-      allowNight: true,
+      allowNight: false,
     });
   });
 });

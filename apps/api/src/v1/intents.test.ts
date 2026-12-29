@@ -155,7 +155,7 @@ async function errorCode(res: Response): Promise<string> {
 }
 
 beforeAll(async () => {
-  db = await freshDatabase({ nightPayments: true });
+  db = await freshDatabase();
   a = await seedWorkspace(db, "Workspace A");
   b = await seedWorkspace(db, "Workspace B");
   checker = fakeChecker();

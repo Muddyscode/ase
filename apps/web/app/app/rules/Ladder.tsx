@@ -75,7 +75,7 @@ export function AlwaysAPerson({
             Payments between <span className="mono">{nightStarts}</span> and{" "}
             <span className="mono">{nightEnds}</span>, {timezone} time.
           </strong>
-          <span className="muted"> Unless an agent&apos;s rule set says it may pay at night.</span>
+          <span className="muted"> Only for agents whose rule set asks for a person at night.</span>
         </span>
       </li>
       <li>

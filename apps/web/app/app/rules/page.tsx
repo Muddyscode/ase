@@ -128,7 +128,7 @@ function RuleSets({ items }: { items: readonly MandateItem[] }) {
                   <span className="mg-chip">
                     {m.budget.currency === "NGN" ? "Naira" : "Dollars"}
                   </span>
-                  {m.allowNight && <span className="mg-chip mg-chip--wait">Pays at night</span>}
+                  {!m.allowNight && <span className="mg-chip mg-chip--wait">Asks at night</span>}
                 </span>
                 <p className="muted">{m.purpose}</p>
                 <p className="mono rl-numbers">

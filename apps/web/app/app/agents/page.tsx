@@ -138,7 +138,7 @@ function Uses({ sets }: { sets: readonly MandateItem[] }) {
                 <span className="mono muted">
                   {formatAmount(m.budget)} {PERIOD_WORDS[m.period].each} · up to{" "}
                   {formatAmount(m.singleCap)} a payment · {asks}
-                  {m.allowNight ? " · pays at night" : ""}
+                  {m.allowNight ? "" : " · asks at night"}
                 </span>
               </span>
               <ArrowIcon className="ag-go" />

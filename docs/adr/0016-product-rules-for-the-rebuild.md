@@ -82,8 +82,9 @@ I assumed, so you can correct it before any code exists.
     mandate says ask above ₦300,000, the agent asks above ₦300,000.
 13. **These always need a person, whatever the amount:**
     - the first payment to a new payee;
-    - a payment between 22:00 and 06:00 Lagos time, unless the mandate
-      says it may pay at night (fuel and power do);
+    - a payment between 22:00 and 06:00 Lagos time, if the mandate asks
+      for a person at night. Off by default since 29 December 2026
+      (Michael's call, migration 0049); before that it was on by default;
     - a payee whose bank details changed in the last 24 hours. The old
       details stay blocked for those 24 hours.
 14. **The engine's existing rules still decide first.** Hard rules, the

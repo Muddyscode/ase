@@ -33,7 +33,7 @@ if (secret.length < 32 || projectUrl === "" || stateFile === "") {
 }
 const port = Number(env["PORT"] ?? "3101");
 
-const pg = await freshDatabase({ nightPayments: true });
+const pg = await freshDatabase();
 const ws = await seedWorkspace(pg, "E2E workspace");
 // A second workspace that finished onboarding as a founder, for the home (unit 38).
 const founder = await seedWorkspace(pg, "Ledgerline");

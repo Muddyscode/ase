@@ -176,18 +176,18 @@ describe("the ladder", () => {
 });
 
 describe("night payments on a mandate", () => {
-  it("are off unless the mandate says so", async () => {
+  it("are on unless the mandate says otherwise (0049)", async () => {
     const rows = await inWorkspace<{ allow_night: boolean }>(
       a.workspaceId,
       "select allow_night from mandates where id = $1",
       [a.ngnMandateId],
     );
-    expect(rows).toEqual([{ allow_night: false }]);
+    expect(rows).toEqual([{ allow_night: true }]);
   });
 
   it("change only with a new mandate version", async () => {
     await expect(
-      db.query("update mandates set allow_night = true where id = $1", [a.ngnMandateId]),
+      db.query("update mandates set allow_night = false where id = $1", [a.ngnMandateId]),
     ).rejects.toThrow(/a mandate is never edited/);
   });
 });
