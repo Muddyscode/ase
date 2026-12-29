@@ -46,6 +46,12 @@ export type RelockResult =
   | { readonly kind: "not_card" }
   | { readonly kind: "not_awaiting_approval"; readonly status: IntentStatus }
   | { readonly kind: "already_locked"; readonly quote: StoredQuote }
+  /**
+   * An earlier approver's lock is older than its 60 s and the rate has moved
+   * beyond tolerance since. A quote locks once, so this payment can't be
+   * priced again: it is declined and the agent asks anew.
+   */
+  | { readonly kind: "locked_price_moved"; readonly quote: StoredQuote }
   /** `requoted` is false when the newest quote was still fresh enough to lock. */
   | { readonly kind: "locked"; readonly quote: StoredQuote; readonly requoted: boolean }
   /** The done-when: beyond tolerance, nothing is locked and a person decides again. */
@@ -97,12 +103,27 @@ export function relockFxQuote({ store, clock, fx, timer, onFxUnavailable }: Relo
 
       const quotes = await tx.quotesFor(intentId);
       const locked = quotes.find((q) => q.lockedAt !== null);
-      if (locked !== undefined) return { kind: "already_locked", quote: locked };
+      // Decided already: the lock is history, whatever the rate does now.
+      if (locked !== undefined && intent.status !== "awaiting_approval") {
+        return { kind: "already_locked", quote: locked };
+      }
       if (intent.status !== "awaiting_approval") {
         return { kind: "not_awaiting_approval", status: intent.status };
       }
       const now = clock.now();
       const tolerance = await tx.fxToleranceBps();
+      if (locked !== undefined) {
+        // Two people approve a large payment, perhaps hours apart. The second
+        // yes counts only while the first one's price is still about right.
+        if (!isQuoteExpired(locked, now)) return { kind: "already_locked", quote: locked };
+        if (answer.rate === undefined)
+          return noRate(tx, intent, answer.unavailable, onFxUnavailable);
+        const stale = rateProblem(answer.rate, now);
+        if (stale !== null) return noRate(tx, intent, stale, onFxUnavailable);
+        return rateMovedBeyond(locked.rateMicro, answer.rate.rateMicro, tolerance)
+          ? { kind: "locked_price_moved", quote: locked }
+          : { kind: "already_locked", quote: locked };
+      }
       // The reference is the first quote, so small re-quotes cannot walk the
       // price away from what the decision saw (A11).
       const firstRate = quotes[0]?.rateMicro ?? null;

@@ -93,11 +93,25 @@ export function answerWire(id: string, out: AnswerOutcome): Omit<StoredAction, "
         "mandate_changed",
         "The mandate changed after this was held. The agent must ask again.",
       );
+    case "agent_paused":
+      return refused("agent_paused", "The agent is paused. Resume it, then approve.");
+    case "payee_unavailable":
+      return refused(
+        "payee_unavailable",
+        "The payee was removed or its bank details changed since this was held. Decline it and ask again.",
+      );
     case "over_budget":
       return refused("over_budget", "Approving would go over this period's budget.", {
         remaining: { minor: out.remaining.minor.toString(), currency: out.remaining.currency },
       });
     case "price_changed":
+      if (out.relock.kind === "locked_price_moved") {
+        return refused(
+          "locked_price_moved",
+          "The dollar price has moved too far since the first approval. Decline this payment and have the agent ask again.",
+          { relock: out.relock.kind },
+        );
+      }
       return refused(
         "price_changed",
         "The dollar price moved since it was held. Look at the new amount and approve again.",

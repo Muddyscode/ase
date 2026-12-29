@@ -142,11 +142,13 @@ function transaction(sql: Sql, workspaceId: string): ApprovalsTransaction {
       return (await heldRecords(sql, rows))[0] ?? null;
     },
 
-    async waiting(limit) {
+    async waiting(limit, after) {
       const rows = await sql.query<HeldRow>(
         `${SELECT_HELD} where i.status = 'awaiting_approval'
-         order by i.created_at desc, i.id desc limit $1`,
-        [limit],
+           and ($2::uuid is null or (i.created_at, i.id) >
+             (select p.created_at, p.id from public.spend_intents p where p.id = $2::uuid))
+         order by i.created_at, i.id limit $1`,
+        [limit, after],
       );
       return heldRecords(sql, rows);
     },

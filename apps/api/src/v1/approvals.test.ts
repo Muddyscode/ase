@@ -118,7 +118,7 @@ const answersOf = async (id: string) =>
   ).rows;
 
 beforeAll(async () => {
-  db = await freshDatabase({ nightPayments: true });
+  db = await freshDatabase();
   a = await seedWorkspace(db, "Kola Foods");
   bigApprover = await memberOfA("approver", "2000000000");
   // A newer naira mandate large enough for the ladder's two steps.

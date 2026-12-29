@@ -12,6 +12,7 @@ import type {
   Mandate,
   Money,
   Payee,
+  PayeeId,
   PeriodWindow,
 } from "@ase/domain";
 import type { StoredDecision, StoredIntent } from "../ports";
@@ -45,6 +46,8 @@ export interface ApprovalTransaction {
   /** The rule set in the intent's currency (one per currency, unit 34). */
   mandateInForce(agentId: AgentId, now: Instant, currency: Currency): Promise<Mandate | null>;
   committedSpend(agentId: AgentId, currency: Currency, window: PeriodWindow): Promise<Money>;
+  /** null if no such payee in this workspace. */
+  findPayee(payeeId: PayeeId): Promise<Payee | null>;
   /** Whether this user is an owner or approver of the workspace. */
   isApprover(userId: string): Promise<boolean>;
   /**

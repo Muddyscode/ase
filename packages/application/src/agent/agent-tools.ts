@@ -16,6 +16,7 @@ import {
   maskAccountNumber,
   periodWindow,
   savedPayeeAllowed,
+  type AgentState,
   type Currency,
   type Instant,
   type Mandate,
@@ -289,6 +290,10 @@ export type ApproveOutcome =
   | { readonly kind: "no_mandate" }
   /** The owner changed the mandate after the hold; the intent must be asked again. */
   | { readonly kind: "mandate_changed" }
+  /** Paused since the hold; its owner resumes it first. */
+  | { readonly kind: "agent_paused" }
+  /** Its payee was disabled, or its bank details replaced, since the hold. */
+  | { readonly kind: "payee_unavailable" }
   /** Approving would take the period over budget: nothing changed. */
   | { readonly kind: "over_budget"; readonly remaining: Money }
   /** Card intents: the price moved or no rate; the person decides again (ADR 0008, 2.7). */
@@ -347,23 +352,25 @@ export function approveIntent(deps: ApproveDeps) {
 
     return deps.store.inWorkspace(workspaceId, async (tx): Promise<ApproveOutcome> => {
       if (!(await tx.isApprover(userId))) return { kind: "not_an_approver" };
-      await tx.lockAgent(first.agentId);
+      const agent = await tx.lockAgent(first.agentId);
       const intent = await tx.findIntentById(id);
       if (intent === null) return { kind: "not_found" };
-      return approveHeld(tx, intent, userId, note, deps.clock.now());
+      return approveHeld(tx, agent, intent, userId, note, deps.clock.now());
     });
   };
 }
 
 /**
  * The last yes on a held intent, inside a transaction that holds the
- * agent's lock: the mandate is the one the intent was judged against and
- * still active, and approving keeps the period within budget. Then a human
+ * agent's lock: the agent is not paused, the payee is still in use, the
+ * mandate is the one the intent was judged against and still active, and
+ * approving keeps the period within budget. Then a human
  * decision is written and the intent moves to `approved`; the outbox
  * trigger queues its execution in the same transaction.
  */
 export async function approveHeld(
   tx: ApprovalTransaction,
+  agent: AgentState | null,
   intent: StoredIntent,
   userId: string,
   note: string | null,
@@ -371,6 +378,13 @@ export async function approveHeld(
 ): Promise<ApproveOutcome> {
   if (intent.status !== "awaiting_approval" || intent.decision === null) {
     return { kind: "not_awaiting_approval", status: intent.status };
+  }
+  // The rules checked both when it was held; that can be days ago. A person
+  // must not send money to an account the owner has since replaced.
+  if (agent?.status !== "active") return { kind: "agent_paused" };
+  if (intent.payeeId !== null) {
+    const payee = await tx.findPayee(intent.payeeId);
+    if (payee === null || payee.status === "disabled") return { kind: "payee_unavailable" };
   }
   const mandate = await tx.mandateInForce(intent.agentId, now, intent.amount.currency);
   if (mandate === null || !isMandateActive(mandate, now)) return { kind: "no_mandate" };

@@ -19,6 +19,11 @@ const REFUSED: Record<string, string> = {
   no_mandate: "The mandate behind this request no longer exists, so it cannot be approved.",
   mandate_changed:
     "The mandate changed after this was asked, so it cannot be approved as it stands.",
+  agent_paused: "This agent is paused. Resume it on the Agents page, then grant again.",
+  payee_unavailable:
+    "The payee was removed or its bank details changed after this was asked. Decline it and ask again.",
+  locked_price_moved:
+    "The naira price has moved too far since the first approval. Decline this payment and have the agent ask again.",
   over_budget: "Approving this would go over the mandate's budget.",
   price_changed:
     "The naira price moved since this was asked. The card now shows the new price: look at it, and grant again if it still makes sense.",

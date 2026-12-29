@@ -7,7 +7,9 @@ import {
   createMandate,
   instant,
   type Answerer,
+  PayeeId,
   type Mandate,
+  type Payee,
 } from "@ase/domain";
 import { describe, expect, it } from "vitest";
 import type { RelockResult } from "../fx/relock-fx-quote";
@@ -105,7 +107,12 @@ function held(
 /** In memory, with each transaction rolled back when it throws. */
 function world(
   payments: HeldPaymentRecord[],
-  opts: { mandateId?: string; currency?: "NGN" | "USD" } = {},
+  opts: {
+    mandateId?: string;
+    currency?: "NGN" | "USD";
+    agent?: "active" | "paused";
+    payee?: Payee | null;
+  } = {},
 ) {
   let state = new Map(payments.map((p) => [String(p.intent.id), p]));
   const rejected: { id: string; reason: string }[] = [];
@@ -124,7 +131,8 @@ function world(
       };
       const tx: ApprovalsTransaction = {
         findIntentById: (id) => Promise.resolve(draft.get(String(id))?.intent ?? null),
-        lockAgent: () => Promise.resolve(null),
+        lockAgent: () => Promise.resolve({ id: AGENT, status: opts.agent ?? "active" }),
+        findPayee: () => Promise.resolve(opts.payee ?? null),
         mandateInForce: () =>
           Promise.resolve(
             opts.currency === "USD"
@@ -149,10 +157,11 @@ function world(
         answerer: (u) => Promise.resolve(people[u] ?? null),
         singleApproverMax: () => Promise.resolve(MAX),
         held: (id) => Promise.resolve(draft.get(String(id)) ?? null),
-        waiting: () =>
-          Promise.resolve(
-            [...draft.values()].filter((p) => p.intent.status === "awaiting_approval"),
-          ),
+        waiting: (limit, after) => {
+          const all = [...draft.values()].filter((p) => p.intent.status === "awaiting_approval");
+          const from = after === null ? 0 : all.findIndex((p) => p.intent.id === after) + 1;
+          return Promise.resolve(all.slice(from, from + limit));
+        },
         addAnswer: (a) => {
           const p = draft.get(String(a.intentId));
           if (p === undefined) throw new Error("no payment");
@@ -217,6 +226,17 @@ describe("listApprovals", () => {
     expect(await ids(APPROVER)).toEqual(["small"]);
     expect(await ids(SMALL)).toEqual(["mine", "small"]);
     expect(await list(DEV)).toEqual({ kind: "forbidden" });
+  });
+
+  it("isn't pushed off the list by payments someone else has to answer", async () => {
+    const w = world([
+      ...Array.from({ length: 150 }, (_, i) => held(`big${i}`, ngn(900_000_000n))),
+      held("small", ngn(5_000_000n)),
+    ]);
+    const out = await listApprovals(w.deps)(member(SMALL));
+    expect(out.kind === "listed" && out.items.map((i) => String(i.payment.intent.id))).toEqual([
+      "small",
+    ]);
   });
 
   it("marks what needs a fresh sign-in and prices dollar payments from the newest quote", async () => {
@@ -316,6 +336,50 @@ describe("answerPayment", () => {
     expect((await answer(w, OWNER, "d", "approve")).kind).toBe("price_changed");
     expect(w.relocks).toEqual(["c", "d"]);
     expect(w.state().get("d")?.answers).toEqual([]);
+  });
+
+  it("never locks a price for someone the rules refuse", async () => {
+    const big = held("c", usd(1_000_000n), { quotedNairaMinor: 1_600_000_000n });
+    const w = world([big, held("mine", usd(100_000n), { preparedBy: OWNER })], {
+      currency: "USD",
+    });
+    expect(await answer(w, SMALL, "c", "approve")).toEqual({ kind: "refused", why: "owner_first" });
+    expect(await answer(w, OWNER, "c", "approve", stale)).toEqual({
+      kind: "refused",
+      why: "fresh_sign_in",
+    });
+    w.relocks.length = 0;
+    expect(await answer(w, DEV, "c", "approve")).toMatchObject({ kind: "refused" });
+    expect(w.relocks).toEqual([]);
+  });
+
+  it("won't pay from a paused agent or to a payee that was replaced", async () => {
+    const payee: Payee = {
+      id: PayeeId("p1"),
+      workspaceId: WS,
+      kind: "bank_account",
+      label: "Riders",
+      tags: ["riders"],
+      bankCode: "058",
+      accountNumber: "0123456789",
+      verifiedName: "RIDERS LTD",
+      status: "active",
+      activeFrom: instant(NOW - 1),
+      createdAt: instant(NOW - 1),
+    };
+    const base = held("p", ngn(5_000_000n));
+    const toPayee = { ...base, intent: { ...base.intent, payeeId: payee.id } };
+    const outcome = async (opts: Parameters<typeof world>[1]) => {
+      const w = world([toPayee], opts);
+      const out = await answer(w, OWNER, "p", "approve");
+      // Refused or not, nothing is half-written.
+      expect(w.state().get("p")?.answers).toHaveLength(out.kind === "approved" ? 1 : 0);
+      return out.kind;
+    };
+    expect(await outcome({ payee })).toBe("approved");
+    expect(await outcome({ payee, agent: "paused" })).toBe("agent_paused");
+    expect(await outcome({ payee: { ...payee, status: "disabled" } })).toBe("payee_unavailable");
+    expect(await outcome({ payee: null })).toBe("payee_unavailable");
   });
 
   it("takes the answer back when the mandate changed since the rules judged it", async () => {
