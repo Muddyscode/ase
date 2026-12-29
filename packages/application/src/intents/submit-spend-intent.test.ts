@@ -350,7 +350,10 @@ describe("SubmitSpendIntent: a bill authorised ahead of time (unit 68)", () => {
     expect(changed.status).toBe("awaiting_approval");
     expect(changed.decision?.checks.at(-1)).toMatchObject({
       rule: "needs_person",
-      details: { first_payment: false, bank_change_hold_until: expect.any(String) },
+      details: {
+        first_payment: false,
+        bank_change_hold_until: new Date(NOW + 24 * 60 * 60_000).toISOString(),
+      },
     });
   });
 });
