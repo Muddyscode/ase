@@ -7,8 +7,8 @@
 - Builds on: ADR 0004 (rails and payees), ADR 0016 (product rules), ADR 0017
   (the payments desk), ADR 0018 (API shapes), ADR 0020 (setup limits), and the
   repeating payments of units 46 to 61
-- Needs first: PR #80. On today's `main`, a payment to a payee added in the
-  app is approved and then fails as it is sent.
+- Needed first: PR #80, merged on 2026-12-29. Before it, a payment to a payee
+  added in the app was approved and then failed as it was sent.
 
 ## 1. The job
 
