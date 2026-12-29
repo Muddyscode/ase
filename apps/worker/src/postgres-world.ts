@@ -90,8 +90,8 @@ export function postgresWorld(owner: Database, app: Database): ChaosWorld {
              'EMEKA OKONKWO', $3, now() - interval '1 day')`,
           [payee, ws, user],
         );
-        // Every new payee starts cooling off, whatever the insert says (migration 0004).
-        await tx.query("update payees set status = 'active' where id = $1", [payee]);
+        // Its status stays 'cooling_off', as every real payee's does (migration
+        // 0004), so these runs pay a payee in the state production has.
         await tx.query(
           `insert into spend_intents (id, workspace_id, agent_id, mandate_id, idempotency_key,
              request_hash, rail, amount_minor, currency, merchant, task, reason)

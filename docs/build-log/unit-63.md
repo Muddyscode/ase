@@ -6,7 +6,20 @@ pays it with no tap. Outside it, nothing leaves.
 
 The runner from unit 47 was built to do this, but its tests stopped when a
 payment was made. This unit adds tests from set-up to the money leaving the
-wallet, on the mock rails. No code that pays or decides has changed.
+wallet, on the mock rails. They found one fault, fixed here.
+
+## The fault
+
+Every approved payment to a saved payee failed as it was sent. A new payee is
+stored as `cooling_off`, and nothing ever moves it to `active`. The rules
+don't need that: they go by the time the wait ends (`isPayeeUsable`). But
+`payoutTarget` in the Postgres execution store asked for `active`, found no
+payee, and failed the payment with `payee_missing`. The chaos tests set the
+status by hand, so they didn't see it; they no longer do.
+
+It now refuses only a payee the owner has disabled. The wait still holds:
+the rules block a payment to a payee that is still cooling off, before
+anything is sent, and `active_from` can never be changed.
 
 ## What the tests prove
 
