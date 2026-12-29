@@ -1,7 +1,7 @@
 # ADR 0021: Supplier payments for restaurants with more than one branch
 
 - Status: Accepted (2026-12-29). Michael approved the design with the answers
-  marked in section 6. Unit 64 is being built; units 65 to 67 each wait for
+  marked in section 6. Unit 64 is built; units 65 to 67 each wait for
   his go-ahead.
 - Units: 64 to 67 (section 7)
 - Builds on: ADR 0004 (rails and payees), ADR 0016 (product rules), ADR 0017
