@@ -294,6 +294,10 @@ create unique index supplier_bills_one_invoice on public.supplier_bills (supplie
   where status <> 'cancelled';
 create index supplier_bills_open_idx on public.supplier_bills (workspace_id, due_on, seq)
   where status = 'open';
+-- The latest cancelled bills. Measured with 20,000 of them: without it, the
+-- list reads and sorts them all each time.
+create index supplier_bills_cancelled_idx
+  on public.supplier_bills (workspace_id, cancelled_at desc, seq desc) where status = 'cancelled';
 create index supplier_bills_supplier_idx on public.supplier_bills (supplier_id, due_on);
 
 create function app.supplier_bills_guard() returns trigger
