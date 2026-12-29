@@ -22,6 +22,7 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bearsAgentKey, memberAuth, type MemberEnv } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { fail } from "../http.js";
+import { sessionTimes } from "./approvals.js";
 import { readBody } from "./body.js";
 
 const SEES = "Developers can't see suppliers or bills. Ask an owner for another role.";
@@ -82,6 +83,14 @@ const billWire = ({ bill: b, plan }: BillView): v1.SupplierBillItem => ({
           leftInWeek: naira(plan.leftInWeekMinor),
         },
 });
+
+const freshSignIn = (c: Context<MemberEnv>) =>
+  fail(
+    c,
+    401,
+    "fresh_sign_in_required",
+    "To allow more than ₦5,000,000 a week you need to have signed in within 15 minutes. Sign in again.",
+  );
 
 /** A value the domain refuses is a 422 that names the field. */
 async function checked(c: Context<MemberEnv>, run: () => Promise<Response>): Promise<Response> {
@@ -160,11 +169,17 @@ export function suppliersRoutes(deps: ApiDeps): Hono<MemberEnv> {
     if (!body.ok) return body.response;
     const allowance = body.value.weeklyAllowance;
     return checked(c, async () => {
-      const out = await s.add(c.get("member"), {
-        payeeId: body.value.payeeId.toLowerCase(),
-        weeklyAllowanceMinor: allowance === undefined ? null : BigInt(allowance.minor),
-      });
+      const out = await s.add(
+        c.get("member"),
+        {
+          payeeId: body.value.payeeId.toLowerCase(),
+          weeklyAllowanceMinor: allowance === undefined ? null : BigInt(allowance.minor),
+        },
+        await sessionTimes(c, deps),
+      );
       switch (out.kind) {
+        case "fresh_sign_in":
+          return freshSignIn(c);
         case "forbidden":
           return fail(c, 403, "forbidden", RECORDS);
         case "owner_sets_allowance":
@@ -195,11 +210,25 @@ export function suppliersRoutes(deps: ApiDeps): Hono<MemberEnv> {
     const body = await readBody(c, v1.approveSupplierRequest);
     if (!body.ok) return body.response;
     return checked(c, async () => {
-      const out = await s.approve(c.get("member"), c.req.param("id"), {
-        payeeId: body.value.payeeId.toLowerCase(),
-        weeklyAllowanceMinor: BigInt(body.value.weeklyAllowance.minor),
-      });
+      const out = await s.approve(
+        c.get("member"),
+        c.req.param("id"),
+        {
+          payeeId: body.value.payeeId.toLowerCase(),
+          weeklyAllowanceMinor: BigInt(body.value.weeklyAllowance.minor),
+        },
+        await sessionTimes(c, deps),
+      );
       switch (out.kind) {
+        case "fresh_sign_in":
+          return freshSignIn(c);
+        case "payee_removed":
+          return fail(
+            c,
+            409,
+            "conflict",
+            "This supplier's payee was removed. Save its bank account again first.",
+          );
         case "forbidden":
           return fail(c, 403, "forbidden", OWNERS);
         case "not_found":

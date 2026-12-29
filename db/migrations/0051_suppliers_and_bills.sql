@@ -93,11 +93,13 @@ begin
     ) then
       raise exception 'only an owner or payer adds a supplier' using errcode = 'P0001';
     end if;
-    if not exists (
-      select 1 from public.payees p
-      where p.workspace_id = new.workspace_id and p.id = new.payee_id
-        and p.kind = 'bank_account' and p.status <> 'disabled'
-    ) then
+    -- The lock waits for a change of bank details that is under way, so a new
+    -- supplier can't be left on the account that was just replaced.
+    perform 1 from public.payees p
+    where p.workspace_id = new.workspace_id and p.id = new.payee_id
+      and p.kind = 'bank_account' and p.status <> 'disabled'
+    for share;
+    if not found then
       raise exception 'a supplier is a live bank account payee' using errcode = 'P0001';
     end if;
     new.created_at := now();
@@ -109,11 +111,15 @@ begin
      is distinct from (to_jsonb(old) - 'payee_id' - 'stopped_by' - 'stopped_at') then
     raise exception 'a supplier keeps its workspace and who added it' using errcode = 'P0001';
   end if;
-  -- The account moves only to the payee that replaced it.
+  -- The account moves only to the payee that replaced it, or to the same
+  -- account saved again after its payee was removed.
   if new.payee_id <> old.payee_id and not exists (
     select 1 from public.payees p
+    join public.payees o on o.id = old.payee_id
     where p.workspace_id = new.workspace_id and p.id = new.payee_id
-      and p.replaces_payee_id = old.payee_id
+      and (p.replaces_payee_id = o.id
+           or (o.status = 'disabled' and p.bank_code = o.bank_code
+               and p.account_number = o.account_number))
   ) then
     raise exception 'a supplier''s account changes only when its payee is replaced'
       using errcode = 'P0001';
@@ -143,19 +149,32 @@ create trigger suppliers_guard before insert or update or delete on public.suppl
   for each row execute function app.suppliers_guard();
 
 -- New bank details for the payee: the supplier follows, and the owner's yes
--- no longer names the account it has (rule 9).
+-- no longer names the account it has (rule 9). The same account saved again
+-- after its payee was removed also brings the supplier back, so its recorded
+-- invoices still count and an owner says yes again.
 create function app.suppliers_follow_payee() returns trigger
 language plpgsql security definer set search_path = ''
 as $$
 begin
-  update public.suppliers set payee_id = new.id
-  where workspace_id = new.workspace_id and payee_id = new.replaces_payee_id;
+  if new.replaces_payee_id is not null then
+    update public.suppliers set payee_id = new.id
+    where workspace_id = new.workspace_id and payee_id = new.replaces_payee_id;
+  else
+    update public.suppliers set payee_id = new.id
+    where id = (
+      select s.id from public.suppliers s
+      join public.payees p on p.id = s.payee_id
+      where s.workspace_id = new.workspace_id and p.status = 'disabled'
+        and p.bank_code = new.bank_code and p.account_number = new.account_number
+      order by s.created_at desc, s.id limit 1
+    );
+  end if;
   return null;
 end
 $$;
 revoke all on function app.suppliers_follow_payee() from public;
 create trigger suppliers_follow_payee after insert on public.payees
-  for each row when (new.replaces_payee_id is not null)
+  for each row when (new.kind = 'bank_account')
   execute function app.suppliers_follow_payee();
 
 create table public.supplier_terms (
@@ -239,9 +258,12 @@ create table public.supplier_bills (
   amount_minor bigint not null check (amount_minor between 1 and 1000000000000000),
   due_on date not null,
   invoice_number text check (char_length(invoice_number) <= 60),
-  -- "INV-1042" and "inv 1042" are the same invoice.
+  -- "INV-1042" and "inv 1042" are the same invoice; "1/11" and "11/1" are not.
+  -- The same steps as invoiceKey in the domain.
   invoice_key text generated always as
-    (upper(regexp_replace(invoice_number, '[^A-Za-z0-9]', '', 'g'))) stored
+    (upper(replace(regexp_replace(
+      regexp_replace(invoice_number, '[^A-Za-z0-9]+', ' ', 'g'),
+      '(?<=[0-9]) (?=[0-9])', '-', 'g'), ' ', ''))) stored
     check (invoice_key <> ''),
   -- Rule 11: an open or paid bill this one looks like. It always asks.
   repeat_of uuid,

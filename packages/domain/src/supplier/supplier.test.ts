@@ -36,10 +36,11 @@ const fieldOf = (fn: () => unknown): string | null => {
 
 describe("a supplier's standing", () => {
   it("is the owner's yes to the account it has now", () => {
-    const s = { stopped: false, payeeId: "p1", approvedPayeeId: "p1" };
+    const s = { stopped: false, payeeId: "p1", payeeRemoved: false, approvedPayeeId: "p1" };
     expect(supplierStanding(s)).toBe("approved");
     expect(supplierStanding({ ...s, approvedPayeeId: null })).toBe("needs_yes");
     expect(supplierStanding({ ...s, payeeId: "p2" })).toBe("new_bank_details");
+    expect(supplierStanding({ ...s, payeeRemoved: true })).toBe("payee_removed");
     expect(supplierStanding({ ...s, payeeId: "p2", stopped: true })).toBe("stopped");
   });
 
@@ -74,6 +75,9 @@ describe("a bill's facts", () => {
   it("reads one invoice number written two ways as the same", () => {
     expect(invoiceKey("INV-1042")).toBe(invoiceKey("inv 1042"));
     expect(invoiceKey("1042")).not.toBe(invoiceKey("1043"));
+    // Where digits are split matters: these are two invoices.
+    expect(invoiceKey("1/11")).not.toBe(invoiceKey("11/1"));
+    expect(invoiceKey("2026-01 / 7")).toBe(invoiceKey("2026/01-7"));
   });
 
   it("compares every fact", () => {

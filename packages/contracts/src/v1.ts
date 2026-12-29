@@ -1292,7 +1292,13 @@ export type BranchesResponse = z.infer<typeof branchesResponse>;
 export const createBranchRequest = z.strictObject({ name: line(60) });
 
 /** Where a supplier stands with the owner (rules 6 and 9). */
-export const SUPPLIER_STANDINGS = ["needs_yes", "approved", "new_bank_details", "stopped"] as const;
+export const SUPPLIER_STANDINGS = [
+  "needs_yes",
+  "approved",
+  "new_bank_details",
+  "payee_removed",
+  "stopped",
+] as const;
 
 export const supplierItem = z.object({
   id: z.uuid(),
@@ -1330,6 +1336,7 @@ export const approveSupplierRequest = z.strictObject({
 export const BILL_ASK_REASONS = [
   "supplier_needs_yes",
   "new_bank_details",
+  "payee_removed",
   "supplier_stopped",
   "may_be_repeat",
   "over_week",

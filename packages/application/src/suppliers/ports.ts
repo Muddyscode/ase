@@ -24,6 +24,8 @@ export interface SupplierRecord {
   readonly id: string;
   /** The saved payee it has now; new bank details change it. */
   readonly payeeId: string;
+  /** That payee was removed, and nothing replaced it. */
+  readonly payeeRemoved: boolean;
   readonly name: string;
   readonly bankCode: string;
   readonly accountLast4: string;
@@ -64,7 +66,10 @@ export interface SuppliersTransaction {
   suppliers(): Promise<readonly SupplierRecord[]>;
   /** With `lock`, holds the supplier until the transaction ends. */
   supplier(id: string, lock?: boolean): Promise<SupplierRecord | null>;
-  /** Whether this is a live bank account payee of the workspace. */
+  /**
+   * Whether this is a live bank account payee of the workspace. Holds it, so
+   * its details can't be replaced until the transaction ends.
+   */
   livePayee(id: string): Promise<boolean>;
   /** Null when this payee is already a supplier. */
   addSupplier(payeeId: string, by: string): Promise<string | null>;

@@ -41,19 +41,30 @@ export class InvalidSupplierError extends DomainError {
  * - `needs_yes`: suggested, and no owner has said yes yet;
  * - `approved`: an owner said yes to the account it has now;
  * - `new_bank_details`: the account changed after the owner's yes;
+ * - `payee_removed`: its payee was removed, so there is no account to pay
+ *   until the payee is saved again;
  * - `stopped`: an owner stopped it.
  */
-export const SUPPLIER_STANDINGS = ["needs_yes", "approved", "new_bank_details", "stopped"] as const;
+export const SUPPLIER_STANDINGS = [
+  "needs_yes",
+  "approved",
+  "new_bank_details",
+  "payee_removed",
+  "stopped",
+] as const;
 export type SupplierStanding = (typeof SUPPLIER_STANDINGS)[number];
 
 export function supplierStanding(s: {
   readonly stopped: boolean;
   /** The bank account payee it has now. */
   readonly payeeId: string;
+  /** That payee was removed. */
+  readonly payeeRemoved: boolean;
   /** The payee the owner's newest yes was for, or null with no yes. */
   readonly approvedPayeeId: string | null;
 }): SupplierStanding {
   if (s.stopped) return "stopped";
+  if (s.payeeRemoved) return "payee_removed";
   if (s.approvedPayeeId === null) return "needs_yes";
   return s.approvedPayeeId === s.payeeId ? "approved" : "new_bank_details";
 }
@@ -88,10 +99,16 @@ export interface BillFacts {
 
 /**
  * How invoice numbers are compared: letters and digits only, in capitals, so
- * "INV-1042" and "inv 1042" are the same invoice.
+ * "INV-1042" and "inv 1042" are the same invoice. A break between two digits
+ * counts, whatever it is written with, so "1/11" and "11/1" are two invoices.
+ * Migration 0051 works out `invoice_key` the same way.
  */
 export function invoiceKey(invoiceNumber: string): string {
-  return invoiceNumber.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  return invoiceNumber
+    .replace(/[^A-Za-z0-9]+/g, " ")
+    .replace(/(?<=[0-9]) (?=[0-9])/g, "-")
+    .replaceAll(" ", "")
+    .toUpperCase();
 }
 
 /** Checks a bill a person types on the day `today` (Lagos). */
@@ -154,6 +171,7 @@ export function mondayOf(day: LocalDay): LocalDay {
 export const ASK_REASONS = [
   "supplier_needs_yes",
   "new_bank_details",
+  "payee_removed",
   "supplier_stopped",
   "may_be_repeat",
   "over_week",
@@ -203,9 +221,11 @@ export function planBills(input: {
       ? "supplier_needs_yes"
       : input.standing === "new_bank_details"
         ? "new_bank_details"
-        : input.standing === "stopped"
-          ? "supplier_stopped"
-          : null;
+        : input.standing === "payee_removed"
+          ? "payee_removed"
+          : input.standing === "stopped"
+            ? "supplier_stopped"
+            : null;
   // Sorting is stable, so bills due the same day keep the order recorded.
   const inOrder = [...input.bills].sort((a, b) =>
     a.dueOn < b.dueOn ? -1 : a.dueOn > b.dueOn ? 1 : 0,

@@ -7,6 +7,8 @@
  * that pays bills is unit 65.
  */
 import {
+  FRESH_SIGN_IN_ABOVE_MINOR,
+  FRESH_SIGN_IN_WINDOW_MS,
   billFacts,
   branchName,
   lagosDay,
@@ -19,6 +21,7 @@ import {
   type PlannedBill,
   type SupplierStanding,
 } from "@ase/domain";
+import type { SessionTimes } from "../approvals/approvals";
 import type { Member } from "../member/ports";
 import type { Clock } from "../ports";
 import type {
@@ -107,6 +110,7 @@ const standingOf = (s: SupplierRecord): SupplierStanding =>
   supplierStanding({
     stopped: s.stoppedAt !== null,
     payeeId: s.payeeId,
+    payeeRemoved: s.payeeRemoved,
     approvedPayeeId: s.terms?.payeeId ?? null,
   });
 
@@ -134,12 +138,26 @@ export function listSuppliers(deps: SuppliersDeps) {
   };
 }
 
+/**
+ * An allowance is a standing yes to money leaving, so above ₦5,000,000 it
+ * needs a recent sign-in, as approving one payment of that size does.
+ */
+function needsFreshSignIn(allowance: bigint, session: SessionTimes, now: number): boolean {
+  if (allowance <= FRESH_SIGN_IN_ABOVE_MINOR) return false;
+  const at = session.signedInAt;
+  return at === null || at > now || now - at > FRESH_SIGN_IN_WINDOW_MS;
+}
+
+const freshSignIn = { kind: "fresh_sign_in" } as const;
+type FreshSignIn = typeof freshSignIn;
+
 export type AddSupplierOutcome =
   | { readonly kind: "saved"; readonly supplier: SupplierView }
   | { readonly kind: "payee_not_found" }
   | { readonly kind: "already_supplier" }
   /** A payer may suggest a supplier, but not set what it is allowed. */
   | { readonly kind: "owner_sets_allowance" }
+  | FreshSignIn
   | Forbidden;
 
 /**
@@ -150,6 +168,7 @@ export function addSupplier(deps: SuppliersDeps) {
   return async (
     member: Member,
     body: { readonly payeeId: string; readonly weeklyAllowanceMinor: bigint | null },
+    session: SessionTimes,
   ): Promise<AddSupplierOutcome> => {
     if (!records(member)) return forbidden;
     if (body.weeklyAllowanceMinor !== null && !isOwner(member)) {
@@ -157,6 +176,9 @@ export function addSupplier(deps: SuppliersDeps) {
     }
     const allowance =
       body.weeklyAllowanceMinor === null ? null : weeklyAllowance(body.weeklyAllowanceMinor);
+    if (allowance !== null && needsFreshSignIn(allowance, session, deps.clock.now())) {
+      return freshSignIn;
+    }
     return deps.store.inWorkspace(member.workspaceId, async (tx) => {
       if (!(await tx.livePayee(body.payeeId))) return { kind: "payee_not_found" };
       const id = await tx.addSupplier(body.payeeId, member.userId);
@@ -179,6 +201,9 @@ export type ApproveSupplierOutcome =
   | { readonly kind: "saved"; readonly supplier: SupplierView }
   /** Its bank details changed since the owner looked. */
   | { readonly kind: "account_changed" }
+  /** There is no account to say yes to. */
+  | { readonly kind: "payee_removed" }
+  | FreshSignIn
   | NotFound
   | Forbidden;
 
@@ -192,13 +217,16 @@ export function approveSupplier(deps: SuppliersDeps) {
     member: Member,
     id: string,
     body: { readonly payeeId: string; readonly weeklyAllowanceMinor: bigint },
+    session: SessionTimes,
   ): Promise<ApproveSupplierOutcome> => {
     if (!isOwner(member)) return forbidden;
     const allowance = weeklyAllowance(body.weeklyAllowanceMinor);
+    if (needsFreshSignIn(allowance, session, deps.clock.now())) return freshSignIn;
     return deps.store.inWorkspace(member.workspaceId, async (tx) => {
       const s = await tx.supplier(id, true);
       if (s === null) return notFound;
       if (s.payeeId !== body.payeeId) return { kind: "account_changed" };
+      if (s.payeeRemoved) return { kind: "payee_removed" };
       // The same yes again (a double tap) changes nothing.
       const same = standingOf(s) === "approved" && s.terms?.weeklyAllowanceMinor === allowance;
       if (!same) {

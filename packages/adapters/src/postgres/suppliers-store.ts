@@ -37,6 +37,7 @@ const branch = (r: BranchRow): BranchRecord => ({
 interface SupplierRow {
   id: string;
   payee_id: string;
+  payee_removed: boolean;
   label: string;
   bank_code: string;
   account_last4: string;
@@ -50,7 +51,7 @@ interface SupplierRow {
   set_by: string;
   terms_ms: string;
 }
-const SUPPLIER = `select s.id::text, s.payee_id::text, p.label, p.bank_code, p.account_last4,
+const SUPPLIER = `select s.id::text, s.payee_id::text, p.status = 'disabled' as payee_removed, p.label, p.bank_code, p.account_last4,
     p.verified_name, s.added_by::text, ${ms("s.created_at")} as created_ms,
     ${maybeMs("s.stopped_at")} as stopped_ms, t.version, t.payee_id::text as terms_payee_id,
     t.weekly_allowance_minor::text, t.set_by::text, ${ms("t.created_at")} as terms_ms
@@ -64,6 +65,7 @@ const SUPPLIER = `select s.id::text, s.payee_id::text, p.label, p.bank_code, p.a
 const supplier = (r: SupplierRow): SupplierRecord => ({
   id: r.id,
   payeeId: r.payee_id,
+  payeeRemoved: r.payee_removed,
   name: r.label,
   bankCode: r.bank_code,
   accountLast4: r.account_last4,
@@ -194,7 +196,8 @@ function transaction(sql: Sql, workspaceId: string): SuppliersTransaction {
       if (!UUID.test(id)) return false;
       const rows = await sql.query(
         `select 1 from public.payees p where p.workspace_id = $1 and p.id = $2
-           and p.kind = 'bank_account' and p.status <> 'disabled'`,
+           and p.kind = 'bank_account' and p.status <> 'disabled'
+         for share`,
         [workspaceId, id],
       );
       return rows.length > 0;

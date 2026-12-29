@@ -253,6 +253,9 @@ describe("bills", () => {
     const first = await addBill({ invoice: "INV-1042" });
     const again = { invoice: "inv 1042", minor: 1, dueOn: lagosDay(60) };
     await expect(addBill(again)).rejects.toThrow(/one_invoice/);
+    await addBill({ invoice: "1/11", minor: 2 });
+    await addBill({ invoice: "11/1", minor: 3 });
+    await expect(addBill({ invoice: "11-1.", minor: 4 })).rejects.toThrow(/one_invoice/);
     await cancel(first);
     await addBill(again);
   });

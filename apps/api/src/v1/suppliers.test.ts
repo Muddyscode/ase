@@ -30,7 +30,9 @@ let b: SeededWorkspace;
 let payer: string;
 let developer: string;
 let approver: string;
-let sign: (sub: string) => Promise<string>;
+let sign: (sub: string, minutesAgo?: number) => Promise<string>;
+/** How long ago the caller signed in, in minutes. */
+let signedIn = 1;
 
 /** A Lagos day `days` from today, as YYYY-MM-DD. */
 const lagosDay = (days: number) =>
@@ -45,7 +47,7 @@ async function call(
   key?: string,
 ): Promise<Response> {
   const headers: Record<string, string> = {
-    authorization: `Bearer ${await sign(user)}`,
+    authorization: `Bearer ${await sign(user, signedIn)}`,
     [v1.WORKSPACE_HEADER]: ws.workspaceId,
   };
   if (body !== undefined) headers["content-type"] = "application/json";
@@ -80,9 +82,12 @@ beforeAll(async () => {
   approver = await memberOfA("approver");
   const keys = await generateKeyPair("ES256", { extractable: true });
   const jwk = { ...(await exportJWK(keys.publicKey)), kid: "t1", alg: "ES256" };
-  sign = (sub) => {
+  sign = (sub, minutesAgo = 1) => {
     const nowS = Math.floor(Date.now() / 1000);
-    return new SignJWT({ role: "authenticated" })
+    return new SignJWT({
+      role: "authenticated",
+      amr: [{ method: "password", timestamp: nowS - minutesAgo * 60 }],
+    })
       .setProtectedHeader({ alg: "ES256", kid: "t1" })
       .setSubject(sub)
       .setIssuer(`${PROJECT}/auth/v1`)
@@ -315,6 +320,60 @@ describe("suppliers", () => {
     const yes = { payeeId: s.payeeId, weeklyAllowance: naira(150_000) };
     const res = await call(a.ownerId, "POST", `/v1/suppliers/${s.id}/approve`, yes);
     expect(v1.supplierItem.parse(await res.json()).standing).toBe("approved");
+  });
+
+  it("needs a fresh sign-in to allow more than ₦5,000,000 a week", async () => {
+    const s = await newSupplier(null);
+    const yes = (n: number) =>
+      call(a.ownerId, "POST", `/v1/suppliers/${s.id}/approve`, {
+        payeeId: s.payeeId,
+        weeklyAllowance: naira(n),
+      });
+    const payeeId = await newPayee("Big Farm");
+    signedIn = 60;
+    try {
+      expect((await yes(5_000_000)).status).toBe(200);
+      const refused = await yes(5_000_001);
+      expect(refused.status).toBe(401);
+      expect((await code(refused)).code).toBe("fresh_sign_in_required");
+      const added = { payeeId, weeklyAllowance: naira(6_000_000) };
+      expect((await call(a.ownerId, "POST", "/v1/suppliers", added)).status).toBe(401);
+    } finally {
+      signedIn = 1;
+    }
+    expect((await yes(6_000_000)).status).toBe(200);
+  });
+
+  it("pays nothing by itself once its payee is removed, and keeps its invoices", async () => {
+    const s = await newSupplier(150_000);
+    const facts = { supplierId: s.id, amount: naira(5_000), dueOn: lagosDay(2) };
+    const bill = await newBill({ ...facts, invoiceNumber: "501" });
+    // An owner may remove a payee straight in the database (0004).
+    await db.query("update payees set status = 'disabled' where id = $1", [s.payeeId]);
+
+    const now = async () => {
+      const list = await call(a.ownerId, "GET", "/v1/suppliers");
+      return v1.suppliersResponse.parse(await list.json()).items.find((i) => i.id === s.id);
+    };
+    expect((await now())?.standing).toBe("payee_removed");
+    expect((await bills()).find((i) => i.id === bill.id)?.plan?.askBecause).toContain(
+      "payee_removed",
+    );
+    const yes = { payeeId: s.payeeId, weeklyAllowance: naira(150_000) };
+    const res = await call(a.ownerId, "POST", `/v1/suppliers/${s.id}/approve`, yes);
+    expect(res.status).toBe(409);
+
+    // Saving the same account again brings back the same supplier, unapproved.
+    const back = randomUUID();
+    await db.query(
+      `insert into payees (id, workspace_id, kind, label, bank_code, account_number,
+         verified_name, added_by, active_from)
+       select $1, workspace_id, kind, label, bank_code, account_number, verified_name,
+         added_by, now() from payees where id = $2`,
+      [back, s.payeeId],
+    );
+    expect(await now()).toMatchObject({ standing: "new_bank_details", payeeId: back });
+    expect((await post({ ...facts, invoiceNumber: "501" })).status).toBe(409);
   });
 
   it("only takes a live bank account payee", async () => {
