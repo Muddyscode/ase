@@ -14,9 +14,7 @@ test("the landing page tells its story in drawings, with no photographs", async 
     "href",
     "/app",
   );
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Give it the authority. Go to bed." }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Your payments agent." })).toBeVisible();
   // The header links to real pages, not to anchors on this one.
   for (const path of ["/product", "/developers", "/pricing", "/security"]) {
     await expect(page.locator(`header a[href="${path}"]`).first()).toBeVisible();

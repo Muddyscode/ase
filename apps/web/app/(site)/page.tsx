@@ -21,10 +21,10 @@ export default function Home() {
           <div className="hero-sky" aria-hidden="true" />
           <div className="wrap stack stack--center hero-copy">
             <p className="caption hero-caption">Sandbox open. Mock money only.</p>
-            <h1>Give it the authority. Go to bed.</h1>
+            <h1>Your payments agent.</h1>
             <p className="lede">
-              Àṣẹ is an agent that pays your business&rsquo;s bills inside a mandate you set, and
-              wakes you only when it should.
+              Coding has agents. Now your payments do too. Àṣẹ pays the suppliers your restaurants
+              rely on, inside the limits you set, and shows you why.
             </p>
             <div className="actions">
               <Button href="/sign-up">Get sandbox access</Button>
@@ -52,10 +52,11 @@ export default function Home() {
 
         <section className="section" id="how" aria-labelledby="how-title">
           <div className="wrap stack rise">
-            <h2 id="how-title">How Nigerian businesses actually pay.</h2>
+            <h2 id="how-title">Hand over the paying. Keep the say.</h2>
             <p className="lede">
-              Four businesses, one night each. Most payments go through on their own, some wait for
-              a tap, and a few are stopped by the rules you wrote.
+              A restaurant group and three other businesses, one night each. Most payments go
+              through on their own, some wait for a tap, and a few are stopped by the rules you
+              wrote.
             </p>
           </div>
           <div className="wrap">
