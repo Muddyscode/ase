@@ -72,7 +72,7 @@ export function BuiltFor() {
             <dd>{s.vendors.join(", ")}</dd>
           </div>
           <div>
-            <dt>House rule</dt>
+            <dt>It also</dt>
             <dd>{s.rule}</dd>
           </div>
         </dl>

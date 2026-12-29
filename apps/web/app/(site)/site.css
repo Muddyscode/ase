@@ -1,7 +1,7 @@
 /*
  * The marketing site (redesign, 16 Dec 2026): the sticky nav, the hero with
  * the turning globe, the night timeline, the scenario player, the receipt
- * notification, the photo band, the connect panel, "Built for", the inner
+ * notification, Lagos at night, the connect panel, "Built for", the inner
  * pages and the footer's Indigo dusk. Colours come only from the tokens in
  * globals.css. Status is always colour plus a glyph plus a word.
  *
@@ -60,12 +60,6 @@
   color: var(--paper-muted);
 }
 
-.tag--ink {
-  border-color: transparent;
-  background: var(--paper-text);
-  color: var(--paper);
-}
-
 .panel {
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -86,8 +80,9 @@
   z-index: 50;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--bg) 74%, transparent);
-  backdrop-filter: blur(16px) saturate(1.4);
+  /* The prefixed line first: the build drops the plain one when it comes first. */
   -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
 }
 
 .nav-bar .nav {
@@ -127,8 +122,15 @@
   transform-origin: left;
 }
 
+/* On phones the button stays, shorter, and the theme switch lives in the footer. */
 @media (max-width: 559px) {
   .nav-cta {
+    padding: 8px 14px;
+    font-size: 15px;
+  }
+
+  .nav-cta-long,
+  .nav-bar .theme-toggle {
     display: none;
   }
 }
@@ -863,112 +865,149 @@
   }
 }
 
-/* The photo band: full bleed, the line set on top. */
+/* Lagos at night: full bleed, the line set on top. */
 
-.photo-band {
+/* The band is always night, in either theme: it is the hour the product works. */
+.lagos {
   position: relative;
   isolation: isolate;
   display: grid;
   align-items: end;
-  min-height: clamp(420px, 60vw, 640px);
+  min-height: clamp(520px, 60vw, 700px);
   margin-top: var(--space);
   overflow: hidden;
+  /* The drawing's water colour: it runs on under the words. */
+  background: #10123a;
+  color: #f4efe6;
 }
 
-.photo-band-img,
-.photo-band-art {
+.lagos-art {
   position: absolute;
-  inset: 0;
+  inset: 0 0 auto;
   z-index: -1;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: calc(100% - 160px);
 }
 
-/* The bridge sits a little above the middle of the photo; keep it in frame on wide screens. */
-.photo-band-img {
-  object-position: 40% 45%;
-}
-
-.photo-band-credit {
-  position: absolute;
-  right: 16px;
-  bottom: 12px;
-  margin: 0;
-  font-size: 12px;
-  color: rgb(244 239 230 / 0.55);
-}
-
-.photo-band-credit a {
-  color: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.photo-band-credit a:hover {
-  color: #f4efe6;
-}
-
-/* The band is always night, in either theme: it is the hour the product works. */
-.photo-band {
-  background: #0b0d24;
-  color: #f4efe6;
-}
-
-.photo-band::after {
+.lagos::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
   background:
-    linear-gradient(to top, rgb(11 13 36 / 0.85), transparent 45%),
+    linear-gradient(to top, rgb(11 13 36 / 0.88), transparent 42%),
     linear-gradient(to bottom, var(--bg), transparent 10%);
 }
 
-.pb-city rect {
+.lagos-moon {
+  fill: #f4efe6;
+  opacity: 0.85;
+}
+
+.lagos-city rect {
   fill: #15173a;
 }
 
-.pb-windows rect {
+.lagos-windows rect {
   fill: #e8b04a;
-  opacity: 0.7;
-  animation: pb-window 7s ease-in-out infinite;
-  animation-delay: calc(var(--w) * 1s);
+  opacity: 0.75;
+  animation: lagos-window 9s ease-in-out infinite;
+  animation-delay: calc(var(--w) * -1s);
 }
 
-@keyframes pb-window {
+@keyframes lagos-window {
   0%,
+  70%,
   100% {
     opacity: 0.75;
   }
-  50% {
-    opacity: 0.2;
+  85% {
+    opacity: 0.15;
   }
 }
 
-.pb-bridge {
-  fill: none;
-  stroke: rgb(244 239 230 / 0.35);
-  stroke-width: 3;
-}
-
-.pb-water {
+.lagos-water {
   fill: #10123a;
 }
 
-.photo-band-copy {
+.lagos-glints path {
+  fill: none;
+  stroke: rgb(232 176 74 / 0.28);
+  stroke-width: 1.5;
+  stroke-dasharray: 46 90 18 126;
+  animation: lagos-drift 14s linear infinite;
+  animation-delay: calc(var(--w) * -5s);
+}
+
+/* One dash cycle is 280 long, so the loop has no seam. */
+@keyframes lagos-drift {
+  to {
+    stroke-dashoffset: -280;
+  }
+}
+
+.lagos-piers path {
+  stroke: #262a5e;
+  stroke-width: 9;
+}
+
+.lagos-deck {
+  fill: none;
+  stroke: #343975;
+  stroke-width: 9;
+}
+
+/* Lamps and headlights are round dashes on the bridge's own curve. */
+.lagos-lamps,
+.lagos-cars {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.lagos-lamps {
+  stroke: #e8b04a;
+  stroke-width: 4;
+  stroke-dasharray: 0 30;
+}
+
+.lagos-cars {
+  stroke: #f4efe6;
+  stroke-width: 3;
+  stroke-dasharray: 7 133 7 73;
+  animation: lagos-cross 5s linear infinite;
+}
+
+.lagos-cars--back {
+  stroke: #8d9aff;
+  stroke-dasharray: 7 183 7 83;
+  animation: lagos-return 9s linear infinite;
+}
+
+@keyframes lagos-cross {
+  to {
+    stroke-dashoffset: -220;
+  }
+}
+
+@keyframes lagos-return {
+  to {
+    stroke-dashoffset: 280;
+  }
+}
+
+.lagos-copy {
   display: grid;
   gap: 16px;
   padding-bottom: 64px;
 }
 
-.photo-band-copy h2 {
+.lagos-copy h2 {
   color: #f4efe6;
   font-size: clamp(40px, 6vw, 72px);
   letter-spacing: -0.04em;
 }
 
-.photo-band-copy .lede {
+.lagos-copy .lede {
   color: rgb(244 239 230 / 0.75);
 }
 
@@ -1421,7 +1460,9 @@
   }
 
   .scroll-cue-line,
-  .pb-windows rect,
+  .lagos-windows rect,
+  .lagos-glints path,
+  .lagos-cars,
   .feed-row,
   .built-mandate {
     animation: none !important;

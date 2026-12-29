@@ -15,6 +15,10 @@ const TOOLS = [
     "get_intent_status",
     "Read where a request stands: decided, waiting for a person, sent, settled.",
   ],
+  [
+    "pay_checkout",
+    "Pay a merchant's registered checkout with an approved single-use card. The agent never sees the number.",
+  ],
   ["list_payees", "The saved payees this mandate allows, last four digits only."],
   ["check_budget", "What is left this period, what is waiting, and the lines that ask a person."],
   ["get_receipt", "The signed receipt for a settled payment."],
@@ -54,7 +58,7 @@ export default function DevelopersPage() {
         </div>
       </section>
 
-      <Block title="The five tools">
+      <Block title="The six tools">
         <dl className="tool-list">
           {TOOLS.map(([name, what]) => (
             <div key={name}>
@@ -72,8 +76,9 @@ export default function DevelopersPage() {
           request stays blocked; the agent is told to tell you why, not to rephrase and try again.
         </p>
         <p>
-          The hosted connector, added with one sign-in (OAuth), is next. Until then, the local MCP
-          server shown here is how you connect.
+          There are two ways to connect. The hosted connector uses one sign-in (OAuth): you pick the
+          workspace and its limits, and no key is copied anywhere. The local MCP server shown here
+          uses an agent key.
         </p>
       </Block>
     </InnerPage>

@@ -24,7 +24,14 @@ const LINES: readonly { kind: "you" | "call" | "ase" | "agent"; text: string }[]
   },
 ];
 
-const TOOLS = ["request_spend", "get_intent_status", "list_payees", "check_budget", "get_receipt"];
+const TOOLS = [
+  "request_spend",
+  "get_intent_status",
+  "pay_checkout",
+  "list_payees",
+  "check_budget",
+  "get_receipt",
+];
 
 export function ConnectPanel() {
   const ref = useRef<HTMLDivElement>(null);
@@ -58,9 +65,9 @@ export function ConnectPanel() {
         <li>
           <span className="mono connect-n">1</span>
           <div>
-            <p className="connect-step-title">Get a sandbox and an agent key</p>
+            <p className="connect-step-title">Get a sandbox</p>
             <p className="connect-step-copy">
-              Sign in, and make a key on the Developers page. It is shown once.
+              Sign up and set your limits. For the local server, make a key on the Developers page.
             </p>
           </div>
         </li>
@@ -69,8 +76,8 @@ export function ConnectPanel() {
           <div>
             <p className="connect-step-title">Add Àṣẹ to your MCP client</p>
             <p className="connect-step-copy">
-              Today: the local server in Claude Desktop or any MCP client. Next: a hosted connector
-              you add with one sign-in (OAuth), after a short design note.
+              Add the hosted connector and sign in once, with no key to copy. Or run the local
+              server in Claude Desktop or any MCP client with your key.
             </p>
           </div>
         </li>
@@ -79,7 +86,7 @@ export function ConnectPanel() {
           <div>
             <p className="connect-step-title">Ask in plain words</p>
             <p className="connect-step-copy">
-              The agent asks the mandate, never your bank. Five tools, no card numbers.
+              The agent asks the mandate, never your bank. Six tools, no card numbers.
             </p>
           </div>
         </li>

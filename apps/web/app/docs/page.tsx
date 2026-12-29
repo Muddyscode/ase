@@ -175,8 +175,8 @@ export default function DocsPage() {
               a new key.
             </p>
             <p className="docs-note">
-              Self-serve sandbox keys are being built. Until then, sandbox keys are issued by hand.
-              Keep yours out of git and out of chat.
+              Make one on the Developers page once your sandbox is approved. Keep it out of git and
+              out of chat.
             </p>
           </section>
 
@@ -185,8 +185,14 @@ export default function DocsPage() {
               <span className="mono docs-num">02</span> Connect over MCP
             </h2>
             <p>
-              The MCP server is one file you build once. Commands are for Windows cmd; on macOS or
-              Linux, use <code>/</code> paths and <code>\</code> line breaks.
+              The quickest way needs no key: add <code>https://ase-api.vercel.app/mcp</code> as a
+              custom connector in an app that supports remote MCP servers, sign in, and pick the
+              limits.
+            </p>
+            <p>
+              To run it on your own computer instead, the MCP server is one file you build once.
+              Commands are for Windows cmd; on macOS or Linux, use <code>/</code> paths and{" "}
+              <code>\</code> line breaks.
             </p>
             <Code label="Build it once" code={BUILD} />
             <p>

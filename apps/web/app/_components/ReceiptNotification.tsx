@@ -3,16 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Seal } from "./Seal";
 
-/** The eight checks every payment passes, in the order the API runs them. */
+/** What the API checked before this one went through, in the order it runs them. */
 const CHECKS = [
-  "Agent key is active",
+  "Agent is active",
   "Mandate is active",
-  "Under the ₦500,000 single-payment cap",
+  "Under the ₦700,000 cap for one payment",
   "Inside the ₦2.5m monthly budget (₦314,600 used)",
   "PHED is a saved payee on the mandate",
-  "Not a repeat within the hour",
-  "Inside 6 am to midnight",
-  "Below the line that asks you first",
+  "Inside the hours you allow",
+  "Below the ₦500,000 line that asks you first",
+  "Not the same payment twice in ten minutes",
+  "The reason fits what this agent is for",
 ];
 
 /**
@@ -62,7 +63,7 @@ export function ReceiptNotification() {
           </div>
           <div>
             <dt>Rail</dt>
-            <dd>Bill payment through Monnify, after the mandate check</dd>
+            <dd>Bill payment, after the mandate check</dd>
           </div>
           <div>
             <dt>Token</dt>

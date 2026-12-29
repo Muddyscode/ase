@@ -45,8 +45,8 @@ export default function ProductPage() {
           <div className="stack rise">
             <h2>Receipts</h2>
             <p className="lede">
-              Every payment gets a receipt that shows the agent&rsquo;s reason and all eight checks.
-              Receipts are sealed and chained, so a changed or missing one shows.
+              Every payment gets a receipt that shows the agent&rsquo;s reason and every check it
+              passed. Receipts are sealed and chained, so a changed or missing one shows.
             </p>
           </div>
           <ReceiptNotification />

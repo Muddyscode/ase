@@ -3,7 +3,8 @@
  * timeline, the scenario player and the "Built for" chooser. Every amount is
  * bigint minor units (kobo, cents). None of this is real money or a real
  * customer, and the pages say so where they show it. Dollar vendors are
- * sandbox demos only: the live product pays naira through Monnify.
+ * sandbox demos only. A rule or reason shown here must be one a mandate can
+ * really express (packages/domain/src/policy), so a visitor finds what they saw.
  */
 import type { LonLat } from "./globe";
 import type { DemoCurrency } from "./money";
@@ -103,7 +104,7 @@ export const ROUTES: readonly Route[] = [
     fromPlace: "Kano",
     to: ORE,
     place: "Ore",
-    payee: "Second fuel stop, 40 min later",
+    payee: "Fuel stop, not a saved payee",
     minor: 31_000_000n,
     currency: "NGN",
     outcome: "blocked",
@@ -185,15 +186,15 @@ export const SCENARIOS: readonly Scenario[] = [
         payee: "Diesel, 500 litres",
         minor: 60_000_000n,
         currency: "NGN",
-        note: "Over ₦500,000, so it asked your phone",
+        note: "Over ₦500,000, so it asked you",
         outcome: "waited",
       },
       {
         at: "2:41 am",
-        payee: "Diesel, same branch again",
-        minor: 60_000_000n,
+        payee: "Diesel, 750 litres",
+        minor: 90_000_000n,
         currency: "NGN",
-        note: "One delivery a day per branch",
+        note: "Over your ₦700,000 cap for one payment",
         outcome: "blocked",
       },
       {
@@ -252,7 +253,7 @@ export const SCENARIOS: readonly Scenario[] = [
         payee: "Canva team upgrade",
         minor: 12_000n,
         currency: "USD",
-        note: "Over the design-tools cap (sandbox demo)",
+        note: "Not on this agent's list (sandbox demo)",
         outcome: "blocked",
       },
       {
@@ -272,7 +273,7 @@ export const SCENARIOS: readonly Scenario[] = [
     who: "An online store",
     where: "Ikeja, Lagos",
     agent: "Growth agent",
-    line: "Pays the riders the moment they deliver and keeps the ads running inside a daily cap.",
+    line: "Pays the riders the moment they deliver and keeps the ads running inside the budget you set.",
     budgetKobo: 90_000_000n,
     payments: [
       {
@@ -296,7 +297,7 @@ export const SCENARIOS: readonly Scenario[] = [
         payee: "Ads top-up",
         minor: 15_000_000n,
         currency: "NGN",
-        note: "Above the daily cap, so it asked you",
+        note: "Over ₦100,000, so it asked you",
         outcome: "waited",
       },
       {
@@ -315,7 +316,7 @@ export const SCENARIOS: readonly Scenario[] = [
     who: "A haulage company",
     where: "Lagos to Kano",
     agent: "Fleet agent",
-    line: "Pays for diesel, tolls and repairs on the road, inside limits set for each truck.",
+    line: "Pays for diesel, tolls and repairs on the road, inside the limits you set.",
     budgetKobo: 400_000_000n,
     payments: [
       {
@@ -336,10 +337,10 @@ export const SCENARIOS: readonly Scenario[] = [
       },
       {
         at: "11:45 pm",
-        payee: "Diesel, same station again",
+        payee: "Diesel, roadside seller",
         minor: 30_000_000n,
         currency: "NGN",
-        note: "40 minutes after the last fill",
+        note: "Not one of your saved payees",
         outcome: "blocked",
       },
       {
@@ -398,13 +399,13 @@ export const NIGHT_WITH: readonly NightEvent[] = [
   {
     at: "2:14 am",
     t: 0.52,
-    title: "A second diesel order is stopped by the rules.",
+    title: "A diesel order over the payment cap is stopped.",
     outcome: "blocked",
   },
   {
     at: "6:50 am",
     t: 0.98,
-    title: "The owner wakes to one summary and sealed receipts.",
+    title: "The owner wakes to paid bills and sealed receipts.",
     outcome: "sealed",
   },
 ];
@@ -436,7 +437,7 @@ export const BUILT_FOR: readonly BuiltForBusiness[] = [
         monthlyKobo: 150_000_000n,
         askAboveKobo: 50_000_000n,
         vendors: ["PHED", "AEDC", "Diesel supplier"],
-        rule: "One diesel delivery a day per branch",
+        rule: "Never more than ₦700,000 in one payment",
       },
       {
         id: "market",
@@ -444,7 +445,7 @@ export const BUILT_FOR: readonly BuiltForBusiness[] = [
         monthlyKobo: 80_000_000n,
         askAboveKobo: 20_000_000n,
         vendors: ["Mile 3 market", "Wuse market"],
-        rule: "Only before 7 am",
+        rule: "Pays between 4 am and 9 am only",
       },
     ],
   },
@@ -458,7 +459,7 @@ export const BUILT_FOR: readonly BuiltForBusiness[] = [
         monthlyKobo: 80_000_000n,
         askAboveKobo: 15_000_000n,
         vendors: ["Supabase", "Pxxl", "Vercel"],
-        rule: "Ask if a bill is twice the usual",
+        rule: "Asks when a bill is far above the usual",
       },
       {
         id: "seats",
@@ -466,7 +467,7 @@ export const BUILT_FOR: readonly BuiltForBusiness[] = [
         monthlyKobo: 30_000_000n,
         askAboveKobo: 5_000_000n,
         vendors: ["Figma", "Cencori"],
-        rule: "Design tools capped each month",
+        rule: "Pays only the tools on your list",
       },
     ],
   },
@@ -480,7 +481,7 @@ export const BUILT_FOR: readonly BuiltForBusiness[] = [
         monthlyKobo: 60_000_000n,
         askAboveKobo: 1_000_000n,
         vendors: ["Approved riders only"],
-        rule: "Never pay an account off the rider list",
+        rule: "Never pays an account off the rider list",
       },
       {
         id: "ads",
@@ -488,7 +489,7 @@ export const BUILT_FOR: readonly BuiltForBusiness[] = [
         monthlyKobo: 40_000_000n,
         askAboveKobo: 10_000_000n,
         vendors: ["Ads account", "Trade Fair suppliers"],
-        rule: "Daily ad cap of ₦100,000",
+        rule: "Asks before the first payment to a new supplier",
       },
     ],
   },
@@ -502,7 +503,7 @@ export const BUILT_FOR: readonly BuiltForBusiness[] = [
         monthlyKobo: 300_000_000n,
         askAboveKobo: 35_000_000n,
         vendors: ["Fuel stations on route", "Toll gates"],
-        rule: "No second fill within 4 hours",
+        rule: "Asks if the same payment comes twice in 10 minutes",
       },
       {
         id: "repairs",
@@ -510,7 +511,7 @@ export const BUILT_FOR: readonly BuiltForBusiness[] = [
         monthlyKobo: 100_000_000n,
         askAboveKobo: 30_000_000n,
         vendors: ["Ladipo market", "Approved mechanics"],
-        rule: "Photo of the part before paying",
+        rule: "Asks before the first payment to a new mechanic",
       },
     ],
   },
