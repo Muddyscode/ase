@@ -220,6 +220,14 @@ suppliers only unless you say it covers both.
 
 ## 7. Build order
 
+The review of unit 64 (2026-12-29) added three details:
+
+- Allowing more than ₦5,000,000 a week needs a sign-in within 15 minutes, as
+  approving one payment of that size does.
+- A supplier whose payee was removed pays nothing by itself. Saving the same
+  account again brings it back with its invoices, and an owner says yes again.
+- "1/11" and "11/1" are two invoices. "INV-1042" and "inv 1042" are still one.
+
 One unit at a time, each with its own pull request and your go-ahead. Unit 64
 adds `branches`, `suppliers`, `supplier_terms` and `supplier_bills`. The other
 tables in section 4, the mark on `agents` and the engine changes come with
