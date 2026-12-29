@@ -93,6 +93,19 @@ weekly regular -+    (branch,   (09:00 Lagos,    (budget, cap,      (Monnify    
 9. New bank details end the owner's yes. The owner confirms the new account,
    and the existing 24-hour hold still applies.
 
+   Two rules Michael added on 2026-12-29, the same as for repeating bills:
+
+   - **If the Claude check gives no answer, an authorised bill still pays.**
+     Authorised means it goes to the exact account the owner said yes to, for
+     the recorded amount, on its due date, and it fits rule 7 with nothing
+     marked for a person. A check that does answer can still stop it or send
+     it to a person.
+   - **A new supplier skips the 24-hour wait** once the owner has confirmed the
+     bank's own name for the account and signed in again. Changed bank details
+     still wait.
+
+   Both are built in unit 65, on the engine changes made for repeating bills.
+
 ### 3.3 Bills
 
 10. A bill has a supplier, amount, due date and who recorded it, with a branch,
@@ -176,7 +189,8 @@ suppliers. Repeating payments stay for rent and for households.
 
 ## 6. Questions for Michael
 
-**Answered on 2026-12-29: (a) to all three.**
+**Answered on 2026-12-29: (a) to all three.** Later that day Michael also let
+suppliers skip the waiting period in Q2 (a); see rule 9.
 
 **Q1. Can an owner approve a bill they recorded themselves?** Rule 7 says
 nobody approves a payment they prepared.
@@ -241,9 +255,10 @@ software and imports. Each gets its own ADR.
 8. **The supplier agent may make 120 requests an hour,** like the desk. The
    usual 30 would stop a business that pays 50 suppliers on a Friday. A sandbox
    also has a daily limit of 50 payment requests.
-9. **The Claude check still runs, and no answer still means a person decides**
-   (CLAUDE.md). `ANTHROPIC_API_KEY` was missing on the live API on 29 December,
-   so until it is set every supplier payment there would wait.
+9. **The Claude check still runs on every bill.** With no answer, an authorised
+   bill pays (rule 9) and any other bill waits for a person.
+   `ANTHROPIC_API_KEY` was missing on the live API on 29 December, so until it
+   is set, no bill there gets the check.
 10. **The other live settings are yours to add:** the three Monnify sandbox
     values for transfers, and `SUPABASE_SECRET_KEY` for unit 67. Tests need
     none of them.
