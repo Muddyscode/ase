@@ -445,7 +445,10 @@ export function executionTransaction(sql: Sql, workspaceId: string): ExecTransac
     },
 
     async payoutTarget(payeeId) {
-      // A payee the owner disabled since approval gets nothing.
+      // A payee the owner disabled since approval gets nothing. The status
+      // stays 'cooling_off' after the wait is over (nothing moves it on), so
+      // the rules go by active_from when they decide (isPayeeUsable). Asking
+      // for 'active' here failed every approved payment to a saved payee.
       const row = await one<{
         kind: "bank_account" | "biller";
         bank_code: string | null;
@@ -455,7 +458,7 @@ export function executionTransaction(sql: Sql, workspaceId: string): ExecTransac
         customer_ref: string | null;
       }>(
         `select kind, bank_code, account_number, verified_name, biller_id, customer_ref
-         from public.payees where id = $1 and status = 'active'`,
+         from public.payees where id = $1 and status <> 'disabled'`,
         [payeeId],
       );
       if (row === undefined) return null;
