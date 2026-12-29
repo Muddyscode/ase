@@ -143,7 +143,7 @@ describe("postgresExecutionStore", () => {
     });
   });
 
-  it("pays only a payee that is still active", async () => {
+  it("pays a saved payee until the owner disables it", async () => {
     const run = await fresh();
     const payee = (
       await owner.query<{ payee_id: string }>("select payee_id from spend_intents where id = $1", [
