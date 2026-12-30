@@ -120,6 +120,7 @@ export { postgresBillingStore } from "./postgres/billing-store";
 export { postgresDevelopersStore, postgresPublicKeyRequests } from "./postgres/developers-store";
 export { postgresOAuthStore } from "./postgres/oauth-store";
 export { postgresPayeesStore } from "./postgres/payees-store";
+export { postgresSuppliersStore } from "./postgres/suppliers-store";
 export { postgresRepeatingRunnerStore, postgresRepeatingStore } from "./postgres/repeating-store";
 export {
   postgresInvitationAcceptor,

@@ -109,7 +109,7 @@ export function LagosNight() {
         <path className="lagos-cars lagos-cars--back" d={DECK} transform="translate(0 -1)" />
       </svg>
       <div className="lagos-copy wrap">
-        <h2 id="lagos-title">Set it once. Sleep.</h2>
+        <h2 id="lagos-title">Go to bed. Àṣẹ will pay.</h2>
         <p className="lede">The mandate keeps working at 2 am. The receipts are there at 7.</p>
       </div>
     </section>

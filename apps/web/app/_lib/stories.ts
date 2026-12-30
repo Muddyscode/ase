@@ -170,7 +170,7 @@ export const SCENARIOS: readonly Scenario[] = [
     who: "A restaurant group",
     where: "Port Harcourt and Abuja",
     agent: "Ops agent",
-    line: "Keeps the power on, the generators fed and the cold room full, and asks before anything big.",
+    line: "Pays the regular suppliers, keeps the power on at each branch, and asks before anything big.",
     budgetKobo: 250_000_000n,
     payments: [
       {

@@ -8,9 +8,9 @@ import "./globals.css";
 /** Inter for everything; Geist Mono for money and code (redesign decision 6). */
 const inter = Inter({ subsets: ["latin", "latin-ext"], variable: "--font-inter", display: "swap" });
 
-const TITLE = "Àṣẹ: the agent that pays your business's bills";
+const TITLE = "Àṣẹ: your payments agent";
 const DESCRIPTION =
-  "Àṣẹ is an agent that pays your business's bills inside a mandate you set, and wakes you only when it should.";
+  "Coding has agents. Now your payments do too. Àṣẹ pays the suppliers your restaurants rely on, inside the limits you set, and shows you why.";
 
 export const metadata: Metadata = {
   title: { default: TITLE, template: "%s · àṣẹ" },

@@ -37,6 +37,7 @@ import {
   postgresBalancesStore,
   postgresNoticesStore,
   postgresPayeesStore,
+  postgresSuppliersStore,
   postgresRepeatingRunnerStore,
   postgresRepeatingStore,
   postgresWebhookOutbox,
@@ -72,6 +73,16 @@ import {
   summarisePayments,
   preparePayment,
   listWorkspacePayees,
+  addBranch,
+  addSupplier,
+  approveSupplier,
+  cancelBill,
+  closeBranch,
+  listBills,
+  listBranches,
+  listSuppliers,
+  recordBill,
+  stopSupplier,
   answerRepeating,
   changeRepeating,
   passRepeatingDate,
@@ -239,6 +250,8 @@ export interface ApiDeps {
   readonly approvals: ApprovalsDeps;
   readonly payments: PaymentsDeps;
   readonly payees: PayeesDeps;
+  /** Branches, suppliers and bills (ADR 0021). */
+  readonly suppliers: SuppliersRouteDeps;
   /** Repeating payments (migration 0042). */
   readonly repeating: RepeatingRouteDeps;
   readonly notices: NoticesDeps;
@@ -360,6 +373,19 @@ export interface RepeatingRouteDeps {
   readonly passLimit: ReturnType<typeof passRepeatingDate>;
   /** The worker tick's part: remind, pay and settle each date (migration 0043). */
   readonly run: () => Promise<RunnerReport>;
+}
+
+export interface SuppliersRouteDeps {
+  readonly branches: ReturnType<typeof listBranches>;
+  readonly addBranch: ReturnType<typeof addBranch>;
+  readonly closeBranch: ReturnType<typeof closeBranch>;
+  readonly list: ReturnType<typeof listSuppliers>;
+  readonly add: ReturnType<typeof addSupplier>;
+  readonly approve: ReturnType<typeof approveSupplier>;
+  readonly stop: ReturnType<typeof stopSupplier>;
+  readonly bills: ReturnType<typeof listBills>;
+  readonly recordBill: ReturnType<typeof recordBill>;
+  readonly cancelBill: ReturnType<typeof cancelBill>;
 }
 
 export interface PayeesDeps {
@@ -589,6 +615,21 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         list: listWorkspacePayees({ store, clock }),
         add: addWorkspacePayee({ store, clock, nameCheck }),
         change: changeWorkspacePayee({ store, clock, nameCheck }),
+      };
+    })(),
+    suppliers: (() => {
+      const s = { store: postgresSuppliersStore(db), clock };
+      return {
+        branches: listBranches(s),
+        addBranch: addBranch(s),
+        closeBranch: closeBranch(s),
+        list: listSuppliers(s),
+        add: addSupplier(s),
+        approve: approveSupplier(s),
+        stop: stopSupplier(s),
+        bills: listBills(s),
+        recordBill: recordBill(s),
+        cancelBill: cancelBill(s),
       };
     })(),
     balances: (() => {
