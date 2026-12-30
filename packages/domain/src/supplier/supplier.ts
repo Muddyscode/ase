@@ -4,8 +4,8 @@
  * The rules here need no database: what a bill may say, when two bills look
  * like the same one, and which bills fit what an owner allows a supplier in a
  * week. Migration 0051 checks the same rules again when a row is written.
- * Nothing here pays: the supplier agent (unit 65) uses `planBills` to decide
- * whether to pay a bill by itself or ask a person.
+ * Nothing here pays: the supplier agent (./agent, unit 65) uses `planBills` to
+ * decide whether to pay a bill by itself or ask a person.
  */
 import { DomainError } from "../errors";
 import { addDays, daysBetween, isLocalDay, type LocalDay } from "../repeating/repeating";
@@ -184,6 +184,11 @@ export interface OpenBill {
   readonly amountMinor: bigint;
   readonly dueOn: LocalDay;
   readonly mayBeRepeat: boolean;
+  /**
+   * The day it was paid, for a bill a person approved. It keeps its place by
+   * due date, so approving a later bill early never takes an earlier one's.
+   */
+  readonly paidOn?: LocalDay;
 }
 
 export interface PlannedBill {
@@ -211,7 +216,10 @@ export function planBills(input: {
   readonly askAboveMinor: bigint | null;
   /** Paid without a tap so far, by the Monday of the week it was paid. */
   readonly paidByWeek: ReadonlyMap<LocalDay, bigint>;
-  /** Oldest recorded first. */
+  /**
+   * The open bills, and those a person approved whose week is not over. Not
+   * the ones paid without a tap: `paidByWeek` has them. Oldest recorded first.
+   */
   readonly bills: readonly OpenBill[];
 }): readonly PlannedBill[] {
   const allowance = input.allowanceMinor ?? 0n;
@@ -231,7 +239,8 @@ export function planBills(input: {
     a.dueOn < b.dueOn ? -1 : a.dueOn > b.dueOn ? 1 : 0,
   );
   return inOrder.map((bill) => {
-    const payOn = bill.dueOn < input.today ? input.today : bill.dueOn;
+    const day = bill.paidOn ?? input.today;
+    const payOn = bill.dueOn < day ? day : bill.dueOn;
     const week = mondayOf(payOn);
     const before = used.get(week) ?? 0n;
     used.set(week, before + bill.amountMinor);
