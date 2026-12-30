@@ -11,11 +11,22 @@
  *   GET  /v1/supplier-bills?status=         everyone but developers
  *   POST /v1/supplier-bills                 owners and payers, with an Idempotency-Key
  *   POST /v1/supplier-bills/{id}/cancel     owners and payers
+ *   POST /v1/supplier-bills/{id}/try-again  owners and payers (unit 65)
+ *   GET  /v1/regular-bills                  everyone but developers
+ *   POST /v1/regular-bills                  owners and payers, with an Idempotency-Key
+ *   POST /v1/regular-bills/{id}/stop        owners and payers
+ *   POST /v1/regular-bills/{id}/figure      owners and payers, with an Idempotency-Key
  *
  * Agent keys get 403: an agent never chooses whom the business owes. Nothing
- * here moves money.
+ * here moves money: the supplier agent does, on the worker tick.
  */
-import type { BillView, BranchRecord, SupplierView } from "@ase/application";
+import type {
+  BillView,
+  BranchRecord,
+  ConfirmNameProblem,
+  RegularView,
+  SupplierView,
+} from "@ase/application";
 import { idempotencyKey, v1 } from "@ase/contracts";
 import { InvalidSupplierError } from "@ase/domain";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
@@ -31,6 +42,10 @@ const RECORDS = "Only owners and payers can do this.";
 const NO_BRANCH = "There is no such open branch in this workspace.";
 const NO_SUPPLIER = "There is no such supplier in this workspace.";
 const NO_BILL = "There is no such bill in this workspace.";
+const NO_REGULAR = "There is no such regular bill in this workspace.";
+const PAYMENT_OUT =
+  "This bill's payment is on its way or waiting for an answer. Decline or cancel the payment first, or wait for it to end.";
+const STOPPED = "This supplier is stopped. An owner can say yes to it again.";
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const isoOrNull = (ms: number | null) => (ms === null ? null : iso(ms));
@@ -59,7 +74,7 @@ const supplierWire = ({ supplier: s, standing }: SupplierView): v1.SupplierItem 
   stoppedAt: isoOrNull(s.stoppedAt),
 });
 
-const billWire = ({ bill: b, plan }: BillView): v1.SupplierBillItem => ({
+const billWire = ({ bill: b, plan, why }: BillView): v1.SupplierBillItem => ({
   id: b.id,
   supplier: { id: b.supplierId, name: b.supplierName },
   branch:
@@ -68,12 +83,17 @@ const billWire = ({ bill: b, plan }: BillView): v1.SupplierBillItem => ({
   dueOn: b.dueOn,
   invoiceNumber: b.invoiceNumber,
   status: b.status,
+  waitingFor: b.waitingFor,
+  payment: b.payment === null ? null : { id: b.payment.intentId, status: b.payment.status },
+  why,
+  regularId: b.regularId,
   repeatOf: b.repeatOf,
   replaces: b.replacesBillId,
   recordedBy: b.recordedBy,
   createdAt: iso(b.createdAt),
   cancelledBy: b.cancelledBy,
   cancelledAt: isoOrNull(b.cancelledAt),
+  closedAt: isoOrNull(b.closedAt),
   plan:
     plan === null
       ? null
@@ -83,6 +103,76 @@ const billWire = ({ bill: b, plan }: BillView): v1.SupplierBillItem => ({
           leftInWeek: naira(plan.leftInWeekMinor),
         },
 });
+
+const regularWire = ({ regular: r, nextDue }: RegularView): v1.RegularBillItem => ({
+  id: r.id,
+  supplier: { id: r.supplierId, name: r.supplierName },
+  branch:
+    r.branchId === null || r.branchName === null ? null : { id: r.branchId, name: r.branchName },
+  amount: r.amountMinor === null ? null : naira(r.amountMinor),
+  every: r.every,
+  firstDue: r.firstDue,
+  nextDue,
+  setBy: r.setBy,
+  createdAt: iso(r.createdAt),
+  stoppedAt: isoOrNull(r.stoppedAt),
+});
+
+/** Why the owner's yes to the bank's name was not taken. The same words as repeating payments. */
+function nameProblem(c: Context<MemberEnv>, kind: ConfirmNameProblem["kind"]) {
+  const field = { field: "confirmPayeeName" };
+  switch (kind) {
+    case "payee_name_differs":
+      return fail(
+        c,
+        422,
+        "validation_failed",
+        "That isn't the name the bank gave for this account. Read it again before you confirm.",
+        field,
+      );
+    case "payee_must_wait":
+      return fail(
+        c,
+        422,
+        "validation_failed",
+        "New bank details for someone you already pay are always held for 24 hours.",
+        field,
+      );
+    case "confirm_fresh_sign_in":
+      return fail(
+        c,
+        401,
+        "fresh_sign_in_required",
+        "To skip the 24-hour wait you need to have signed in within 15 minutes. Sign in again.",
+        { reason: "fresh_sign_in" },
+      );
+  }
+}
+
+/** The Idempotency-Key header, or the refusal to send back. */
+function keyOf(c: Context<MemberEnv>, twice: string): { key: string } | { response: Response } {
+  const raw = c.req.header("idempotency-key");
+  if (raw === undefined) {
+    return {
+      response: fail(
+        c,
+        400,
+        "idempotency_key_required",
+        `Send an Idempotency-Key header so a retry can never ${twice} twice.`,
+      ),
+    };
+  }
+  const key = idempotencyKey.safeParse(raw);
+  if (key.success) return { key: key.data };
+  return {
+    response: fail(
+      c,
+      400,
+      "validation_failed",
+      "Idempotency-Key must be 1 to 255 printable ASCII characters.",
+    ),
+  };
+}
 
 const freshSignIn = (c: Context<MemberEnv>) =>
   fail(
@@ -119,7 +209,7 @@ export function suppliersRoutes(deps: ApiDeps): Hono<MemberEnv> {
     }
     return people(c, next);
   };
-  for (const path of ["/branches", "/suppliers", "/supplier-bills"]) {
+  for (const path of ["/branches", "/suppliers", "/supplier-bills", "/regular-bills"]) {
     app.use(path, noKeys);
     app.use(`${path}/*`, noKeys);
   }
@@ -174,6 +264,7 @@ export function suppliersRoutes(deps: ApiDeps): Hono<MemberEnv> {
         {
           payeeId: body.value.payeeId.toLowerCase(),
           weeklyAllowanceMinor: allowance === undefined ? null : BigInt(allowance.minor),
+          confirmPayeeName: body.value.confirmPayeeName ?? null,
         },
         await sessionTimes(c, deps),
       );
@@ -190,6 +281,10 @@ export function suppliersRoutes(deps: ApiDeps): Hono<MemberEnv> {
             "Only an owner says how much a supplier may be paid. Suggest it without an amount.",
             { field: "weeklyAllowance" },
           );
+        case "payee_name_differs":
+        case "payee_must_wait":
+        case "confirm_fresh_sign_in":
+          return nameProblem(c, out.kind);
         case "payee_not_found":
           return fail(
             c,
@@ -216,12 +311,17 @@ export function suppliersRoutes(deps: ApiDeps): Hono<MemberEnv> {
         {
           payeeId: body.value.payeeId.toLowerCase(),
           weeklyAllowanceMinor: BigInt(body.value.weeklyAllowance.minor),
+          confirmPayeeName: body.value.confirmPayeeName ?? null,
         },
         await sessionTimes(c, deps),
       );
       switch (out.kind) {
         case "fresh_sign_in":
           return freshSignIn(c);
+        case "payee_name_differs":
+        case "payee_must_wait":
+        case "confirm_fresh_sign_in":
+          return nameProblem(c, out.kind);
         case "payee_removed":
           return fail(
             c,
@@ -258,7 +358,12 @@ export function suppliersRoutes(deps: ApiDeps): Hono<MemberEnv> {
   app.get("/supplier-bills", async (c) => {
     const q = v1.supplierBillsQuery.safeParse(c.req.query());
     if (!q.success) {
-      return fail(c, 400, "validation_failed", "The only filter is status: open or cancelled.");
+      return fail(
+        c,
+        400,
+        "validation_failed",
+        "The only filter is status: open, paid, declined or cancelled.",
+      );
     }
     const out = await s.bills(c.get("member"), q.data.status);
     if (out.kind === "forbidden") return fail(c, 403, "forbidden", SEES);
@@ -266,31 +371,15 @@ export function suppliersRoutes(deps: ApiDeps): Hono<MemberEnv> {
   });
 
   app.post("/supplier-bills", async (c) => {
-    const rawKey = c.req.header("idempotency-key");
-    if (rawKey === undefined) {
-      return fail(
-        c,
-        400,
-        "idempotency_key_required",
-        "Send an Idempotency-Key header so a retry can never record a bill twice.",
-      );
-    }
-    const key = idempotencyKey.safeParse(rawKey);
-    if (!key.success) {
-      return fail(
-        c,
-        400,
-        "validation_failed",
-        "Idempotency-Key must be 1 to 255 printable ASCII characters.",
-      );
-    }
+    const key = keyOf(c, "record a bill");
+    if ("response" in key) return key.response;
     const body = await readBody(c, v1.createSupplierBillRequest);
     if (!body.ok) return body.response;
     const b = body.value;
     return checked(c, async () => {
       const out = await s.recordBill(
         c.get("member"),
-        key.data,
+        key.key,
         {
           supplierId: b.supplierId.toLowerCase(),
           branchId: b.branchId?.toLowerCase() ?? null,
@@ -315,14 +404,11 @@ export function suppliersRoutes(deps: ApiDeps): Hono<MemberEnv> {
         case "supplier_not_found":
           return wrong("supplierId", NO_SUPPLIER);
         case "supplier_stopped":
-          return fail(
-            c,
-            409,
-            "conflict",
-            "This supplier is stopped. An owner can say yes to it again.",
-          );
+          return fail(c, 409, "conflict", STOPPED);
         case "branch_not_found":
           return wrong("branchId", NO_BRANCH);
+        case "payment_out":
+          return fail(c, 409, "conflict", PAYMENT_OUT);
         case "nothing_to_correct":
           return fail(c, 409, "conflict", "The bill you are correcting is not open.");
         case "invoice_already_recorded":
@@ -340,9 +426,138 @@ export function suppliersRoutes(deps: ApiDeps): Hono<MemberEnv> {
 
   app.post("/supplier-bills/:id/cancel", async (c) => {
     const out = await s.cancelBill(c.get("member"), c.req.param("id"));
+    switch (out.kind) {
+      case "forbidden":
+        return fail(c, 403, "forbidden", RECORDS);
+      case "not_found":
+        return fail(c, 404, "not_found", NO_BILL);
+      case "payment_out":
+        return fail(c, 409, "conflict", PAYMENT_OUT);
+      case "closed":
+        return fail(c, 409, "conflict", `This bill was already ${out.status}.`);
+      case "cancelled":
+        return c.json<v1.SupplierBillItem>(billWire(out.bill));
+    }
+  });
+
+  app.post("/supplier-bills/:id/try-again", async (c) => {
+    const out = await s.payAgain(c.get("member"), c.req.param("id"));
+    switch (out.kind) {
+      case "forbidden":
+        return fail(c, 403, "forbidden", RECORDS);
+      case "not_found":
+        return fail(c, 404, "not_found", NO_BILL);
+      case "payment_out":
+        return fail(c, 409, "conflict", PAYMENT_OUT);
+      case "closed":
+        return fail(c, 409, "conflict", `This bill was already ${out.status}.`);
+      case "asked":
+        return c.json<v1.SupplierBillItem>(billWire(out.bill));
+    }
+  });
+
+  // --- Regular bills ---
+
+  app.get("/regular-bills", async (c) => {
+    const out = await s.regulars(c.get("member"));
+    if (out.kind === "forbidden") return fail(c, 403, "forbidden", SEES);
+    return c.json<v1.RegularBillsResponse>({ items: out.regulars.map(regularWire) });
+  });
+
+  app.post("/regular-bills", async (c) => {
+    const key = keyOf(c, "set up a regular bill");
+    if ("response" in key) return key.response;
+    const body = await readBody(c, v1.createRegularBillRequest);
+    if (!body.ok) return body.response;
+    const b = body.value;
+    return checked(c, async () => {
+      const out = await s.setUpRegular(c.get("member"), key.key, {
+        supplierId: b.supplierId.toLowerCase(),
+        branchId: b.branchId?.toLowerCase() ?? null,
+        amountMinor: b.amount === undefined ? null : BigInt(b.amount.minor),
+        every: b.every,
+        firstDue: b.firstDue,
+      });
+      switch (out.kind) {
+        case "forbidden":
+          return fail(c, 403, "forbidden", RECORDS);
+        case "key_reused":
+          return fail(
+            c,
+            409,
+            "idempotency_key_reused",
+            "This Idempotency-Key was used for a different regular bill. Use a new key.",
+          );
+        case "supplier_not_found":
+          return fail(c, 422, "validation_failed", NO_SUPPLIER, { field: "supplierId" });
+        case "supplier_stopped":
+          return fail(c, 409, "conflict", STOPPED);
+        case "branch_not_found":
+          return fail(c, 422, "validation_failed", NO_BRANCH, { field: "branchId" });
+        case "set_up":
+          return c.json<v1.RegularBillItem>(regularWire(out.regular), 201);
+        case "replayed":
+          return c.json<v1.RegularBillItem>(regularWire(out.regular), 200);
+      }
+    });
+  });
+
+  app.post("/regular-bills/:id/stop", async (c) => {
+    const out = await s.stopRegular(c.get("member"), c.req.param("id"));
     if (out.kind === "forbidden") return fail(c, 403, "forbidden", RECORDS);
-    if (out.kind === "not_found") return fail(c, 404, "not_found", NO_BILL);
-    return c.json<v1.SupplierBillItem>(billWire(out.bill));
+    if (out.kind === "not_found") return fail(c, 404, "not_found", NO_REGULAR);
+    return c.json<v1.RegularBillItem>(regularWire(out.regular));
+  });
+
+  app.post("/regular-bills/:id/figure", async (c) => {
+    const key = keyOf(c, "record a bill");
+    if ("response" in key) return key.response;
+    const body = await readBody(c, v1.regularFigureRequest);
+    if (!body.ok) return body.response;
+    const b = body.value;
+    return checked(c, async () => {
+      const out = await s.regularFigure(c.get("member"), c.req.param("id"), key.key, {
+        dueOn: b.dueOn,
+        amountMinor: BigInt(b.amount.minor),
+        invoiceNumber: b.invoiceNumber ?? null,
+      });
+      switch (out.kind) {
+        case "forbidden":
+          return fail(c, 403, "forbidden", RECORDS);
+        case "not_found":
+          return fail(c, 404, "not_found", NO_REGULAR);
+        case "key_reused":
+          return fail(
+            c,
+            409,
+            "idempotency_key_reused",
+            "This Idempotency-Key was used for a different bill. Use a new key.",
+          );
+        case "fixed_amount":
+          return fail(c, 409, "conflict", "This regular bill always has the same amount.");
+        case "other_date":
+          return fail(
+            c,
+            422,
+            "validation_failed",
+            `The next bill to give an amount for is due ${out.nextDue}.`,
+            { field: "dueOn" },
+          );
+        case "stopped":
+          return fail(c, 409, "conflict", "This regular bill, or its supplier, is stopped.");
+        case "branch_not_found":
+          return fail(c, 409, "conflict", "Its branch is closed. Set it up again for an open one.");
+        case "invoice_already_recorded":
+          return fail(c, 409, "conflict", "This supplier's invoice is already recorded.", {
+            field: "invoiceNumber",
+            billId: out.billId,
+          });
+        case "recorded":
+          return c.json<v1.SupplierBillItem>(billWire(out.bill), 201);
+        case "replayed":
+          return c.json<v1.SupplierBillItem>(billWire(out.bill), 200);
+      }
+    });
   });
 
   return app;

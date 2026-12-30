@@ -214,6 +214,9 @@ const REFUSED: Record<
 > = {
   not_an_approver: [403, "forbidden", "Only an owner or approver can answer."],
   prepared_it: [403, "forbidden", "You set this up, so someone else approves it."],
+  // Only a supplier's bill answers with these two (ADR 0021).
+  recorded_it: [403, "forbidden", "You recorded this bill, so someone else approves it."],
+  supplier_stopped: [409, "conflict", "This supplier is stopped."],
   owner_first: [403, "forbidden", "This amount is above the ladder, so an owner answers first."],
   above_limit: [403, "forbidden", "This amount is above your approval limit."],
   already_answered: [409, "conflict", "You already answered."],

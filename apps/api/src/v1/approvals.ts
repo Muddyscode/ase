@@ -38,6 +38,16 @@ const REFUSED: Record<
 > = {
   not_an_approver: [403, "forbidden", "Only an owner or approver can answer a payment."],
   prepared_it: [403, "forbidden", "You prepared this payment, so someone else answers it."],
+  recorded_it: [
+    403,
+    "forbidden",
+    "You recorded this bill, so someone else answers it. An owner may answer their own up to the two-person line.",
+  ],
+  supplier_stopped: [
+    409,
+    "conflict",
+    "This supplier is stopped. Decline the payment, or say yes to the supplier again first.",
+  ],
   owner_first: [403, "forbidden", "This amount is above the ladder, so the owner answers first."],
   above_limit: [403, "forbidden", "This amount is above your approval limit."],
   already_answered: [409, "conflict", "You already answered this payment."],
