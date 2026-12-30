@@ -14,7 +14,8 @@ two more kinds of check before the decision is final:
   mandate's purpose, and answers `consistent`, `unclear` or `inconsistent`,
   with a short reason. `unclear` turns approve into review; `inconsistent`
   turns approve into block. It can never turn a block into an approval, and
-  a timeout means review.
+  a timeout means review. (Since 29 December 2026 a payment authorised ahead
+  of time is still paid when Claude can't answer: ADR 0016, rule 13a.)
 - **Anomaly.** Review if the amount is more than twice this agent's median
   for this merchant or payee, if it looks like a duplicate (same merchant or
   payee and amount within 10 minutes), or if it is the first payment to
@@ -249,7 +250,8 @@ on the fast path. The Optimizer measures the real numbers.
 - Every approval now passes three kinds of check, and the record shows
   each. An agent with a valid key and a tidy request still cannot spend for
   a purpose its mandate does not cover.
-- A slow or broken Claude makes Àṣẹ more careful (review), never less.
+- A slow or broken Claude makes Àṣẹ more careful (review), never less. A
+  payment authorised ahead of time is the exception (ADR 0016, rule 13a).
 - Each approved payment now usually costs one model call, or none on a
   cache hit.
 - New first-time merchants and payees always reach a human once.

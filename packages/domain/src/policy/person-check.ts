@@ -1,7 +1,9 @@
 /**
  * Payments that always need a person, whatever the amount (ADR 0016 rule 13):
  *
- * - the first payment to a saved payee;
+ * - the first payment to a saved payee, unless a person who
+ *   authorised the bill ahead of time already covers it (unit 68, rule 4: the
+ *   caller then passes payeeHasSettled as null);
  * - a payment in the ladder's night (22:00 to 06:00 Lagos by default),
  *   unless the mandate says it may pay at night;
  * - a payment to a payee whose bank details changed within the ladder's
@@ -24,7 +26,8 @@ const CLOCK = /^([01][0-9]|2[0-3]):[0-5][0-9]/;
 export interface PersonRuleFacts {
   /**
    * For a saved payee (transfers and bills): whether a payment to it has
-   * settled before. Null for a card, which pays a merchant, not a payee.
+   * settled before. Null when it doesn't matter: a card pays a merchant, not
+   * a payee, and a set-up yes already covers a first payment.
    */
   readonly payeeHasSettled: boolean | null;
   /** When the payee's bank details changed (it replaced another); null if they never did. */

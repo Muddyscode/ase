@@ -240,6 +240,8 @@ export function memoryStore(world: MemoryWorld): IntentStore & FxStore {
             apiKeyId: n.apiKeyId ?? null,
             preparedBy: n.preparedBy ?? null,
             standingApproval: n.standingApproval ?? null,
+            ownerPass: n.ownerPass ?? null,
+            payeeConfirmedBy: n.payeeConfirmedBy ?? null,
           };
           world.intents.push(stored);
           if (n.decision !== null)

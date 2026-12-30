@@ -6,7 +6,8 @@
  * name of the owner who proposed the running terms, with a standing
  * approval of the most those terms allow per date. So every limit and check
  * applies (rule 4); a date within the approved amount needs no new yes
- * (rule 3); a bill above its "up to" amount waits for one (rule 5).
+ * (rule 3); a bill above its "up to" amount is not paid until an owner allows
+ * that one date (rule 5; unit 68, rule 3).
  *
  * One pass over a repeating payment takes small steps, each in its own
  * transaction under the runner's lease, until it has nothing to do now:
@@ -31,6 +32,7 @@ import {
   REPEATING_CURRENCY,
   afterAttempt,
   PAY_HOUR,
+  PayeeId,
   heldStep,
   lagosTime,
   limitsStopping,
@@ -250,14 +252,14 @@ async function stepOnce(
         if (step.kind === "skip") return skip(tx, open);
         if (step.kind === "wait") return { kind: "release", next: step.at };
         if (step.kind === "remind") return remind(tx, rec, open, now, tally);
-        if (open.attempts > 0 || passCovers(open)) {
+        const amount = await amountNow(tx, rec, open);
+        if (open.attempts > 0 || passCovers(open, amount)) {
           return startAttempt(deps, tx, c.workspaceId, rec, open, now, tally);
         }
         // On its day, look first: a date an owner can pass waits without a
         // blocked payment on the record (unit 61, rule 3).
         const desk = await tx.desk();
         if (desk === null) return startAttempt(deps, tx, c.workspaceId, rec, open, now, tally);
-        const amount = amountForDate(open.terms, await tx.dateAmount(rec.id, open.dueOn));
         return {
           kind: "check",
           reason: "due",
@@ -272,8 +274,8 @@ async function stepOnce(
             desk,
             open.dueOn,
             1,
-            amount.amountMinor,
-            open.pass,
+            amount,
+            passFor(open, amount),
           ),
         };
       }
@@ -348,7 +350,7 @@ async function remind(
       (stopped.length > 0
         ? `, but ${limitWords(stopped)} would stop it. ${CAN_PASS}`
         : amount.overCeiling
-          ? ", above its approved amount, so a person approves it first."
+          ? ", above the amount you approved, so it is not paid until an owner allows that one payment."
           : ". Pause it before then to skip this date."),
   );
   return { kind: "again" };
@@ -363,6 +365,7 @@ const LIMIT_WORDS: Record<PassableLimit, string> = {
   period_budget: "the budget",
   velocity: "the number of payments allowed in an hour",
   time_window: "the allowed hours",
+  approval_threshold: "the amount you approved",
 };
 
 /** "the one-payment limit and the budget". */
@@ -386,11 +389,29 @@ function stopWords(checks: readonly CheckSeen[]): string {
   return (code === undefined || code === null ? undefined : STOP_WORDS[code]) ?? "your rules";
 }
 
-/** Was every limit that stops this date passed by an owner? */
-const passCovers = (open: OpenRun): boolean =>
-  open.pass !== null &&
-  open.limitsStopping.length > 0 &&
-  open.limitsStopping.every((l) => open.pass?.rules.includes(l) ?? false);
+/** What this date pays as things stand: a person may still set a bill's amount. */
+const amountNow = async (
+  tx: RunnerTransaction,
+  rec: RepeatingRecord,
+  open: OpenRun,
+): Promise<bigint> =>
+  amountForDate(open.terms, await tx.dateAmount(rec.id, open.dueOn)).amountMinor;
+
+/** An owner's yes, if it covers this amount: a higher one was never agreed to. */
+const passFor = (open: OpenRun, amountMinor: bigint): OwnerPass | null =>
+  open.pass !== null && amountMinor <= open.pass.upToMinor
+    ? { rules: open.pass.rules, by: open.pass.by }
+    : null;
+
+/** Was every limit that stops this date passed by an owner, for this amount? */
+const passCovers = (open: OpenRun, amountMinor: bigint): boolean => {
+  const pass = passFor(open, amountMinor);
+  return (
+    pass !== null &&
+    open.limitsStopping.length > 0 &&
+    open.limitsStopping.every((l) => pass.rules.includes(l))
+  );
+};
 
 /** A held date (unit 61, rules 3 to 6). */
 async function heldDate(
@@ -403,7 +424,8 @@ async function heldDate(
   tally: Tally,
 ): Promise<Step> {
   if (rec.status !== "active") return skip(tx, open);
-  if (passCovers(open)) return startAttempt(deps, tx, ws, rec, open, now, tally);
+  const amount = await amountNow(tx, rec, open);
+  if (passCovers(open, amount)) return startAttempt(deps, tx, ws, rec, open, now, tally);
   const since = open.heldSince ?? now;
   const step = heldStep(since, open.heldNoticeAt ?? since, now);
   switch (step.kind) {
@@ -423,7 +445,6 @@ async function heldDate(
       // Maybe someone raised the limit (rule 5): look again before reminding.
       const desk = await tx.desk();
       if (desk === null) return failDate(tx, rec, open, "refused", NO_DESK, now, tally);
-      const amount = open.amountMinor ?? amountForDate(open.terms, null).amountMinor;
       return {
         kind: "check",
         reason: "held",
@@ -439,7 +460,7 @@ async function heldDate(
           open.dueOn,
           open.attempts,
           amount,
-          open.pass,
+          passFor(open, amount),
         ),
       };
     }
@@ -493,7 +514,7 @@ async function afterCheck(
     await tx.notify(
       rec.id,
       title(rec.label, "is waiting for an owner"),
-      `${limitWords(passable)} stops the ${dayWords(open.dueOn)} payment, so it waits. ${CAN_PASS} ` +
+      `${limitWords(passable)} stops the ${dayWords(open.dueOn)} payment, so nothing is paid and it waits. ${CAN_PASS} ` +
         "With no answer in 72 hours, it is declined.",
     );
     return { kind: "again" };
@@ -540,7 +561,7 @@ async function startAttempt(
   const desk = await tx.desk();
   if (desk === null) return failDate(tx, rec, open, "refused", NO_DESK, firstAttemptAt, tally);
   // A person may set a bill's amount for this date up to the moment it pays.
-  const amount = amountForDate(terms, await tx.dateAmount(rec.id, open.dueOn)).amountMinor;
+  const amount = await amountNow(tx, rec, open);
   await tx.updateRun(open.id, {
     state: "paying",
     amountMinor: amount,
@@ -554,7 +575,17 @@ async function startAttempt(
     repeatingId: rec.id,
     runId: open.id,
     attemptNo,
-    command: command(deps, ws, rec, terms, desk, open.dueOn, attemptNo, amount, open.pass),
+    command: command(
+      deps,
+      ws,
+      rec,
+      terms,
+      desk,
+      open.dueOn,
+      attemptNo,
+      amount,
+      passFor(open, amount),
+    ),
   };
 }
 
@@ -590,8 +621,12 @@ function command(
     task: `The repeating payment "${rec.label}" for ${dayWords(dueOn)}.`,
     reason: `A repeating payment a person set up and approved; this is its ${dayWords(dueOn)} date.`,
     preparedBy: terms.proposedBy,
-    standingApprovalMinor: mostPerDate(terms),
-    ...(ownerPass === null ? {} : { ownerPass }),
+    authorised: {
+      payTo: { payeeId: PayeeId(terms.payeeId) },
+      upToMinor: mostPerDate(terms),
+      ...(ownerPass === null ? {} : { ownerPass }),
+      ...(terms.payeeConfirmedBy === null ? {} : { payeeConfirmedBy: terms.payeeConfirmedBy }),
+    },
   };
 }
 
@@ -662,7 +697,7 @@ async function closeAttempt(
         open.dueOn,
         open.attempts,
         open.amountMinor,
-        open.pass,
+        passFor(open, open.amountMinor),
       ),
     };
   }

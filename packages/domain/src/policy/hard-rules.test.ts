@@ -629,7 +629,7 @@ describe("a standing approval (repeating payments, rule 3)", () => {
     expect(evaluateHardRules(small).outcome).toBe("approve");
     const c = threshold({ ...small, standingApproval: usd(900n) });
     expect(c?.outcome).toBe("review");
-    expect(c?.code).toBe("over_approval_threshold");
+    expect(c?.code).toBe("over_approved_amount");
   });
 
   it("an approval in another currency, or none, changes nothing", () => {
@@ -732,5 +732,67 @@ describe("an owner's yes past a limit (repeating payments, unit 61)", () => {
       passable: [],
       other: true,
     });
+  });
+});
+
+describe("a bill above its approved amount (unit 68, rule 3)", () => {
+  const by = "owner-1";
+  const above = { ...input({ amount: usd(1_000n) }), standingApproval: usd(900n) };
+
+  it("stops as a limit an owner can allow for that one payment", () => {
+    const d = evaluateHardRules(above);
+    expect(d.outcome).toBe("review");
+    expect(limitsStopping(d.checks)).toEqual({ passable: ["approval_threshold"], other: false });
+    const allowed = evaluateHardRules({
+      ...above,
+      ownerPass: { rules: ["approval_threshold"], by },
+    });
+    expect(allowed.outcome).toBe("approve");
+    expect(allowed.checks.find((c) => c.rule === "approval_threshold")).toMatchObject({
+      outcome: "pass",
+      code: "passed_by_owner",
+      details: { passed: "over_approved_amount", passed_by: by },
+    });
+  });
+
+  it("above the approval threshold, an owner's yes is not enough: someone else approves", () => {
+    const d = evaluateHardRules({
+      ...input({ amount: usd(7_500n) }),
+      standingApproval: usd(900n),
+      ownerPass: { rules: ["approval_threshold"], by },
+    });
+    expect(d.outcome).toBe("review");
+    expect(d.checks.find((c) => c.rule === "approval_threshold")?.code).toBe(
+      "over_approval_threshold",
+    );
+    expect(limitsStopping(d.checks).passable).toEqual([]);
+  });
+});
+
+describe("a payee the owner confirmed at set-up (unit 68, rule 2)", () => {
+  const inAnHour = instant(NOON_WEDNESDAY + 60 * 60_000);
+  const payeeCheck = (i: HardRuleInput) =>
+    evaluateHardRules(i).checks.find((c) => c.rule === "payee_allowed");
+
+  it("does not wait out the cooling-off", () => {
+    const fresh = { ...savedInput(), payee: rider({ activeFrom: inAnHour }) };
+    expect(payeeCheck(fresh)?.code).toBe("payee_cooling_off");
+    expect(payeeCheck({ ...fresh, payeeConfirmed: false })?.code).toBe("payee_cooling_off");
+    expect(payeeCheck({ ...fresh, payeeConfirmed: true })).toMatchObject({
+      outcome: "pass",
+      code: null,
+      details: { confirmed_at_setup: true },
+    });
+  });
+
+  it("loosens nothing else about the payee", () => {
+    for (const payee of [
+      rider({ status: "disabled" }),
+      rider({ tags: [], activeFrom: inAnHour }),
+      null,
+    ]) {
+      const check = payeeCheck({ ...savedInput(), payee, payeeConfirmed: true });
+      expect(check).toMatchObject({ outcome: "block", code: "payee_not_allowed" });
+    }
   });
 });

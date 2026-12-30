@@ -154,6 +154,37 @@ export interface Judged {
   readonly hard: HardRuleDecision;
 }
 
+/** What a person authorised before this payment was made. */
+export interface Authority {
+  /** The most this payment may be (0043); null when nobody authorised it ahead of time. */
+  readonly standing: Money | null;
+  readonly ownerPass: OwnerPass | null;
+  /** They confirmed the bank's name for the payee at set-up (unit 68, rule 2). */
+  readonly payeeConfirmed: boolean;
+}
+
+export const NO_AUTHORITY: Authority = Object.freeze({
+  standing: null,
+  ownerPass: null,
+  payeeConfirmed: false,
+});
+
+export const authorityOf = (
+  p: Pick<StoredIntent, "standingApproval" | "ownerPass" | "payeeConfirmedBy">,
+): Authority => ({
+  standing: p.standingApproval ?? null,
+  ownerPass: p.ownerPass ?? null,
+  payeeConfirmed: (p.payeeConfirmedBy ?? null) !== null,
+});
+
+/**
+ * What a set-up yes covers besides the amount (unit 68, rules 1 and 4): a
+ * Claude check that can't answer, and the first payment to the payee. It is
+ * the same for every kind of bill: the caller says what was authorised
+ * (`AuthorisedAhead`), and nothing here asks what kind of bill it is.
+ */
+export const authorisedAhead = (authority: Authority): boolean => authority.standing !== null;
+
 /** Read what the hard rules need, fresh, and run them. */
 export async function judge(
   tx: IntentTransaction,
@@ -161,8 +192,7 @@ export async function judge(
   request: SpendRequest,
   now: Instant,
   excluding: IntentId | null,
-  standing: Money | null = null,
-  ownerPass: OwnerPass | null = null,
+  authority: Authority = NO_AUTHORITY,
 ): Promise<Judged> {
   // One rule set per currency: a naira payment is judged by the naira rules.
   const mandate = await tx.mandateInForce(agent.id, now, request.amount.currency);
@@ -183,8 +213,9 @@ export async function judge(
     payee,
     usage: { periodSpent, requestsInLastHour },
     now,
-    standingApproval: standing,
-    ownerPass,
+    standingApproval: authority.standing,
+    ownerPass: authority.ownerPass,
+    payeeConfirmed: authority.payeeConfirmed,
   });
   return { mandate, payee, hard };
 }
@@ -197,7 +228,7 @@ export async function anomaliesFor(
   request: SpendRequest,
   now: Instant,
   excluding: IntentId | null,
-  approvedAtSetup = false,
+  authority: Authority = NO_AUTHORITY,
 ): Promise<AnomalyResult> {
   const history = await tx.paymentHistory(
     request.agentId,
@@ -211,7 +242,8 @@ export async function anomaliesFor(
     amount: request.amount,
     priorAmounts: history.priorAmounts,
     duplicatesInWindow: history.duplicatesInWindow,
-    approvedAtSetup,
+    approvedAtSetup: authorisedAhead(authority),
+    amountAllowed: authority.ownerPass?.rules.includes("approval_threshold") === true,
   });
 }
 
@@ -344,35 +376,28 @@ export async function finishEvaluation(
   onFxUnavailable?: (reason: FxUnavailableReason) => void,
 ): Promise<StoredIntent> {
   const request = requestOf(intent);
-  const { mandate, hard } = await judge(
-    tx,
-    agent,
-    request,
-    now,
-    intent.id,
-    intent.standingApproval ?? null,
-    intent.ownerPass ?? null,
-  );
+  const authority = authorityOf(intent);
+  const ahead = authorisedAhead(authority);
+  const { mandate, hard } = await judge(tx, agent, request, now, intent.id, authority);
   // The purpose Claude judged belongs to the mandate in force when it was
   // asked. If a new version took over meanwhile, its answer is about an old
-  // purpose: a person decides.
-  const asked =
-    mandate !== null && mandate.id === intent.mandateId
-      ? check
-      : failedIntentCheck("error", check.model);
+  // purpose: a person decides, even on a payment authorised ahead of time.
+  const sameMandate = mandate !== null && mandate.id === intent.mandateId;
+  const asked = sameMandate ? check : failedIntentCheck("error", check.model);
   const anomaly =
     hard.outcome === "block"
       ? skippedAnomalies()
-      : await anomaliesFor(tx, request, now, intent.id, (intent.standingApproval ?? null) !== null);
+      : await anomaliesFor(tx, request, now, intent.id, authority);
   const fx = fxFor(request, hard.outcome, rate, now);
   if (fx.unavailable !== null && fx.unavailable !== "not_quoted") onFxUnavailable?.(fx.unavailable);
   const decision = await lastWord(
     tx,
     agent,
-    mergeDecision(hard, asked, anomaly, fx.check),
+    mergeDecision(hard, asked, anomaly, fx.check, ahead && sameMandate),
     mandate?.id ?? null,
     request,
     now,
+    ahead,
   );
   return tx.finishEvaluation(
     intent,
@@ -387,6 +412,10 @@ export async function finishEvaluation(
  * the payments that always need a person (ADR 0016 rule 13), then a pause in
  * force now (rule 21). Both can only make a decision stricter.
  *
+ * A payment authorised ahead of time already had its person: the set-up yes
+ * covers a first payment to its payee (unit 68, rule 4). Night and changed
+ * bank details still wait.
+ *
  * A pause stops agents, not people: a payment a person prepared on the desk
  * is not held by it, and still goes to a person by the ladder (ADR 0018, 7,
  * assumption 2).
@@ -398,10 +427,11 @@ export async function lastWord(
   mandateId: MandateId | null,
   request: SpendRequest,
   now: Instant,
+  ahead = false,
 ): Promise<Decision> {
   const payeeId = request.rail === "card" ? null : request.payeeId;
   const facts = await tx.personRuleFacts(mandateId, payeeId);
-  const ruled = withPersonRules(merged, facts, now);
+  const ruled = withPersonRules(merged, ahead ? { ...facts, payeeHasSettled: null } : facts, now);
   return agent.desk ? ruled : withPause(ruled, await tx.pauseState(now));
 }
 

@@ -81,17 +81,37 @@ I assumed, so you can correct it before any code exists.
 12. **Mandates can be stricter than the ladder, never looser.** If a
     mandate says ask above ₦300,000, the agent asks above ₦300,000.
 13. **These always need a person, whatever the amount:**
-    - the first payment to a new payee;
+    - the first payment to a new payee, unless rule 13a covers it;
     - a payment between 22:00 and 06:00 Lagos time, if the mandate asks
       for a person at night. Off by default since 29 December 2026
       (Michael's call, migration 0049); before that it was on by default;
     - a payee whose bank details changed in the last 24 hours. The old
       details stay blocked for those 24 hours.
+
+    **13a. A bill authorised ahead of time needs no second person inside its
+    authority** (Michael's four rules, 29 December 2026; unit 68). An owner
+    says once who is paid, how much and when. After that:
+
+    - **Claude can't answer:** the bill is still paid when payee, amount and
+      date match what was authorised. An answer Claude does give counts as
+      for any payment, and nothing else about a timeout changes.
+    - **A new payee's 24-hour wait** is skipped once the owner confirms the
+      name the bank gave for the account, having signed in within the last
+      15 minutes. Changed bank details always wait.
+    - **Above the authorised amount** nothing is paid. Owners are told, and
+      an owner can allow that one payment, for that one amount. Above the
+      line in rule 11 where someone else approves, someone else still does.
+    - **The first payment** to the payee is covered by the yes at set-up.
+
+    Night, a paused agent, the hard limits and a possible duplicate still
+    apply. The code covers repeating payments today; supplier payments follow
+    the same rules once they are built (Michael, 29 December; ADR 0021).
+
 14. **The engine's existing rules still decide first.** Hard rules, the
     Claude intent check, anomaly checks, the FX guard and the threshold
     (blueprint section 3) run as today. The ladder only decides who must
     say yes once a payment needs a person. The Claude check can only make
-    a decision stricter.
+    a decision stricter (13a says what happens when it can't answer).
 15. **An approval waits 24 hours.** If nobody with the right limit answers
     in 24 hours, the intent expires and no money moves. This is the
     existing rule.

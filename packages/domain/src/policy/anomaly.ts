@@ -56,11 +56,16 @@ export interface AnomalyInput {
    */
   readonly duplicatesInWindow: number;
   /**
-   * A person already approved paying this target, for a repeating payment
+   * A person already authorised paying this target ahead of time
    * (repeating rule 3): that answers "a person decides the first time".
    * The amount and duplicate checks still apply.
    */
   readonly approvedAtSetup?: boolean;
+  /**
+   * An owner allowed this one payment above its approved amount (unit 68,
+   * rule 3). They said yes to this very amount, so its size is no surprise.
+   */
+  readonly amountAllowed?: boolean;
 }
 
 const show = (m: Money): string => `${toDecimalString(m)} ${m.currency}`;
@@ -116,13 +121,17 @@ export function evaluateAnomalies(input: AnomalyInput): AnomalyResult {
     );
   } else {
     const twice = twiceMedianMinor(priorAmounts.map((m) => m.minor));
-    const unusual = amount.minor > twice;
+    const large = amount.minor > twice;
+    const allowed = large && input.amountAllowed === true;
+    const unusual = large && !allowed;
     amountCheck = check(
       "anomaly_amount",
       unusual ? "amount_unusual" : null,
       unusual
         ? `${show(amount)} is more than twice this agent's usual payment here, so a person decides.`
-        : `${show(amount)} is in line with this agent's earlier payments here.`,
+        : allowed
+          ? `${show(amount)} is more than twice the usual payment here, and an owner allowed it.`
+          : `${show(amount)} is in line with this agent's earlier payments here.`,
       { prior_payments: count, twice_median_minor: twice.toString() },
     );
   }
@@ -145,7 +154,7 @@ export function evaluateAnomalies(input: AnomalyInput): AnomalyResult {
     !first
       ? "This agent has paid here before."
       : setUp
-        ? "A person approved paying here when the repeating payment was set up."
+        ? "A person authorised paying here ahead of time."
         : "This agent has never paid here before, so a person decides the first time.",
     setUp ? { first_payment: first, approved_at_setup: true } : { first_payment: first },
   );

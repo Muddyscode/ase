@@ -12,6 +12,7 @@ import type { Member, MemberRole } from "../member/ports";
 import type {
   DateAmount,
   LimitCheck,
+  PayeeConfirmation,
   RepeatingPayee,
   RepeatingRecord,
   RepeatingStore,
@@ -29,6 +30,7 @@ import {
   setDateAmount,
   setUpRepeating,
   stopRepeating,
+  type ConfirmInput,
 } from "./repeating";
 
 const WS = WorkspaceId("00000000-0000-4000-8000-000000000001");
@@ -40,6 +42,17 @@ const fresh = { signedInAt: NOW, issuedAt: NOW };
 const BANK = "10000000-0000-4000-8000-000000000001";
 const BILLER = "10000000-0000-4000-8000-000000000002";
 const OLD_BANK = "10000000-0000-4000-8000-000000000003";
+
+const NEW_BANK = "10000000-0000-4000-8000-000000000004";
+
+const bank = (id: string, label: string): RepeatingPayee => ({
+  id,
+  label,
+  kind: "bank_account",
+  status: "active",
+  verifiedName: "LAND LORD",
+  replacesAnother: false,
+});
 
 const member = (userId: string, role: MemberRole): Member => ({ userId, workspaceId: WS, role });
 const owner = member("u-owner", "owner");
@@ -92,9 +105,10 @@ function world() {
   const amounts: (DateAmount & { repeatingId: string })[] = [];
   const checks = new Map<string, LimitCheck>();
   const payees = new Map<string, RepeatingPayee>([
-    [BANK, { id: BANK, label: "Landlord", kind: "bank_account", status: "active" }],
-    [BILLER, { id: BILLER, label: "Electricity", kind: "biller", status: "active" }],
-    [OLD_BANK, { id: OLD_BANK, label: "Old account", kind: "bank_account", status: "disabled" }],
+    [BANK, bank(BANK, "Landlord")],
+    [BILLER, { ...bank(BILLER, "Electricity"), kind: "biller", verifiedName: null }],
+    [OLD_BANK, { ...bank(OLD_BANK, "Old account"), status: "disabled" }],
+    [NEW_BANK, { ...bank(NEW_BANK, "Landlord"), replacesAnother: true }],
   ]);
   const people: Record<string, Answerer> = {
     "u-owner": { userId: "u-owner", role: "owner", limitMinor: null },
@@ -120,6 +134,7 @@ function world() {
     t: RepeatingTerms,
     by: string,
     ok: boolean,
+    payeeConfirmed: PayeeConfirmation | null,
   ) => {
     n += 1;
     const id = `t-${n}`;
@@ -133,6 +148,7 @@ function world() {
       createdAt: NOW,
       decidedAt: ok ? NOW : null,
       answers: [],
+      payeeConfirmed,
     });
     return id;
   };
@@ -148,7 +164,7 @@ function world() {
           const r = rows.find((x) => x.id === id);
           return Promise.resolve(r === undefined ? null : record(r));
         },
-        create: ({ label, createdBy, terms: t, approved }) => {
+        create: ({ label, createdBy, terms: t, approved, payeeConfirmed }) => {
           n += 1;
           const id = `r-${n}`;
           rows.push({
@@ -160,11 +176,13 @@ function world() {
             failuresInRow: 0,
             createdBy,
           });
-          addTerms(id, 1, t, createdBy, approved);
+          addTerms(id, 1, t, createdBy, approved, payeeConfirmed);
           return Promise.resolve(id);
         },
         addTerms: (i) =>
-          Promise.resolve(addTerms(i.repeatingId, i.version, i.terms, i.proposedBy, i.approved)),
+          Promise.resolve(
+            addTerms(i.repeatingId, i.version, i.terms, i.proposedBy, i.approved, i.payeeConfirmed),
+          ),
         setTermsState: (id: string, state: TermsState) => {
           const t = terms.find((x) => x.id === id);
           if (t === undefined) throw new Error("no terms");
@@ -266,6 +284,60 @@ describe("setting up", () => {
     await expect(
       setUpRepeating(deps)(owner, { label: "x", terms: rent({ startsOn: "2026-12-17" }) }),
     ).rejects.toThrow(InvalidRepeatingError);
+  });
+});
+
+describe("confirming the bank's name, to skip a new payee's wait (unit 68, rule 2)", () => {
+  const MINUTE = 60_000;
+  const at = (signedInAt: number | null) => ({
+    signedInAt: signedInAt === null ? null : instant(signedInAt),
+    issuedAt: NOW,
+  });
+  const set = (confirm: ConfirmInput, terms = rent()) =>
+    setUpRepeating(deps)(owner, { label: "Rent", terms, confirm });
+
+  it("keeps the owner's yes, the name and the sign-in with the terms", async () => {
+    const signedInAt = NOW - 14 * MINUTE;
+    const out = await set({ name: "LAND LORD", session: at(signedInAt) });
+    expect(out.kind === "created" && out.item.record.current?.payeeConfirmed).toEqual({
+      name: "LAND LORD",
+      by: "u-owner",
+      signedInAt,
+    });
+    expect((await created(rent())).item.record.current?.payeeConfirmed).toBeNull();
+  });
+
+  it("needs a sign-in in the last 15 minutes", async () => {
+    for (const s of [NOW - 16 * MINUTE, NOW + MINUTE, null]) {
+      expect((await set({ name: "LAND LORD", session: at(s) })).kind).toBe("confirm_fresh_sign_in");
+    }
+  });
+
+  it("needs the name the bank gave", async () => {
+    expect((await set({ name: "SOMEONE ELSE", session: fresh })).kind).toBe("payee_name_differs");
+  });
+
+  it("never covers changed bank details, or a biller, which has no bank name", async () => {
+    const yes = { name: "LAND LORD", session: fresh };
+    expect((await set(yes, rent({ payeeId: NEW_BANK }))).kind).toBe("payee_must_wait");
+    expect((await set(yes, power())).kind).toBe("payee_must_wait");
+    expect(w.rows).toHaveLength(0);
+  });
+
+  it("belongs to the terms it was given for: new terms ask again", async () => {
+    const out = await set({ name: "LAND LORD", session: fresh });
+    if (out.kind !== "created") throw new Error(out.kind);
+    const id = out.item.record.id;
+    const more = rent({ amountMinor: 16_000_000n });
+    const changed = await changeRepeating(deps)(owner, id, more);
+    expect(changed.kind === "changed" && changed.item.record.current?.payeeConfirmed).toBeNull();
+    const again = await changeRepeating(deps)(owner, id, rent(), {
+      name: "LAND LORD",
+      session: fresh,
+    });
+    expect(again.kind === "changed" && again.item.record.current?.payeeConfirmed?.by).toBe(
+      "u-owner",
+    );
   });
 });
 

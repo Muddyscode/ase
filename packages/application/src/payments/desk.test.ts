@@ -163,7 +163,7 @@ describe("preparePayment", () => {
 });
 
 describe("a repeating payment's standing approval", () => {
-  const onDesk = (amountMinor: bigint, standingApprovalMinor?: bigint, key = "rep-1") =>
+  const onDesk = (amountMinor: bigint, upToMinor?: bigint, key = "rep-1") =>
     submit({
       agent: { agentId: DESK, workspaceId: WS },
       idempotencyKey: key,
@@ -176,7 +176,9 @@ describe("a repeating payment's standing approval", () => {
       task: DESK_TASK,
       reason: "Monthly hosting",
       preparedBy: "u_owner",
-      ...(standingApprovalMinor === undefined ? {} : { standingApprovalMinor }),
+      ...(upToMinor === undefined
+        ? {}
+        : { authorised: { payTo: { merchant: "vercel.com" }, upToMinor } }),
     });
   const threshold = (out: Awaited<ReturnType<typeof onDesk>>) => {
     if (out.kind !== "created") throw new Error(out.kind);
@@ -205,22 +207,10 @@ describe("a repeating payment's standing approval", () => {
     expect(out.intent.status).toBe("blocked");
   });
 
-  it("comes only with the payments desk, and is above zero", async () => {
-    await expect(
-      submit({
-        agent: { agentId: AGENT, workspaceId: WS },
-        idempotencyKey: "agent-standing",
-        requestHash: "d".repeat(64),
-        rail: "card",
-        amountMinor: 2_000n,
-        currency: "USD",
-        merchant: "vercel.com",
-        payeeId: null,
-        task: "Pay hosting",
-        reason: "December hosting",
-        standingApprovalMinor: 2_000n,
-      }),
-    ).rejects.toThrow("payments desk");
-    await expect(onDesk(2_000n, 0n, "rep-zero")).rejects.toThrow("above zero");
+  it("always asks a person when it is zero, and is never below", async () => {
+    const out = await onDesk(2_000n, 0n);
+    if (out.kind !== "created") throw new Error(out.kind);
+    expect(out.intent.status).toBe("awaiting_approval");
+    await expect(onDesk(2_000n, -1n, "rep-minus")).rejects.toThrow("below zero");
   });
 });

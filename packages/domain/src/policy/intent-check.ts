@@ -5,6 +5,10 @@
  *
  * The mapping can only add strictness: no result here can turn review or
  * block into approve, because mergeDecision takes the strictest outcome.
+ *
+ * One exception, agreed on 29 December (unit 68): a payment someone already
+ * authorised is not held back when Claude can't be asked at all. See
+ * `NO_ANSWER` below. An answer Claude did give always counts.
  */
 import type { CheckDetails, CheckOutcome } from "./hard-rules";
 import type { Outcome } from "./outcome";
@@ -82,7 +86,16 @@ export function intentOutcome(result: IntentResult): Outcome {
   }
 }
 
+/**
+ * Claude could not be asked, or did not answer in time. Not in the list:
+ * `refused` and `invalid`, where something did come back and a person should
+ * see why.
+ */
+export const NO_ANSWER: ReadonlySet<IntentResult> = new Set(["timeout", "error", "paused"]);
+
 export type IntentCheckCode =
+  /** No answer from Claude, on a payment a person already authorised. The check passes. */
+  | "covered_by_authority"
   | "intent_unclear"
   | "intent_inconsistent"
   | "intent_timeout"
@@ -114,8 +127,29 @@ export interface IntentMatchCheck {
 
 const toCheckOutcome = (o: Outcome): CheckOutcome => (o === "approve" ? "pass" : o);
 
-/** The `intent_match` entry of a decision's checks list. */
-export function intentMatchCheck(check: IntentCheck): IntentMatchCheck {
+const COVERED_MESSAGE =
+  "The purpose check could not run. A person already authorised this payment, so it does not wait for it.";
+
+/**
+ * The `intent_match` entry of a decision's checks list. `authorised`: a
+ * person authorised this very payment ahead of time, so an answer that never
+ * came does not hold it.
+ */
+export function intentMatchCheck(check: IntentCheck, authorised = false): IntentMatchCheck {
+  if (authorised && NO_ANSWER.has(check.result)) {
+    return Object.freeze({
+      rule: "intent_match",
+      outcome: "pass",
+      code: "covered_by_authority",
+      message: COVERED_MESSAGE,
+      details: Object.freeze({
+        result: check.result,
+        reason: check.reason,
+        model: check.model,
+        cached: check.cached,
+      }),
+    });
+  }
   const outcome = toCheckOutcome(intentOutcome(check.result));
   const code: IntentCheckCode | null =
     check.result === "consistent" || check.result === "skipped" ? null : `intent_${check.result}`;

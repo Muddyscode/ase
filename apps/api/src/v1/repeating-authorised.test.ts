@@ -5,7 +5,8 @@
  * worker sends it, so these tests say what really left the wallet:
  *   - inside the authority, each date is paid with no tap from anyone;
  *   - outside it, nothing leaves;
- *   - two checks still ask for a person inside it (see unit-63.md).
+ *   - the one yes covers a Claude check that can't answer, a new payee the
+ *     owner confirmed and a first payment (unit 68).
  */
 import { MOCK_PAYOUT_FEE_MINOR, supabaseTokenVerifier, systemTimer } from "@ase/adapters";
 import { tickWorker, verifyIntentReceipt, type Clock } from "@ase/application";
@@ -45,7 +46,7 @@ let db: PGlite;
 let app: Hono;
 let deps: ApiDeps;
 let worker: ReturnType<typeof workerDeps>;
-let sign: (sub: string) => Promise<string>;
+let sign: (sub: string, signedInSecondsAgo?: number) => Promise<string>;
 
 /** Each test has its own workspace, with money in it. */
 let a: SeededWorkspace;
@@ -56,11 +57,16 @@ const lagosDay = (days: number): LocalDay =>
 
 const naira = (n: number) => ({ minor: String(n * 100), currency: "NGN" });
 
-async function post(user: string, path: string, body: unknown): Promise<Response> {
+async function post(
+  user: string,
+  path: string,
+  body: unknown,
+  signedInSecondsAgo?: number,
+): Promise<Response> {
   return app.request(path, {
     method: "POST",
     headers: {
-      authorization: `Bearer ${await sign(user)}`,
+      authorization: `Bearer ${await sign(user, signedInSecondsAgo)}`,
       [v1.WORKSPACE_HEADER]: a.workspaceId,
       "content-type": "application/json",
     },
@@ -68,12 +74,21 @@ async function post(user: string, path: string, body: unknown): Promise<Response
   });
 }
 
-/** The owner's one yes: who is paid, how much, how often. Returns its id. */
-async function authorise(terms: Record<string, unknown>): Promise<string> {
-  const res = await post(a.ownerId, "/v1/repeating-payments", {
-    name: "The bill",
-    terms: { every: "month", ends: { kind: "never" }, ...terms },
-  });
+/**
+ * The owner's one yes: who is paid, how much, how often. Returns its id. With
+ * `confirm`, the bank's name for a new payee, said a minute after signing in.
+ */
+async function authorise(terms: Record<string, unknown>, confirm?: string): Promise<string> {
+  const res = await post(
+    a.ownerId,
+    "/v1/repeating-payments",
+    {
+      name: "The bill",
+      terms: { every: "month", ends: { kind: "never" }, ...terms },
+      ...(confirm === undefined ? {} : { confirmPayeeName: confirm }),
+    },
+    confirm === undefined ? undefined : 60,
+  );
   expect(res.status).toBe(201);
   const saved = v1.repeatingSavedResponse.parse(await res.json());
   expect(saved.approved).toBe(true);
@@ -88,6 +103,18 @@ async function paidBefore(payeeId: string, rail: "transfer" | "bill"): Promise<v
      values ($1, $2, $3, $4, $5, $6, 350000, 'NGN', $7, 'Pay', 'Done', 'settled')`,
     [a.workspaceId, a.agentId, a.ngnMandateId, `before-${payeeId}`, "0".repeat(64), rail, payeeId],
   );
+}
+
+/** The payee is in its first 24 hours on the day it is paid: the test moves the end in place. */
+async function stillWaiting(payeeId: string): Promise<void> {
+  await db.exec("set session_replication_role = replica");
+  try {
+    await db.query("update payees set active_from = now() + interval '30 days' where id = $1", [
+      payeeId,
+    ]);
+  } finally {
+    await db.exec("set session_replication_role = origin");
+  }
 }
 
 /** What the hosted worker does each minute: look at what is due, then send. */
@@ -174,9 +201,13 @@ beforeAll(async () => {
   db = await freshDatabase();
   const keys = await generateKeyPair("ES256", { extractable: true });
   const jwk = { ...(await exportJWK(keys.publicKey)), kid: "t1", alg: "ES256" };
-  sign = (sub) => {
+  sign = (sub, signedInSecondsAgo) => {
     const nowS = Math.floor(Date.now() / 1000);
-    return new SignJWT({ role: "authenticated" })
+    const claims: Record<string, unknown> = { role: "authenticated" };
+    if (signedInSecondsAgo !== undefined) {
+      claims["amr"] = [{ method: "password", timestamp: nowS - signedInSecondsAgo }];
+    }
+    return new SignJWT(claims)
       .setProtectedHeader({ alg: "ES256", kid: "t1" })
       .setSubject(sub)
       .setIssuer(`${PROJECT}/auth/v1`)
@@ -339,67 +370,142 @@ describe("outside the authority", () => {
     const before = await wallet();
 
     await minuteAt(lagosTime(due, PAY_HOUR));
-    expect(await payments(id)).toMatchObject([
-      { status: "awaiting_approval", outcome: "review", answers: 0, sent: 0 },
-    ]);
+    expect(await dates(id)).toEqual([{ due_on: due, state: "held" }]);
+    expect(await payments(id)).toEqual([]);
     expect(await wallet()).toBe(before);
 
-    now = instant(lagosTime(due, PAY_HOUR) + 25 * HOUR);
-    await worker.expireHeld();
-    await minuteAt(now);
+    await minuteAt(instant(lagosTime(due, PAY_HOUR) + 73 * HOUR));
     expect(await dates(id)).toEqual([{ due_on: due, state: "declined" }]);
-    expect(await payments(id)).toMatchObject([{ status: "expired", sent: 0 }]);
+    expect(await payments(id)).toEqual([]);
     expect(await wallet()).toBe(before);
   });
 });
 
-/**
- * What the code does today, for Michael to decide. Changing either would
- * loosen a check, so each is written down here rather than changed.
- */
-describe("still asks for a person inside the authority", () => {
-  it("the first payment to a payee waits, and the owner who set it up can't answer", async () => {
-    const due = lagosDay(4);
-    const id = await authorise({
-      kind: "transfer",
-      payeeId: a.payeeId,
-      amount: naira(150_000),
-      startsOn: due,
-    });
-    const before = await wallet();
-
-    await minuteAt(lagosTime(due, PAY_HOUR));
-    const [made] = await payments(id);
-    expect(made).toMatchObject({
-      status: "awaiting_approval",
-      reviewed: ["needs_person"],
-      sent: 0,
-    });
-    expect(await wallet()).toBe(before);
-
-    const res = await post(a.ownerId, `/v1/approvals/${made!.id}`, { answer: "approve" });
-    expect(res.status).toBe(403);
-    expect(errorResponse.parse(await res.json()).error.details).toMatchObject({
-      reason: "prepared_it",
-    });
+/** The four rules Michael agreed on 29 December (unit 68). */
+describe("what the one yes covers", () => {
+  const rent = (due: LocalDay) => ({
+    kind: "transfer",
+    payeeId: a.payeeId,
+    amount: naira(150_000),
+    startsOn: due,
   });
 
-  it("a Claude check that can't answer makes the date wait", async () => {
+  it("rule 1: is paid when Claude can't answer", async () => {
     await paidBefore(a.payeeId, "transfer");
     const due = lagosDay(4);
-    const id = await authorise({
-      kind: "transfer",
-      payeeId: a.payeeId,
-      amount: naira(150_000),
-      startsOn: due,
-    });
+    const id = await authorise(rent(due));
     checker.answer = { result: "error", reason: null, model: null, cached: false };
     const before = await wallet();
 
     await minuteAt(lagosTime(due, PAY_HOUR));
-    const [made] = await payments(id);
-    expect(made).toMatchObject({ status: "awaiting_approval", outcome: "review", sent: 0 });
-    expect(made!.reviewed).not.toContain("needs_person");
+    expect(await dates(id)).toEqual([{ due_on: due, state: "paid" }]);
+    expect(await payments(id)).toMatchObject([
+      { status: "settled", outcome: "approve", reviewed: [], answers: 0, sent: 1 },
+    ]);
+    expect(await wallet()).toBe(before - 15_000_000n - MOCK_PAYOUT_FEE_MINOR);
+  });
+
+  it("rule 1: an answer Claude does give still counts", async () => {
+    await paidBefore(a.payeeId, "transfer");
+    const due = lagosDay(4);
+    const id = await authorise(rent(due));
+    checker.answer = {
+      result: "unclear",
+      reason: "The task is vague.",
+      model: "claude-haiku-5-5",
+      cached: false,
+    };
+    const before = await wallet();
+
+    await minuteAt(lagosTime(due, PAY_HOUR));
+    expect(await payments(id)).toMatchObject([
+      { status: "awaiting_approval", reviewed: ["intent_match"], sent: 0 },
+    ]);
     expect(await wallet()).toBe(before);
+  });
+
+  it("rule 2: a new payee is paid without its wait once the owner confirms the bank's name", async () => {
+    await stillWaiting(a.payeeId);
+    const due = lagosDay(4);
+    const waits = await authorise(rent(due));
+    const id = await authorise({ ...rent(due), amount: naira(140_000) }, "EMEKA OKONKWO");
+    const before = await wallet();
+
+    await minuteAt(lagosTime(due, PAY_HOUR));
+    expect(await dates(waits)).toEqual([{ due_on: due, state: "failed" }]);
+    expect(await dates(id)).toEqual([{ due_on: due, state: "paid" }]);
+    expect(await wallet()).toBe(before - 14_000_000n - MOCK_PAYOUT_FEE_MINOR);
+  });
+
+  it("rule 2: needs the bank's own name and a sign-in in the last 15 minutes", async () => {
+    const body = (confirmPayeeName: string) => ({
+      name: "The bill",
+      terms: { every: "month", ends: { kind: "never" }, ...rent(lagosDay(4)) },
+      confirmPayeeName,
+    });
+    const wrong = await post(a.ownerId, "/v1/repeating-payments", body("SOMEONE ELSE"), 60);
+    expect(wrong.status).toBe(422);
+    expect(errorResponse.parse(await wrong.json()).error.details).toMatchObject({
+      field: "confirmPayeeName",
+    });
+    for (const ago of [16 * 60, undefined]) {
+      const old = await post(a.ownerId, "/v1/repeating-payments", body("EMEKA OKONKWO"), ago);
+      expect(old.status).toBe(401);
+      expect(errorResponse.parse(await old.json()).error.code).toBe("fresh_sign_in_required");
+    }
+  });
+
+  it("rule 3: above its ceiling nothing is paid until the owner allows that one payment", async () => {
+    await paidBefore(billerId, "bill");
+    const due = lagosDay(4);
+    const id = await authorise({
+      kind: "bill",
+      payeeId: billerId,
+      amount: naira(15_000),
+      upTo: naira(20_000),
+      startsOn: due,
+    });
+    const amount = (n: number) =>
+      post(a.approverId, `/v1/repeating-payments/${id}/date-amounts`, {
+        dueOn: due,
+        amount: naira(n),
+      });
+    const allow = () => post(a.ownerId, `/v1/repeating-payments/${id}/pass-limit`, {});
+    expect((await amount(25_000)).status).toBe(200);
+    const before = await wallet();
+    const nine = lagosTime(due, PAY_HOUR);
+
+    await minuteAt(nine);
+    expect(await dates(id)).toEqual([{ due_on: due, state: "held" }]);
+    expect(await payments(id)).toEqual([]);
+
+    // An approver can't allow it; and a yes doesn't stretch to a higher amount.
+    const approver = await post(a.approverId, `/v1/repeating-payments/${id}/pass-limit`, {});
+    expect(approver.status).toBe(403);
+    expect((await allow()).status).toBe(200);
+    const raised = v1.repeatingDateAmountResponse.parse(await (await amount(26_000)).json());
+    expect(raised.item.limitCheck).toMatchObject({ limits: ["approval_threshold"], passed: [] });
+    await minuteAt(instant(nine + HOUR));
+    expect(await payments(id)).toEqual([]);
+    expect(await wallet()).toBe(before);
+
+    expect((await allow()).status).toBe(200);
+    await minuteAt(instant(nine + 2 * HOUR));
+    expect(await dates(id)).toEqual([{ due_on: due, state: "paid" }]);
+    expect(await payments(id)).toMatchObject([{ status: "settled", answers: 0, sent: 1 }]);
+    expect(await wallet()).toBe(before - 2_600_000n - MOCK_PAYOUT_FEE_MINOR);
+  });
+
+  it("rule 4: covers the first payment to its payee", async () => {
+    const due = lagosDay(4);
+    const id = await authorise(rent(due));
+    const before = await wallet();
+
+    await minuteAt(lagosTime(due, PAY_HOUR));
+    expect(await dates(id)).toEqual([{ due_on: due, state: "paid" }]);
+    expect(await payments(id)).toMatchObject([
+      { status: "settled", reviewed: [], answers: 0, sent: 1 },
+    ]);
+    expect(await wallet()).toBe(before - 15_000_000n - MOCK_PAYOUT_FEE_MINOR);
   });
 });

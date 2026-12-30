@@ -1159,11 +1159,22 @@ export const repeatingTermsInput = z.strictObject({
 });
 export type RepeatingTermsInput = z.infer<typeof repeatingTermsInput>;
 
+/**
+ * The bank's name for the payee, as the owner read it and said yes to (unit
+ * 68, rule 2). With a sign-in in the last 15 minutes, a payee added today can
+ * be paid without its 24-hour wait. Left out: the payee waits.
+ */
+const confirmPayeeName = z.string().min(1).max(100).optional();
+
 export const createRepeatingRequest = z.strictObject({
   name: line(60),
   terms: repeatingTermsInput,
+  confirmPayeeName,
 });
-export const changeRepeatingRequest = z.strictObject({ terms: repeatingTermsInput });
+export const changeRepeatingRequest = z.strictObject({
+  terms: repeatingTermsInput,
+  confirmPayeeName,
+});
 export const answerRepeatingRequest = z.strictObject({
   answer: z.enum(["approve", "decline"]),
 });
@@ -1212,6 +1223,8 @@ export const PASSABLE_LIMITS = [
   "period_budget",
   "velocity",
   "time_window",
+  /** Above the most the owner approved for one date (unit 68). */
+  "approval_threshold",
 ] as const;
 export type PassableLimitName = (typeof PASSABLE_LIMITS)[number];
 

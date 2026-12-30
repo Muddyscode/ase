@@ -36,6 +36,10 @@ test("an owner sets up a monthly payment to a saved payee", async ({ page, conte
   await form.getByLabel("Name").fill("Office rent");
   await form.getByLabel("Amount (₦)").fill("150,000");
   await form.getByLabel("Pays").selectOption({ label: "Harbour Estates · •••• 7891" });
+  // Added a moment ago, so it still waits: the form reads the bank's name back
+  // and offers to skip that. Left alone, the payee waits as before.
+  await expect(form.getByText(/^The bank says this account belongs to/)).toBeVisible();
+  await expect(form.getByRole("checkbox", { name: /That is who I mean to pay/ })).not.toBeChecked();
   await form.getByText("Monthly", { exact: true }).click();
   await expect(form.getByText(/^Every month on the/)).toBeVisible();
   await form.getByRole("button", { name: "Set it up" }).click();

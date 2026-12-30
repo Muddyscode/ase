@@ -54,6 +54,8 @@ export type CheckCode =
   | "velocity_exceeded"
   | "outside_time_window"
   | "over_approval_threshold"
+  /** Above what a person authorised ahead of time, but within what an owner may allow (unit 68). */
+  | "over_approved_amount"
   /** A limit an owner approved this one payment past (unit 61). The check passes. */
   | "passed_by_owner";
 
@@ -115,13 +117,19 @@ export interface HardRuleInput {
   readonly usage: Usage;
   readonly now: Instant;
   /**
-   * The most a person already approved for this exact payment: a repeating
-   * payment's approved terms (rules 3 and 5 of the repeating payment rules).
+   * The most a person already authorised for this payment: a repeating
+   * payment's approved terms (its rules 3 and 5), or any other bill's.
    * It replaces the approval threshold: up to it the payment passes, above it
    * a person approves even below the threshold. Every other rule still
    * applies. Omitted or null: no standing approval.
    */
   readonly standingApproval?: Money | null;
+  /**
+   * The owner checked the bank's name for this payee and signed in again when
+   * they authorised it (unit 68, rule 2), so it does not wait
+   * out a new payee's cooling-off. Nothing else about the payee is loosened.
+   */
+  readonly payeeConfirmed?: boolean;
   /**
    * An owner's yes to this one repeating payment date past some limits
    * (unit 61). Each named limit that blocks with its own code passes instead,
@@ -132,7 +140,7 @@ export interface HardRuleInput {
 
 /**
  * Limits an owner can approve one repeating payment date past (unit 61, rule
- * 2), with the code each blocks with. A payee that isn't allowed or is still
+ * 2; the approved amount since unit 68, rule 3), with the code each stops with. A payee that isn't allowed or is still
  * cooling off, a paused agent and a missing mandate are never passed.
  */
 export const PASSABLE_LIMITS = {
@@ -140,6 +148,7 @@ export const PASSABLE_LIMITS = {
   period_budget: "over_period_budget",
   velocity: "velocity_exceeded",
   time_window: "outside_time_window",
+  approval_threshold: "over_approved_amount",
 } as const satisfies Partial<Record<HardRule, CheckCode>>;
 export type PassableLimit = keyof typeof PASSABLE_LIMITS;
 export const PASSABLE_RULES = Object.keys(PASSABLE_LIMITS) as readonly PassableLimit[];
@@ -377,6 +386,13 @@ function checkPayee(input: HardRuleInput, m: Mandate): CheckResult {
     );
   }
   if (!isPayeeUsable(p, input.now)) {
+    if (input.payeeConfirmed === true) {
+      return pass(
+        "payee_allowed",
+        "Payee is allowed. The owner confirmed the bank's name for it at set-up, so it doesn't wait.",
+        { ...details, label: p.label, confirmed_at_setup: true },
+      );
+    }
     return fail(
       "payee_allowed",
       "block",
@@ -429,23 +445,34 @@ function checkThreshold({ request, standingApproval }: HardRuleInput, m: Mandate
     return wrongCurrency("approval_threshold", m, request.amount);
   const details = { amount: money(request.amount), threshold: money(m.approvalThreshold) };
   const standing = standingApproval ?? null;
-  // A repeating payment: what a person approved replaces the threshold, both
+  // Authorised ahead of time: what a person said yes to replaces the threshold, both
   // ways. Up to it, no one is asked again (rule 3); above it, a person is,
-  // even below the threshold (rule 5).
+  // even below the threshold (rule 5). Up to the threshold that person can be
+  // the owner, who allows the one payment (unit 68, rule 3); above it, someone
+  // else approves, as for any payment that size.
   if (standing !== null && standing.currency === request.amount.currency) {
     const withStanding = { ...details, standing_approval: money(standing) };
     if (request.amount.greaterThan(standing)) {
+      if (!request.amount.greaterThan(m.approvalThreshold)) {
+        return fail(
+          "approval_threshold",
+          "review",
+          "over_approved_amount",
+          "Above the amount a person authorised for this payment.",
+          withStanding,
+        );
+      }
       return fail(
         "approval_threshold",
         "review",
         "over_approval_threshold",
-        "Above the amount approved for this repeating payment; a person must approve.",
+        "Above the amount a person authorised for this payment; a person must approve.",
         withStanding,
       );
     }
     return pass(
       "approval_threshold",
-      "Within the amount a person approved for this repeating payment.",
+      "Within the amount a person authorised for this payment.",
       withStanding,
     );
   }
@@ -468,9 +495,9 @@ const toOutcome = (c: CheckOutcome): Outcome => (c === "pass" ? "approve" : c);
  * (InvalidSpendRequestError) or inconsistent caller input
  * (InvalidPolicyInputError); every rule failure is a result, not an error.
  */
-/** A block the owner approved past becomes a pass that names it (unit 61, rule 7). */
+/** A limit the owner approved past becomes a pass that names it (unit 61, rule 7). */
 function applyOwnerPass(c: CheckResult, pass: OwnerPass | null | undefined): CheckResult {
-  if (pass === null || pass === undefined || c.outcome !== "block") return c;
+  if (pass === null || pass === undefined || c.outcome === "pass") return c;
   if (!isPassableLimit(c.rule) || !pass.rules.includes(c.rule)) return c;
   if (c.code !== PASSABLE_LIMITS[c.rule]) return c;
   return Object.freeze({
@@ -499,9 +526,10 @@ export function limitsStopping(
   const passable: PassableLimit[] = [];
   let other = false;
   for (const c of checks) {
-    if (c.outcome !== "block") continue;
+    if (c.outcome === "pass") continue;
     if (isPassableLimit(c.rule) && c.code === PASSABLE_LIMITS[c.rule]) passable.push(c.rule);
-    else other = true;
+    // Any other review is a question for an approver, not a stop.
+    else if (c.outcome === "block") other = true;
   }
   return { passable, other };
 }

@@ -175,6 +175,7 @@ export {
   INTENT_RESULTS,
   INTENT_VERDICTS,
   MAX_INTENT_REASON_LENGTH,
+  NO_ANSWER,
   SKIPPED_INTENT_CHECK,
   failedIntentCheck,
   intentMatchCheck,

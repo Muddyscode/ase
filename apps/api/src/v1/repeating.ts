@@ -158,6 +158,24 @@ const PROBLEMS = {
     "A transfer goes to a bank payee and a bill to a biller.",
     { field: "terms.payeeId" },
   ],
+  payee_name_differs: [
+    422,
+    "validation_failed",
+    "That isn't the name the bank gave for this account. Read it again before you confirm.",
+    { field: "confirmPayeeName" },
+  ],
+  payee_must_wait: [
+    422,
+    "validation_failed",
+    "This payee has to wait: new bank details for someone you already pay are always held, and a biller has no bank name to confirm.",
+    { field: "confirmPayeeName" },
+  ],
+  confirm_fresh_sign_in: [
+    401,
+    "fresh_sign_in_required",
+    "To skip the 24-hour wait you need to have signed in within 15 minutes. Sign in again.",
+    { reason: "fresh_sign_in" },
+  ],
   nothing_waiting: [409, "conflict", "Nothing is waiting for an answer on this payment."],
   already_waiting: [
     409,
@@ -258,6 +276,9 @@ function answer(c: Context<MemberEnv>, out: Outcome) {
     case "payee_not_found":
     case "payee_disabled":
     case "payee_wrong_kind":
+    case "payee_name_differs":
+    case "payee_must_wait":
+    case "confirm_fresh_sign_in":
     case "nothing_waiting":
     case "already_waiting":
     case "no_change":
@@ -309,6 +330,10 @@ export function repeatingRoutes(deps: ApiDeps): Hono<MemberEnv> {
     return UUID.test(id) ? id.toLowerCase() : null;
   };
 
+  /** The owner's yes to the bank's name, with the sign-in that backs it (unit 68, rule 2). */
+  const confirmIn = async (c: Context<MemberEnv>, name: string | undefined) =>
+    name === undefined ? null : { name, session: await sessionTimes(c, deps) };
+
   app.get("/repeating-payments", async (c) => {
     const out = await deps.repeating.list(c.get("member"));
     if (out.kind === "forbidden") return answer(c, out);
@@ -318,9 +343,10 @@ export function repeatingRoutes(deps: ApiDeps): Hono<MemberEnv> {
   app.post("/repeating-payments", async (c) => {
     const body = await readBody(c, v1.createRepeatingRequest);
     if (!body.ok) return body.response;
-    const { name, terms } = body.value;
+    const { name, terms, confirmPayeeName } = body.value;
+    const confirm = await confirmIn(c, confirmPayeeName);
     return guarded(c, () =>
-      deps.repeating.setUp(c.get("member"), { label: name, terms: termsIn(terms) }),
+      deps.repeating.setUp(c.get("member"), { label: name, terms: termsIn(terms), confirm }),
     );
   });
 
@@ -337,7 +363,10 @@ export function repeatingRoutes(deps: ApiDeps): Hono<MemberEnv> {
     if (id === null) return fail(c, 404, "not_found", NO_SUCH);
     const body = await readBody(c, v1.changeRepeatingRequest);
     if (!body.ok) return body.response;
-    return guarded(c, () => deps.repeating.change(c.get("member"), id, termsIn(body.value.terms)));
+    const confirm = await confirmIn(c, body.value.confirmPayeeName);
+    return guarded(c, () =>
+      deps.repeating.change(c.get("member"), id, termsIn(body.value.terms), confirm),
+    );
   });
 
   app.post("/repeating-payments/:id/answer", async (c) => {
