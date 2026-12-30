@@ -102,8 +102,8 @@ async function readFacts(sql: Sql, intentId: string): Promise<ReceiptFacts | nul
 }
 
 /**
- * The facts for many intents at once: seven queries, whatever the number of
- * intents, instead of seven per intent (Optimizer, Unit 10). The ids go as
+ * The facts for many intents at once: one query a table, whatever the number
+ * of intents, instead of one a table for each intent (Optimizer, Unit 10). The ids go as
  * one comma-separated text parameter, as in the intent store.
  */
 async function readFactsMany(
@@ -144,6 +144,29 @@ async function readFactsMany(
           [payeeIds.join(",")],
         )
     ).map((p) => [p.id, p]),
+  );
+  const bills = new Map(
+    (
+      await sql.query<{
+        intent_id: string;
+        id: string;
+        branch: string | null;
+        invoice_number: string | null;
+        due_on: string;
+        recorded_by: string;
+        weekly_allowance_minor: string;
+        week_used_minor: string;
+      }>(
+        `select a.intent_id, b.id, r.name as branch, b.invoice_number,
+                to_char(b.due_on, 'YYYY-MM-DD') as due_on, b.recorded_by,
+                a.weekly_allowance_minor::text, a.week_used_minor::text
+         from public.supplier_bill_attempts a
+         join public.supplier_bills b on b.id = a.bill_id
+         left join public.branches r on r.id = b.branch_id
+         where a.intent_id = ${IN_IDS}`,
+        [ids],
+      )
+    ).map((b) => [b.intent_id, b]),
   );
   const decisions = byIntent(
     await sql.query<{
@@ -228,6 +251,7 @@ async function readFactsMany(
     const payee = i.payee_id === null ? undefined : payees.get(i.payee_id);
     const fx = fxs.get(i.id)?.[0];
     const sets = settlements.get(i.id) ?? [];
+    const bill = bills.get(i.id);
     out.set(i.id, {
       intent: {
         id: i.id,
@@ -247,6 +271,18 @@ async function readFactsMany(
             ? null
             : { limits: i.owner_pass_limits, by: i.owner_pass_by },
       },
+      bill:
+        bill === undefined
+          ? null
+          : {
+              id: bill.id,
+              branch: bill.branch,
+              invoiceNumber: bill.invoice_number,
+              dueOn: bill.due_on,
+              recordedBy: bill.recorded_by,
+              weeklyAllowanceMinor: BigInt(bill.weekly_allowance_minor),
+              weekUsedMinor: BigInt(bill.week_used_minor),
+            },
       payee:
         payee === undefined
           ? null

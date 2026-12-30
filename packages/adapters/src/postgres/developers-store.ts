@@ -169,7 +169,7 @@ function transaction(sql: Sql, workspaceId: string): DevelopersTransaction {
         created_at: string;
       }>(
         `select id, name, status, ${ms("created_at")} as created_at from public.agents
-         where workspace_id = $1 and not is_desk
+         where workspace_id = $1 and not is_desk and not is_supplier_agent
          order by created_at, id`,
         [workspaceId],
       );
@@ -219,8 +219,9 @@ function transaction(sql: Sql, workspaceId: string): DevelopersTransaction {
     },
 
     async agent(agentId) {
+      // Neither the desk nor the supplier agent ever has a key.
       const rows = await sql.query<{ is_desk: boolean }>(
-        "select is_desk from public.agents where workspace_id = $1 and id = $2::uuid",
+        "select is_desk or is_supplier_agent as is_desk from public.agents where workspace_id = $1 and id = $2::uuid",
         [workspaceId, agentId],
       );
       return rows[0] === undefined ? null : { isDesk: rows[0].is_desk };

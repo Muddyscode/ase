@@ -22,6 +22,8 @@ interface NoticeRow {
   body: string;
   intent_id: string | null;
   repeating_id: string | null;
+  supplier_id: string | null;
+  bill_id: string | null;
   created_at: string;
   read_at: string | null;
 }
@@ -45,6 +47,8 @@ const record = (r: NoticeRow): NoticeRecord => {
     body: r.body,
     intentId: r.intent_id,
     repeatingId: r.repeating_id,
+    supplierId: r.supplier_id,
+    billId: r.bill_id,
     createdAt: toInstant(r.created_at),
     readAt: r.read_at === null ? null : toInstant(r.read_at),
   };
@@ -69,6 +73,7 @@ function transaction(sql: Sql, workspaceId: string): NoticesTransaction {
       const created = "date_trunc('milliseconds', n.created_at)";
       const rows = await sql.query<NoticeRow>(
         `select n.id, n.kind, n.title, n.body, n.intent_id, n.repeating_id,
+                n.supplier_id, n.bill_id,
                 ${ms("n.created_at")} as created_at,
                 case when n.read_at is null then null else ${ms("n.read_at")} end as read_at
          from public.notifications n

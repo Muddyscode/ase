@@ -141,7 +141,8 @@ function transaction(sql: Sql, workspaceId: string): WorkspaceTransaction {
 
     async setupAgent() {
       const rows = await sql.query<{ id: string }>(
-        `select id from public.agents where workspace_id = $1 and not is_desk
+        `select id from public.agents
+         where workspace_id = $1 and not is_desk and not is_supplier_agent
          order by created_at, id limit 1`,
         [workspaceId],
       );

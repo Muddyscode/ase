@@ -30,6 +30,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type HeldRow = IntentRow & {
   agent_name: string | null;
   prepared_by: string | null;
+  bill_recorded_by: string | null;
+  bill_supplier_stopped: boolean | null;
   naira_minor: string | null;
   quoted_minor: string | null;
 };
@@ -38,6 +40,8 @@ export type HeldRow = IntentRow & {
 export const SELECT_HELD = SELECT_INTENT.replace(
   "select i.id,",
   `select a.name as agent_name, i.prepared_by::text as prepared_by,
+          sb.recorded_by::text as bill_recorded_by,
+          (sp.stopped_at is not null) as bill_supplier_stopped,
           (case when i.currency = 'NGN' then i.amount_minor
                 else (select l.sell_minor from public.fx_quotes l
                       where l.intent_id = i.id and l.locked_at is not null
@@ -49,7 +53,10 @@ export const SELECT_HELD = SELECT_INTENT.replace(
           i.id,`,
 ).replace(
   "from public.spend_intents i",
-  "from public.spend_intents i left join public.agents a on a.id = i.agent_id",
+  `from public.spend_intents i left join public.agents a on a.id = i.agent_id
+   left join public.supplier_bill_attempts sa on sa.intent_id = i.id
+   left join public.supplier_bills sb on sb.id = sa.bill_id
+   left join public.suppliers sp on sp.id = sb.supplier_id`,
 );
 
 interface AnswerRow {
@@ -97,6 +104,10 @@ export async function heldRecords(
     intent: toIntent(r),
     agentName: r.agent_name ?? "Unknown agent",
     preparedBy: r.prepared_by,
+    bill:
+      r.bill_recorded_by === null
+        ? null
+        : { recordedBy: r.bill_recorded_by, supplierStopped: r.bill_supplier_stopped === true },
     nairaMinor: r.naira_minor === null ? null : BigInt(r.naira_minor),
     quotedNairaMinor: r.quoted_minor === null ? null : BigInt(r.quoted_minor),
     answers: answers.get(r.id) ?? [],
