@@ -48,7 +48,7 @@ export function Footer({ close = true }: { close?: boolean }) {
       {close && (
         <div className="wrap footer-close stack stack--center rise" id="close">
           <Seal closed className="close-seal" />
-          <h2>Give it the authority. Go to bed.</h2>
+          <h2>Your payments agent.</h2>
           <div className="actions">
             <Button href="/sign-up">Get sandbox access</Button>
           </div>
