@@ -49,7 +49,14 @@ import type {
   SupplierRunnerStore,
   SupplierRunnerTransaction,
 } from "./ports";
-import { REASON_WORDS, figureNotice, taskWords, waitNotice, type Notice } from "./words";
+import {
+  REASON_WORDS,
+  figureNotice,
+  missedNotice,
+  taskWords,
+  waitNotice,
+  type Notice,
+} from "./words";
 
 /** At most this many businesses in one tick. */
 export const SUPPLIER_BATCH = 10;
@@ -174,7 +181,9 @@ async function nextStep(
       continue;
     }
     const stuckAt = instant(p.madeAt + STUCK_EVALUATION_MS + 1);
-    if (now < stuckAt) lookBy(stuckAt);
+    // After an error finishing it, it waits its turn like any other bill.
+    const from = bill.lookAt !== null && bill.lookAt > stuckAt ? bill.lookAt : stuckAt;
+    if (now < from) lookBy(from);
     else {
       return {
         kind: "submit",
@@ -333,7 +342,6 @@ async function payBill(
         lookAt: instant(deps.clock.now() + SUPPLIER_ERROR_BACKOFF_MS),
       });
     });
-    if (step.finish) throw error;
   }
 }
 
@@ -431,11 +439,17 @@ const say = (tx: SupplierRunnerTransaction, bill: BillRecord, notice: Notice) =>
 /** Rule 13. "done" when it wrote something; else when to look again. */
 async function regularDue(
   tx: SupplierRunnerTransaction,
-  r: RegularRecord,
+  found: RegularRecord,
   now: Instant,
   today: LocalDay,
   tally: Tally,
 ): Promise<Instant | "done"> {
+  const seen = regularStep(found, now);
+  if (seen.kind === "wait") return seen.at;
+  // Read again under a lock: a person may just have stopped it or given its
+  // figure. The regular first, then its supplier, as recordRegularFigure does.
+  const r = await tx.regular(found.id, true);
+  if (r === null || r.stoppedAt !== null) return "done";
   const step = regularStep(r, now);
   if (step.kind === "wait") return step.at;
   const supplier = await tx.supplier(r.supplierId, true);
@@ -451,11 +465,11 @@ async function regularDue(
   switch (step.kind) {
     case "remind":
       await tx.noteRegular(r.id, { figureDue: step.due, remindedOn: today });
-      await ask(figureNotice(r.supplierName, r.branchName, step.due, false));
+      await ask(figureNotice(r.supplierName, r.branchName, step.due));
       return "done";
     case "missed":
-      await tx.noteRegular(r.id, { doneThrough: step.due });
-      await ask(figureNotice(r.supplierName, r.branchName, step.due, true));
+      await tx.noteRegular(r.id, { doneThrough: step.through });
+      await ask(missedNotice(r, step.due, step.many));
       return "done";
     case "make": {
       const branchOpen = r.branchId === null || (await tx.branch(r.branchId))?.closedAt === null;

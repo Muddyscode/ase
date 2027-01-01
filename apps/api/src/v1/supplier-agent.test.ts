@@ -395,6 +395,80 @@ describe("regular bills", () => {
   });
 });
 
+describe("found in review", () => {
+  it("one payment that can't be finished doesn't hold up the other bills", async () => {
+    const s = await w.supplier("Gas King", 100_000);
+    const stuck = await w.bill(s, 10_000, day(1));
+    await w.minuteAt(w.at(day(1), 9));
+    const first = (await w.payments(stuck))[0]!;
+    // As after a crash during Claude's check, with a key that no longer matches.
+    await w.force(
+      `update spend_intents set status = 'evaluating', request_hash = repeat('0', 64)
+       where id = $1`,
+      [first.id],
+    );
+    await w.force("update supplier_bills set status = 'open', closed_at = null where id = $1", [
+      stuck,
+    ]);
+    const other = await w.bill(s, 12_000, day(1));
+    await w.hours(w.at(day(1), 10), w.at(day(1), 12));
+    expect(await w.payments(other)).toMatchObject([{ status: "settled" }]);
+    expect(await w.payments(stuck)).toHaveLength(1);
+  });
+
+  it("a question nobody answers ends after three, even for a bill inside the allowance", async () => {
+    const s = await w.supplier("Gas King", 100_000);
+    w.checker.answer = {
+      result: "unclear",
+      reason: "Not sure.",
+      model: "fake-model",
+      cached: false,
+    };
+    const bill = await w.bill(s, 10_000, day(1));
+    await w.hours(w.at(day(1), 8), w.at(day(7), 12));
+    expect((await w.payments(bill)).map((p) => p.status)).toEqual(Array(3).fill("expired"));
+    expect(await w.see(bill)).toMatchObject({ status: "open", waitingFor: "no_answer" });
+  });
+
+  it("a bill a person declined and someone records again asks again", async () => {
+    const s = await w.supplier("Gas King", 9_000);
+    const bill = await w.bill(s, 10_000, day(1));
+    await w.minuteAt(w.at(day(0), 9));
+    expect((await w.answer(w.a.approverId, await waiting(bill), "decline")).status).toBe(200);
+    await w.approveSupplier(s, 100_000);
+    const again = await w.bill(s, 10_000, day(1));
+    await w.minuteAt(w.at(day(1), 9));
+    expect(await w.payments(again)).toMatchObject([{ status: "awaiting_approval", auto: false }]);
+  });
+
+  it("regular dates that passed while the agent was paused are told once, not paid", async () => {
+    const s = await w.supplier("Gas King", 1_000_000);
+    const body = { supplierId: s.id, amount: naira(5_000), every: "week", firstDue: day(3) };
+    expect((await w.call(w.tunde, "POST", "/v1/regular-bills", body, randomUUID())).status).toBe(
+      201,
+    );
+    const set = (status: string) =>
+      w.db.query("update agents set status = $2 where workspace_id = $1 and is_supplier_agent", [
+        w.a.workspaceId,
+        status,
+      ]);
+    await set("paused");
+    await w.minuteAt(w.at(day(0), 9));
+    // The database gives bills their dates by its own clock, so move the regular back instead.
+    await w.force(
+      "update supplier_regulars set first_due = first_due - 140 where workspace_id = $1",
+      [w.a.workspaceId],
+    );
+    await set("active");
+    const other = await w.bill(s, 7_000, day(0));
+    await w.hours(w.at(day(0), 10), w.at(day(0), 11));
+    expect(await w.payments(other)).toMatchObject([{ status: "settled" }]);
+    expect(await w.told()).toEqual(["Gas King's regular bills were missed"]);
+    // The next one, due on the Thursday, is made as usual.
+    expect((await w.bills("open")).map((b) => b.dueOn)).toEqual([day(3)]);
+  });
+});
+
 it("a bill nothing changed is not looked at every minute", async () => {
   const s = await w.supplier("Gas King", 100_000);
   await w.bill(s, 10_000, day(3));

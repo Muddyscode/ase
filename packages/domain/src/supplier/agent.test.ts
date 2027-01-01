@@ -44,6 +44,7 @@ const step = (
 const tried = (status: string, madeAt: Instant, code: string | null = null): EndedTry => ({
   status,
   failureCode: code,
+  allowed: false,
   madeAt,
   endedAt: later(madeAt, 60_000),
 });
@@ -133,6 +134,18 @@ describe("after a payment that sent no money", () => {
     expect(step(now, { tries: three })).toMatchObject({ kind: "pay", asks: false });
   });
 
+  it("a check that keeps asking about an allowed bill is heard three times too", () => {
+    const held = ["2027-01-08", "2027-01-09", "2027-01-10"].map((d) => ({
+      ...tried("expired", on(d)),
+      allowed: true,
+    }));
+    expect(step(on("2027-01-08", 12), { tries: held.slice(0, 1) })).toEqual({
+      kind: "wait",
+      at: on("2027-01-09"),
+    });
+    expect(step(on("2027-01-11"), { tries: held })).toEqual({ kind: "tell", code: "no_answer" });
+  });
+
   it("a bank error is tried twice more, a refusal or a returned payment never", () => {
     const failed = (code: string, n = 1) =>
       Array.from({ length: n }, (_, i) => tried("failed", later(on(DUE), i * HOUR), code));
@@ -206,6 +219,22 @@ describe("regular bills (rule 13)", () => {
     expect(at(on("2027-01-07"), "2027-01-07")).toEqual({ kind: "wait", at: on(DUE) });
     expect(at(on(DUE), "2027-01-07")).toEqual({ kind: "remind", due: DUE });
     expect(at(on(DUE), DUE)).toEqual({ kind: "wait", at: lagosTime("2027-01-09", 0) });
-    expect(at(on("2027-01-09"), DUE)).toEqual({ kind: "missed", due: DUE });
+    expect(at(on("2027-01-09"), DUE)).toEqual({
+      kind: "missed",
+      due: DUE,
+      through: DUE,
+      many: false,
+    });
+  });
+
+  it("never catches up on dates that passed", () => {
+    expect(regularStep(regular(), on(DUE))).toMatchObject({ kind: "make", due: DUE });
+    expect(regularStep(regular(), on("2027-01-09"))).toMatchObject({ kind: "missed", many: false });
+    expect(regularStep(regular(), on("2027-06-01"))).toEqual({
+      kind: "missed",
+      due: DUE,
+      through: "2027-05-31",
+      many: true,
+    });
   });
 });

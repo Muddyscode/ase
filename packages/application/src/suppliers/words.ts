@@ -131,20 +131,32 @@ const RULE_WORDS: Readonly<Record<string, string>> = {
 const ruleWords = (code: string | null): string =>
   (code === null ? undefined : RULE_WORDS[code]) ?? "one of the supplier agent's rules blocks it";
 
-export const figureNotice = (
-  supplier: string,
-  branch: string | null,
+const whose = (supplier: string, branch: string | null) =>
+  branch === null ? supplier : `${supplier}, ${branch} branch`;
+
+export const figureNotice = (supplier: string, branch: string | null, due: LocalDay): Notice => ({
+  title: `How much is ${supplier}'s bill?`,
+  body: `${whose(supplier, branch)}: the regular bill due ${dayWords(due)} needs its amount. Give it and it is paid on time.`,
+});
+
+/** Dates that passed with no bill: no amount came, or the agent was paused. */
+export function missedNotice(
+  regular: { supplierName: string; branchName: string | null; amountMinor: bigint | null },
   due: LocalDay,
-  missed: boolean,
-): Notice => {
-  const whose = branch === null ? supplier : `${supplier}, ${branch} branch`;
-  return missed
-    ? {
-        title: `No amount was given for ${supplier}`,
-        body: `${whose}: the bill due ${dayWords(due)} had no amount, so nothing was paid. Record it as a bill if it is still owed.`,
-      }
-    : {
-        title: `How much is ${supplier}'s bill?`,
-        body: `${whose}: the regular bill due ${dayWords(due)} needs its amount. Give it and it is paid on time.`,
-      };
-};
+  many: boolean,
+): Notice {
+  const { supplierName: supplier, branchName, amountMinor } = regular;
+  const which = many ? `the bills due since ${dayWords(due)}` : `the bill due ${dayWords(due)}`;
+  const title =
+    amountMinor === null
+      ? `No amount was given for ${supplier}`
+      : `${supplier}'s regular ${many ? "bills were" : "bill was"} missed`;
+  const why =
+    amountMinor === null
+      ? "had no amount"
+      : `${many ? "were" : "was"} not made in time, such as when the supplier agent is paused`;
+  return {
+    title,
+    body: `${whose(supplier, branchName)}: ${which} ${why}, so nothing was paid. Record ${many ? "each one" : "it"} as a bill if it is still owed.`,
+  };
+}

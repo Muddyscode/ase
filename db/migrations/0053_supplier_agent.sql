@@ -447,9 +447,10 @@ begin
     raise exception 'the bill is not what its regular says' using errcode = 'P0001';
   end if;
   -- Rule 11, worked out here whatever the caller says, so it can't be hidden.
+  -- A declined bill counts: recording it again never gets past a person's no.
   new.repeat_of := (
     select o.id from public.supplier_bills o
-    where o.supplier_id = new.supplier_id and o.status not in ('cancelled', 'declined')
+    where o.supplier_id = new.supplier_id and o.status <> 'cancelled'
       and o.branch_id is not distinct from new.branch_id
       and o.amount_minor = new.amount_minor
       and abs(o.due_on - new.due_on) < 7
@@ -519,7 +520,10 @@ begin
   if not found then
     raise exception 'the supplier agent only pays a recorded bill' using errcode = 'P0001';
   end if;
-  select x.payee_id, x.stopped_at into s from public.suppliers x where x.id = bill_supplier for share;
+  -- One payment at a time for a supplier, so two at once can't both miss the
+  -- other's place in the week.
+  select x.payee_id, x.stopped_at into s from public.suppliers x where x.id = bill_supplier
+  for no key update;
   select * into bill from public.supplier_bills b
   where b.id = app.bill_of_key(new.idempotency_key) for update;
 
@@ -755,6 +759,8 @@ revoke all on function app.claim_suppliers(integer, integer, timestamptz) from p
 grant execute on function app.claim_suppliers(integer, integer, timestamptz) to ase_app;
 
 -- When to look next, and let go. A wake that came meanwhile is kept if sooner.
+-- p_seen is also the lease's end, so a run that outlived its lease never lets
+-- go of the one that took over.
 create function app.release_suppliers(p_next timestamptz, p_seen timestamptz) returns void
 language sql security definer set search_path = ''
 as $$
@@ -765,7 +771,7 @@ as $$
           else p_next
         end,
         lease_until = null
-  where workspace_id = app.current_workspace()
+  where workspace_id = app.current_workspace() and lease_until is not distinct from p_seen
 $$;
 revoke all on function app.release_suppliers(timestamptz, timestamptz) from public;
 grant execute on function app.release_suppliers(timestamptz, timestamptz) to ase_app;

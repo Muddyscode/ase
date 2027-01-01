@@ -1,7 +1,7 @@
 import { BILL_WAITS, instant } from "@ase/domain";
 import { describe, expect, it } from "vitest";
 import type { BillPayment, BillRecord } from "./ports";
-import { amountWords, figureNotice, taskWords, waitNotice, whyPaid } from "./words";
+import { amountWords, figureNotice, missedNotice, taskWords, waitNotice, whyPaid } from "./words";
 
 const payment: BillPayment = {
   intentId: "i",
@@ -91,10 +91,14 @@ describe("what people are told", () => {
   });
 
   it("asks for a figure, and says when the date passed", () => {
-    expect(figureNotice("Eko Diesel", "Yaba", "2027-01-08", false).body).toContain(
-      "needs its amount",
-    );
-    expect(figureNotice("Eko Diesel", null, "2027-01-08", true).body).toContain("nothing was paid");
+    expect(figureNotice("Eko Diesel", "Yaba", "2027-01-08").body).toContain("needs its amount");
+    const regular = { supplierName: "Eko Diesel", branchName: null };
+    const missed = missedNotice({ ...regular, amountMinor: null }, "2027-01-08", false);
+    expect(missed.body).toContain("had no amount, so nothing was paid");
+    expect(missedNotice({ ...regular, amountMinor: 5n }, "2027-01-08", true)).toEqual({
+      title: "Eko Diesel's regular bills were missed",
+      body: "Eko Diesel: the bills due since 8 January 2027 were not made in time, such as when the supplier agent is paused, so nothing was paid. Record each one as a bill if it is still owed.",
+    });
   });
 
   it("the engine reads the bill's facts as the task", () => {

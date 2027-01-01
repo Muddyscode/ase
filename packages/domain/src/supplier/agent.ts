@@ -56,6 +56,8 @@ export const isBillWait = (v: string): v is BillWait =>
 export interface EndedTry {
   readonly status: string;
   readonly failureCode: string | null;
+  /** It could pay with nobody asked, so if a person was, a check sent it to them. */
+  readonly allowed: boolean;
   readonly madeAt: Instant;
   readonly endedAt: Instant;
 }
@@ -175,10 +177,11 @@ function afterTry(bill: BillToPay, last: EndedTry, asks: boolean, now: Instant):
   const outcome = attemptOutcome(last.status, last.failureCode);
   switch (outcome.kind) {
     case "declined": {
-      // Nobody answered. If it no longer needs an answer, it pays.
-      if (!asks) return null;
+      // Nobody answered. If only its amount needed an answer and no longer
+      // does, it pays. If a check asked, the check would only ask again.
+      if (!asks && !last.allowed) return null;
       const unanswered = bill.tries.filter(
-        (t) => attemptOutcome(t.status, t.failureCode).kind === "declined",
+        (t) => (asks || t.allowed) && attemptOutcome(t.status, t.failureCode).kind === "declined",
       ).length;
       if (unanswered >= MOST_ASKS) return stopped(bill, "no_answer");
       return until(morningFrom(instant(last.madeAt + ASK_AGAIN_AFTER_MS)));
@@ -248,20 +251,30 @@ export type RegularStep =
   | { readonly kind: "make"; readonly due: LocalDay; readonly amountMinor: bigint }
   /** Ask the people who record bills for this date's figure. */
   | { readonly kind: "remind"; readonly due: LocalDay }
-  /** The date passed and nobody gave a figure. */
-  | { readonly kind: "missed"; readonly due: LocalDay };
+  /** Dates from `due` to `through` passed with no bill; `many` when more than one did. */
+  | {
+      readonly kind: "missed";
+      readonly due: LocalDay;
+      readonly through: LocalDay;
+      readonly many: boolean;
+    };
 
 /**
  * A fixed amount becomes a bill 3 days before it is due. A changing one asks
- * for the figure then, again the day before, and again on the day.
+ * for the figure then, again the day before, and again on the day. Dates that
+ * passed, as while the agent was paused, are never caught up: people are told
+ * once, and record what is still owed.
  */
 export function regularStep(r: Regular, now: Instant): RegularStep {
   const due = regularNext(r);
   const today = lagosDay(now);
   const first = lagosTime(addDays(due, -REGULAR_DAYS_BEFORE), PAY_HOUR);
   if (now < first) return { kind: "wait", at: first };
+  if (today > due) {
+    const through = addDays(today, -1);
+    return { kind: "missed", due, through, many: regularNext({ ...r, doneThrough: due }) < today };
+  }
   if (r.amountMinor !== null) return { kind: "make", due, amountMinor: r.amountMinor };
-  if (today > due) return { kind: "missed", due };
   if (r.figureDue !== due || r.remindedOn === null) return { kind: "remind", due };
   for (const day of [addDays(due, -1), due]) {
     if (r.remindedOn >= day) continue;

@@ -142,6 +142,7 @@ interface PaymentJson {
   ended: string | null;
   live: boolean;
   auto: boolean;
+  allowed: boolean;
   allowance: string;
   used: string;
   approved_by: readonly string[];
@@ -162,7 +163,8 @@ const BILL = `select i.id::text, i.supplier_id::text, p.label as supplier_name, 
     select jsonb_agg(jsonb_build_object(
         'no', a.attempt_no, 'intent', a.intent_id, 'status', n.status, 'failure', f.code,
         'made', ${ms("a.created_at")}, 'ended', ${maybeMs("a.ended_at")},
-        'live', a.live, 'auto', a.auto, 'allowance', a.weekly_allowance_minor::text,
+        'live', a.live, 'auto', a.auto,
+        'allowed', coalesce(n.standing_approval_minor >= n.amount_minor, false), 'allowance', a.weekly_allowance_minor::text,
         'used', a.week_used_minor::text,
         'approved_by', coalesce((select jsonb_agg(v.user_id order by v.step)
           from public.approvals v where v.intent_id = a.intent_id and v.answer = 'approve'),
@@ -217,6 +219,7 @@ const bill = (r: BillRow): BillRecord => ({
     .map((p) => ({
       status: p.status,
       failureCode: p.failure,
+      allowed: p.allowed,
       madeAt: toInstant(p.made),
       endedAt: toInstant(p.ended ?? p.made),
     })),

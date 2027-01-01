@@ -382,6 +382,17 @@ describe("when the runner looks", () => {
     expect(await claim()).toBeDefined();
   });
 
+  it("a run that outlived its lease doesn't let go of the next one's", async () => {
+    const slow = await claim(1);
+    await new Promise((r) => setTimeout(r, 10));
+    const now = await claim();
+    await release(null, slow!.seen_next_run_at);
+    expect(await claim()).toBeUndefined();
+    expect((await next()).lease).not.toBeNull();
+    await release(null, now!.seen_next_run_at);
+    expect((await next()).lease).toBeNull();
+  });
+
   it("another workspace can't touch it", async () => {
     await expect(app((tx) => tx.query("select * from supplier_runner"), other)).rejects.toThrow(
       /permission denied/,
