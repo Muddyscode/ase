@@ -335,6 +335,9 @@ create unique index supplier_bill_attempts_one_live on public.supplier_bill_atte
   where live;
 create index supplier_bill_attempts_week_idx
   on public.supplier_bill_attempts (supplier_id, week) where live;
+-- One business's week, without reading every business's payments.
+create index supplier_bill_attempts_workspace_week_idx
+  on public.supplier_bill_attempts (workspace_id, auto, week) where live;
 
 -- What the agent paid a supplier by itself in a week, or is paying now.
 create function app.supplier_week_used(p_supplier uuid, p_week date) returns bigint

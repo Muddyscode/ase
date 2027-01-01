@@ -58,7 +58,7 @@ import {
   type Notice,
 } from "./words";
 
-/** At most this many businesses in one tick. */
+/** Businesses looked at side by side. A tick claims more while it has time left. */
 export const SUPPLIER_BATCH = 10;
 /** The lease on a claimed business; a crashed tick lets go after this. */
 export const SUPPLIER_LEASE_MS = 60_000;
@@ -113,9 +113,8 @@ type Step =
 export function runSuppliers(deps: SupplierRunnerDeps) {
   return async (): Promise<SupplierRunnerReport> => {
     const started = deps.clock.now();
-    const claimed = await deps.store.claim(SUPPLIER_BATCH, SUPPLIER_LEASE_MS, started);
-    const tally: Tally = { looked: claimed.length, submitted: 0, told: 0, made: 0, errors: 0 };
-    for (const c of claimed) {
+    const tally: Tally = { looked: 0, submitted: 0, told: 0, made: 0, errors: 0 };
+    const look = async (c: ClaimedWorkspace): Promise<void> => {
       try {
         await runBusiness(deps, c, started, tally);
       } catch (error) {
@@ -128,7 +127,15 @@ export function runSuppliers(deps: SupplierRunnerDeps) {
           // The lease runs out on its own; a later tick tries again.
         }
       }
-    }
+    };
+    // Most bills are paid at 09:00, and most of a bill's time is Claude's
+    // check, so businesses are looked at side by side, each one's bills in turn.
+    let claimed: readonly ClaimedWorkspace[];
+    do {
+      claimed = await deps.store.claim(SUPPLIER_BATCH, SUPPLIER_LEASE_MS, started);
+      tally.looked += claimed.length;
+      await Promise.all(claimed.map(look));
+    } while (claimed.length === SUPPLIER_BATCH && deps.clock.now() - started < SUPPLIER_TICK_MS);
     return tally;
   };
 }

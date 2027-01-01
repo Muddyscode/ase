@@ -4,7 +4,7 @@
  * each rule about when it asks, waits, stops and tries again.
  */
 import { MOCK_PAYOUT_FEE_MINOR } from "@ase/adapters";
-import { verifyIntentReceipt } from "@ase/application";
+import { SUPPLIER_BATCH, verifyIntentReceipt } from "@ase/application";
 import { errorResponse, v1 } from "@ase/contracts";
 import { IntentId, WorkspaceId, addDays, instant } from "@ase/domain";
 import { randomUUID } from "node:crypto";
@@ -467,6 +467,27 @@ describe("found in review", () => {
     // The next one, due on the Thursday, is made as usual.
     expect((await w.bills("open")).map((b) => b.dueOn)).toEqual([day(3)]);
   });
+});
+
+it("one tick pays more businesses than it claims at once, side by side", async () => {
+  const bills: string[] = [];
+  for (let n = 0; n < SUPPLIER_BATCH + 2; n += 1) {
+    if (n > 0) await w.business();
+    bills.push(await w.bill(await w.supplier("Gas King", 100_000), 10_000, day(1)));
+  }
+  let now = 0;
+  let most = 0;
+  w.checker.gate = async () => {
+    now += 1;
+    most = Math.max(most, now);
+    await new Promise((r) => setTimeout(r, 30));
+    now -= 1;
+  };
+  w.now = w.at(day(1), 9);
+  expect((await w.deps.suppliers.run()).submitted).toBeGreaterThanOrEqual(bills.length);
+  w.checker.gate = () => Promise.resolve();
+  expect(most).toBeGreaterThan(1);
+  for (const id of bills) expect(await w.payments(id)).toMatchObject([{ status: "approved" }]);
 });
 
 it("a bill nothing changed is not looked at every minute", async () => {

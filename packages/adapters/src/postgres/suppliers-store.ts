@@ -443,7 +443,7 @@ function transaction(sql: Sql, workspaceId: string): SuppliersTransaction {
                 ${localDay("b.due_on")} as due_on,
                 ${localDay("(a.created_at at time zone 'Africa/Lagos')")} as paid_on
          from public.supplier_bill_attempts a
-         join public.supplier_bills b on b.id = a.bill_id
+         join public.supplier_bills b on b.id = a.bill_id and b.workspace_id = a.workspace_id
          where a.workspace_id = $1 and a.live and not a.auto and b.status = 'paid'
            and (a.week >= $2::date or b.due_on >= $2::date)
          order by b.due_on, b.seq`,
