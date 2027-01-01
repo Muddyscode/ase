@@ -320,14 +320,19 @@ repeating payments do since unit 68 (migration 0052).
    not. A payment the engine blocks is tried three times in all. After that a
    person presses "try again", which skips no rule.
 7. **A yes covers one payment.** If a payment a person approved fails, the next
-   try asks again.
+   try asks again. If Claude's check keeps sending an allowed bill to a person
+   and nobody answers, it also stops after three.
 8. **A bill with a payment out can't be cancelled or corrected.** Decline the
    payment, or wait for it to end. A payment whose result is unknown stays out
    until a person settles it, so the bill is never paid twice.
-9. **A no closes the bill** and gives its invoice number back.
+9. **A no closes the bill** and gives its invoice number back. The same supplier
+   and amount recorded again within a week asks a person again, even inside the
+   allowance.
 10. **Regular bills** are made three days before they are due, in the name of
     the person who set them up. If that person no longer records bills here, or
-    the branch closed, no bill is made and people are told.
+    the branch closed, no bill is made and people are told. Dates that passed
+    while the agent was paused are never caught up, as with repeating payments:
+    people are told once and record what is still owed.
 11. **Pausing the supplier agent stops everything it does,** notices too.
 12. **Notices** about bills follow the "payment problems" switch.
 13. **Left for unit 66:** the screens, and sending a business's setup limits to
