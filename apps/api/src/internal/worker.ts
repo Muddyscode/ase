@@ -33,6 +33,17 @@ export function workerRoutes(deps: ApiDeps, tickSecret: string | null): Hono {
     const expiry = await deps.member.expireHeld();
     // Before the jobs, so a repeating payment made now is paid in this same tick.
     const repeating = await deps.repeating.run();
+    // The same for supplier bills (ADR 0021). A failure here must not stop the
+    // payments people already approved.
+    const suppliers = await deps.suppliers.run().catch((error: unknown) => {
+      console.error(
+        JSON.stringify({
+          event: "suppliers_failed",
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+      return { looked: 0, submitted: 0, told: 0, made: 0, errors: 1 };
+    });
     const report = await tickWorker(deps.execution);
     // Webhooks last: a job run above may have just settled a payment.
     const hooks = (await deps.webhooks.deliver?.()) ?? { delivered: 0, failed: 0 };
@@ -55,6 +66,11 @@ export function workerRoutes(deps: ApiDeps, tickSecret: string | null): Hono {
       repeatingFailed: repeating.failed,
       repeatingReminded: repeating.reminded,
       repeatingErrors: repeating.errors,
+      suppliersLooked: suppliers.looked,
+      suppliersSubmitted: suppliers.submitted,
+      suppliersTold: suppliers.told,
+      suppliersMade: suppliers.made,
+      suppliersErrors: suppliers.errors,
       webhooksDelivered: hooks.delivered,
       webhooksFailed: hooks.failed,
       papersRead: papers.read,

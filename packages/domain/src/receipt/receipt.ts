@@ -38,6 +38,20 @@ export interface ReceiptPayeeFacts {
   readonly customerRef: string | null;
 }
 
+/** Only what never changes: a receipt's facts are read again to verify it. */
+export interface ReceiptBillFacts {
+  readonly id: string;
+  readonly branch: string | null;
+  readonly invoiceNumber: string | null;
+  readonly dueOn: string;
+  /** The person's id, not their name: a name can change. */
+  readonly recordedBy: string;
+  /** What the owner allowed this supplier a week when the payment was made. */
+  readonly weeklyAllowanceMinor: bigint;
+  /** What the agent had paid it that week with nobody asked, with this payment. */
+  readonly weekUsedMinor: bigint;
+}
+
 export interface ReceiptFacts {
   readonly intent: {
     readonly id: string;
@@ -60,6 +74,11 @@ export interface ReceiptFacts {
      */
     readonly ownerPass?: { readonly limits: readonly string[]; readonly by: string } | null;
   };
+  /**
+   * The supplier's bill it paid (ADR 0021, rule 20). Left out of the receipt
+   * when there is none, so earlier receipts read and verify as before.
+   */
+  readonly bill?: ReceiptBillFacts | null;
   readonly payee: ReceiptPayeeFacts | null;
   readonly decisions: readonly {
     readonly outcome: string;
@@ -126,6 +145,19 @@ export function factsValue(f: ReceiptFacts): CanonicalValue {
         ? {}
         : { owner_pass: { limits: [...f.intent.ownerPass.limits], by: f.intent.ownerPass.by } }),
     },
+    ...(f.bill === undefined || f.bill === null
+      ? {}
+      : {
+          bill: {
+            id: f.bill.id,
+            branch: f.bill.branch,
+            invoice_number: f.bill.invoiceNumber,
+            due_on: f.bill.dueOn,
+            recorded_by: f.bill.recordedBy,
+            weekly_allowance_minor: dec(f.bill.weeklyAllowanceMinor),
+            week_used_minor: dec(f.bill.weekUsedMinor),
+          },
+        }),
     payee:
       f.payee === null
         ? null

@@ -236,6 +236,37 @@ describe("a receipt's text", () => {
   });
 });
 
+describe("a supplier bill's receipt", () => {
+  it("names the bill and the week, and a receipt without one reads as before", () => {
+    const entry = {
+      workspaceId: WS,
+      seq: 1n,
+      kind: "receipt" as const,
+      intentId: "i",
+      receiptSeq: null,
+      sealedAt: "2027-01-08T08:00:00.000Z",
+      changes: [],
+    };
+    const plain = facts("i", "settled");
+    const text = entryCanonical(entry, {
+      ...plain,
+      bill: {
+        id: "b1",
+        branch: "Yaba",
+        invoiceNumber: "1042",
+        dueOn: "2027-01-08",
+        recordedBy: "u-tunde",
+        weeklyAllowanceMinor: 15_000_000n,
+        weekUsedMinor: 8_500_000n,
+      },
+    });
+    expect(text).toContain(
+      '"bill":{"branch":"Yaba","due_on":"2027-01-08","id":"b1","invoice_number":"1042","recorded_by":"u-tunde","week_used_minor":"8500000","weekly_allowance_minor":"15000000"}',
+    );
+    expect(entryCanonical(entry, { ...plain, bill: null })).toBe(entryCanonical(entry, plain));
+  });
+});
+
 describe("verifyChain", () => {
   it("accepts an honest chain and returns its head", () => {
     const chain = buildChain(5, [1, 3]);

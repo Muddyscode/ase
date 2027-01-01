@@ -531,6 +531,6 @@ describe("bills", () => {
       expect((await code(res)).details).toMatchObject({ field });
     }
     expect((await post({ ...facts, amount: { minor: "1.5", currency: "NGN" } })).status).toBe(400);
-    expect((await call(a.ownerId, "GET", "/v1/supplier-bills?status=paid")).status).toBe(400);
+    expect((await call(a.ownerId, "GET", "/v1/supplier-bills?status=lost")).status).toBe(400);
   });
 });

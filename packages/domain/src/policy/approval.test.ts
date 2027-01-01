@@ -42,6 +42,20 @@ describe("who may answer a held payment", () => {
     });
   });
 
+  it("a bill: whoever recorded it doesn't answer, except an owner below the two-person line", () => {
+    const bill = (recordedBy: string, supplierStopped = false) => ({
+      bill: { recordedBy, supplierStopped },
+    });
+    expect(check(pay(1n, bill("a")), approver)).toEqual({ kind: "refused", why: "recorded_it" });
+    expect(check(pay(1n, bill("a")), approver, "decline")).toMatchObject({ why: "recorded_it" });
+    expect(check(pay(MAX, bill("o")), owner)).toEqual({ kind: "ok", step: 1, completes: true });
+    expect(check(pay(MAX + 1n, bill("o")), owner)).toMatchObject({ why: "recorded_it" });
+    expect(check(pay(1n, bill("x")), approver)).toMatchObject({ kind: "ok" });
+    // A stopped supplier is not approved, but a no is still taken.
+    expect(check(pay(1n, bill("x", true)), approver)).toMatchObject({ why: "supplier_stopped" });
+    expect(check(pay(1n, bill("x", true)), approver, "decline")).toMatchObject({ kind: "ok" });
+  });
+
   it("refuses an approver above their limit, but lets them decline (rule 8)", () => {
     expect(check(pay(200_000_000n), approver)).toMatchObject({ why: "above_limit" });
     expect(check(pay(200_000_000n), approver, "decline")).toMatchObject({ kind: "ok", step: 1 });

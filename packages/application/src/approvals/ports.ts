@@ -25,6 +25,8 @@ export interface HeldPaymentRecord {
   readonly agentName: string;
   /** Null: the agent prepared it. */
   readonly preparedBy: string | null;
+  /** The supplier's bill it pays (ADR 0021), or null. */
+  readonly bill?: { readonly recordedBy: string; readonly supplierStopped: boolean } | null;
   /** In kobo: the amount for naira, the locked price for dollars, else null. */
   readonly nairaMinor: bigint | null;
   /**

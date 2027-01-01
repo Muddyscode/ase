@@ -85,7 +85,7 @@ describe("standing approval on a payment", () => {
            'Credits', 5000)`,
         [a.workspaceId, a.agentId, a.usdMandateId, "c".repeat(64)],
       ),
-    ).rejects.toThrow(/spend_intents_standing_approval/);
+    ).rejects.toThrow(/only the payments desk and the supplier agent/);
   });
 });
 

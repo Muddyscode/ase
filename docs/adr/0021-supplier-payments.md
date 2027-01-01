@@ -1,8 +1,9 @@
 # ADR 0021: Supplier payments for restaurants with more than one branch
 
 - Status: Accepted (2026-12-29). Michael approved the design with the answers
-  marked in section 6. Unit 64 is built; units 65 to 67 each wait for
-  his go-ahead.
+  marked in section 6. Unit 64 is built. Michael started unit 65 on 2026-12-30;
+  section 10 lists what I decided while building it. Units 66 and 67 each wait
+  for his go-ahead.
 - Units: 64 to 67 (section 7)
 - Builds on: ADR 0004 (rails and payees), ADR 0016 (product rules), ADR 0017
   (the payments desk), ADR 0018 (API shapes), ADR 0020 (setup limits), and the
@@ -286,3 +287,53 @@ cover every saved payee, after a first approval that an approver may give.
 Rule 6 above settles it for suppliers: no owner's yes, no payment. The other
 agents and the desk still follow ADR 0018. I have not changed that here. It
 needs its own decision: change the code, or change the sentence.
+
+## 10. What I decided while building unit 65 (please correct any)
+
+There is one engine. The supplier agent asks for each payment with the same
+call every other payment uses, and says beside it what an owner authorised, as
+repeating payments do since unit 68 (migration 0052).
+
+1. **Who may use that.** Only the desk and the supplier agent. The database
+   checks each of the supplier agent's payments again: a recorded, open bill,
+   in full, to the account an owner said yes to, inside the week, and never
+   while another payment for that bill is out.
+2. **"Ask me above" is the lower of two lines:** the one on the supplier
+   agent's rules (₦600,000 to start with) and the two-person line. So a bill
+   above ₦5,000,000 always needs two people, whatever one owner allows a week.
+3. **Its first rules** are ₦10,000,000 a payment, ₦25,000,000 a week and 120
+   requests an hour. An owner changes them on the rules page.
+4. **The four rules, for a bill:**
+   - Claude's check can't answer: a bill inside the allowance still pays. Any
+     answer Claude does give counts.
+   - A new payee waits 24 hours unless the owner confirmed the bank's own name
+     within 15 minutes of signing in. Changed bank details always wait.
+     Changing the allowance in those first 24 hours means confirming again.
+   - A limit stops it: nothing is paid, and owners hear which limit on up to
+     three mornings. It is looked at every four hours, or at once when the
+     limit changes.
+   - The owner's yes to the supplier covers the first payment.
+5. **"The amount matches"** means the bill's recorded amount, inside what is
+   left of the supplier's week.
+6. **When a payment sends no money:** a bank or network error is tried twice
+   more, as repeating payments are. A refusal, or money the bank sent back, is
+   not. A payment the engine blocks is tried three times in all. After that a
+   person presses "try again", which skips no rule.
+7. **A yes covers one payment.** If a payment a person approved fails, the next
+   try asks again. If Claude's check keeps sending an allowed bill to a person
+   and nobody answers, it also stops after three.
+8. **A bill with a payment out can't be cancelled or corrected.** Decline the
+   payment, or wait for it to end. A payment whose result is unknown stays out
+   until a person settles it, so the bill is never paid twice.
+9. **A no closes the bill** and gives its invoice number back. The same supplier
+   and amount recorded again within a week asks a person again, even inside the
+   allowance.
+10. **Regular bills** are made three days before they are due, in the name of
+    the person who set them up. If that person no longer records bills here, or
+    the branch closed, no bill is made and people are told. Dates that passed
+    while the agent was paused are never caught up, as with repeating payments:
+    people are told once and record what is still owed.
+11. **Pausing the supplier agent stops everything it does,** notices too.
+12. **Notices** about bills follow the "payment problems" switch.
+13. **Left for unit 66:** the screens, and sending a business's setup limits to
+    the supplier agent.

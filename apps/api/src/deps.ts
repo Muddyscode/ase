@@ -37,6 +37,7 @@ import {
   postgresBalancesStore,
   postgresNoticesStore,
   postgresPayeesStore,
+  postgresSupplierRunnerStore,
   postgresSuppliersStore,
   postgresRepeatingRunnerStore,
   postgresRepeatingStore,
@@ -80,8 +81,11 @@ import {
   closeBranch,
   listBills,
   listBranches,
+  listRegulars,
   listSuppliers,
+  payBillAgain,
   recordBill,
+  recordRegularFigure,
   stopSupplier,
   answerRepeating,
   changeRepeating,
@@ -91,6 +95,9 @@ import {
   pauseRepeating,
   resumeRepeating,
   runRepeating,
+  runSuppliers,
+  setUpRegular,
+  stopRegular,
   setDateAmount,
   setUpRepeating,
   stopRepeating,
@@ -386,6 +393,13 @@ export interface SuppliersRouteDeps {
   readonly bills: ReturnType<typeof listBills>;
   readonly recordBill: ReturnType<typeof recordBill>;
   readonly cancelBill: ReturnType<typeof cancelBill>;
+  readonly payAgain: ReturnType<typeof payBillAgain>;
+  readonly regulars: ReturnType<typeof listRegulars>;
+  readonly setUpRegular: ReturnType<typeof setUpRegular>;
+  readonly stopRegular: ReturnType<typeof stopRegular>;
+  readonly regularFigure: ReturnType<typeof recordRegularFigure>;
+  /** The supplier agent's turn, on the worker tick. */
+  readonly run: ReturnType<typeof runSuppliers>;
 }
 
 export interface PayeesDeps {
@@ -630,6 +644,26 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
         bills: listBills(s),
         recordBill: recordBill(s),
         cancelBill: cancelBill(s),
+        payAgain: payBillAgain(s),
+        regulars: listRegulars(s),
+        setUpRegular: setUpRegular(s),
+        stopRegular: stopRegular(s),
+        regularFigure: recordRegularFigure(s),
+        run: runSuppliers({
+          store: postgresSupplierRunnerStore(db),
+          clock,
+          submit,
+          hasher: nodeKeyHasher,
+          preview: previewSpend({ store }),
+          onError: (where, error) =>
+            console.error(
+              JSON.stringify({
+                event: "supplier_bill_failed",
+                ...where,
+                error: error instanceof Error ? error.message : String(error),
+              }),
+            ),
+        }),
       };
     })(),
     balances: (() => {

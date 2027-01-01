@@ -618,6 +618,7 @@ export const NOTICE_KINDS = [
   "payment_problem",
   "product_news",
   "repeating_payment",
+  "supplier_bill",
 ] as const;
 
 export const notificationItem = z.object({
@@ -627,6 +628,9 @@ export const notificationItem = z.object({
   body: z.string(),
   intentId: z.uuid().nullable(),
   repeatingId: z.uuid().nullable(),
+  /** The supplier and bill it is about (unit 65). */
+  supplierId: z.uuid().nullable(),
+  billId: z.uuid().nullable(),
   createdAt: isoTime,
   readAt: isoTime.nullable(),
 });
@@ -1338,11 +1342,14 @@ export type SuppliersResponse = z.infer<typeof suppliersResponse>;
 export const createSupplierRequest = z.strictObject({
   payeeId: z.uuid(),
   weeklyAllowance: nairaOrZero.optional(),
+  /** Only with an allowance: a suggestion confirms nothing. */
+  confirmPayeeName,
 });
 /** An owner's yes, naming the account they were shown. */
 export const approveSupplierRequest = z.strictObject({
   payeeId: z.uuid(),
   weeklyAllowance: nairaOrZero,
+  confirmPayeeName,
 });
 
 /** Why a bill will wait for a person (rules 7, 8, 9 and 11). */
@@ -1356,6 +1363,24 @@ export const BILL_ASK_REASONS = [
   "above_ask_line",
 ] as const;
 
+export const SUPPLIER_BILL_STATUSES = ["open", "paid", "declined", "cancelled"] as const;
+
+/** What stops an open bill, once the supplier agent has looked (unit 65). */
+export const BILL_WAITS = [
+  "supplier_needs_yes",
+  "new_bank_details",
+  "payee_removed",
+  "supplier_stopped",
+  "limit",
+  "rules",
+  "blocked",
+  "daily_limit",
+  "no_answer",
+  "bank_error",
+  "bank_refused",
+  "returned",
+] as const;
+
 export const supplierBillItem = z.object({
   id: z.uuid(),
   supplier: z.object({ id: z.uuid(), name: z.string() }),
@@ -1363,7 +1388,15 @@ export const supplierBillItem = z.object({
   amount: naira,
   dueOn: isoDay,
   invoiceNumber: z.string().nullable(),
-  status: z.enum(["open", "cancelled"]),
+  status: z.enum(SUPPLIER_BILL_STATUSES),
+  /** Null while nothing stops it, or before the agent has looked. */
+  waitingFor: z.enum(BILL_WAITS).nullable(),
+  /** Its latest payment: open GET /v1/intents/{id} or its receipt for the rest. */
+  payment: z.object({ id: z.uuid(), status: z.enum(INTENT_STATUSES) }).nullable(),
+  /** Once paid: why, in one sentence made from what was recorded. */
+  why: z.string().nullable(),
+  /** The regular bill that made it. */
+  regularId: z.uuid().nullable(),
   /** A bill this one looks like, so it always asks (rule 11). */
   repeatOf: z.uuid().nullable(),
   /** The cancelled bill this one corrects (rule 14). */
@@ -1372,6 +1405,8 @@ export const supplierBillItem = z.object({
   createdAt: isoTime,
   cancelledBy: z.uuid().nullable(),
   cancelledAt: isoTime.nullable(),
+  /** When it was paid or declined. */
+  closedAt: isoTime.nullable(),
   /**
    * What the rules say about it today. `askBecause` is empty when it fits the
    * supplier's week. Null once the bill is closed.
@@ -1386,7 +1421,7 @@ export const supplierBillItem = z.object({
 });
 export type SupplierBillItem = z.infer<typeof supplierBillItem>;
 export const supplierBillsQuery = z.strictObject({
-  status: z.enum(["open", "cancelled"]).default("open"),
+  status: z.enum(SUPPLIER_BILL_STATUSES).default("open"),
 });
 export const supplierBillsResponse = z.object({ items: z.array(supplierBillItem) });
 export type SupplierBillsResponse = z.infer<typeof supplierBillsResponse>;
@@ -1401,6 +1436,39 @@ export const createSupplierBillRequest = z.strictObject({
   replaces: z.uuid().optional(),
 });
 export type CreateSupplierBillRequest = z.infer<typeof createSupplierBillRequest>;
+
+/** A bill that comes every week or month (rule 13). */
+export const regularBillItem = z.object({
+  id: z.uuid(),
+  supplier: z.object({ id: z.uuid(), name: z.string() }),
+  branch: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+  /** Null: the amount changes, so a person gives it each time. */
+  amount: naira.nullable(),
+  every: z.enum(["week", "month"]),
+  firstDue: isoDay,
+  /** The next date it makes a bill for. Null once stopped. */
+  nextDue: isoDay.nullable(),
+  setBy: z.uuid(),
+  createdAt: isoTime,
+  stoppedAt: isoTime.nullable(),
+});
+export type RegularBillItem = z.infer<typeof regularBillItem>;
+export const regularBillsResponse = z.object({ items: z.array(regularBillItem) });
+export type RegularBillsResponse = z.infer<typeof regularBillsResponse>;
+/** Sent with an Idempotency-Key. */
+export const createRegularBillRequest = z.strictObject({
+  supplierId: z.uuid(),
+  branchId: z.uuid().optional(),
+  amount: naira.optional(),
+  every: z.enum(["week", "month"]),
+  firstDue: isoDay,
+});
+/** This date's figure. Sent with an Idempotency-Key; it becomes the bill. */
+export const regularFigureRequest = z.strictObject({
+  dueOn: isoDay,
+  amount: naira,
+  invoiceNumber: line(60).optional(),
+});
 
 // --- Agents connect with OAuth (ADR 0019 (a), unit 60) ------------------------
 

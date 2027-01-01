@@ -11,6 +11,7 @@ export const NOTICE_KINDS = [
   "payment_problem",
   "product_news",
   "repeating_payment",
+  "supplier_bill",
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
@@ -23,6 +24,9 @@ export interface NoticeRecord {
   readonly intentId: string | null;
   /** The repeating payment it is about (migration 0043). */
   readonly repeatingId: string | null;
+  /** The supplier and bill it is about (migration 0053). */
+  readonly supplierId: string | null;
+  readonly billId: string | null;
   readonly createdAt: Instant;
   readonly readAt: Instant | null;
 }

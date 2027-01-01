@@ -213,6 +213,34 @@ describe("monthly invoices", () => {
     );
   });
 
+  it("count the whole Lagos month, to its last minute (0054)", async () => {
+    const settledAt = async (id: string, at: string) => {
+      await db.exec("set session_replication_role = replica");
+      try {
+        await db.query(
+          "update spend_intents set status = 'settled', settled_at = $2 where id = $1",
+          [id, at],
+        );
+      } finally {
+        await db.exec("set session_replication_role = origin");
+      }
+    };
+    const shop = await seedWorkspace(db, "March Shop");
+    await db.query("update workspaces set audience = 'household' where id = $1", [
+      shop.workspaceId,
+    ]);
+    await settledAt(shop.sendingIntentId, "2026-03-31 23:59:00+01");
+    await settledAt(shop.transferIntentId, "2026-04-01 00:00:00+01");
+    for (const period of ["2026-03-01", "2026-04-01"]) {
+      await db.query("select app.make_invoices($1::date)", [period]);
+      const { rows } = await db.query(
+        "select settled_payments from invoices where workspace_id = $1 and period = $2::date",
+        [shop.workspaceId, period],
+      );
+      expect(rows).toEqual([{ settled_payments: 1 }]);
+    }
+  });
+
   it("move only forward, and keep their numbers", async () => {
     const period = await thisMonth();
     const inFounder = <T>(sql: string, params: unknown[] = []) =>

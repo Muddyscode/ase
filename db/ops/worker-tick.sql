@@ -13,7 +13,9 @@
 --   - an intent held for a person for more than 24 hours (to expire it).
 --   - a webhook to an agent that is due to be sent (migration 0036).
 --   - a repeating payment with a reminder, a payment or a receipt due
---     (migration 0043; apply this file again only after 0043).
+--     (migration 0043; apply this file again only after 0043);
+--   - a business with supplier bills to look at (migration 0053; apply this
+--     file again only after 0053).
 --
 -- Not a numbered migration: CI's plain Postgres has neither pg_cron nor
 -- pg_net (ADR 0010, 2.9). Apply to ase-dev only, by hand, and only when
@@ -52,6 +54,7 @@ select cron.schedule(
        or app.webhooks_due(now())
        or app.paper_reads_due(now())
        or app.repeating_due(now())
+       or app.suppliers_due(now())
     then
       perform net.http_post(
         url := 'https://ase-api.vercel.app/internal/worker/tick',

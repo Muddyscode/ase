@@ -90,14 +90,14 @@ function KindMark({ kind }: { kind: v1.NotificationItem["kind"] }) {
   const tone =
     kind === "payment_problem"
       ? "blocked"
-      : kind === "approval_waiting" || kind === "repeating_payment"
+      : kind === "approval_waiting" || kind === "repeating_payment" || kind === "supplier_bill"
         ? "wait"
         : "paid";
   return (
     <span className={`nt-kind nt-kind--${tone}`} aria-hidden="true">
       {kind === "payment_problem" ? (
         <CloseIcon />
-      ) : kind === "approval_waiting" ? (
+      ) : kind === "approval_waiting" || kind === "supplier_bill" ? (
         <BellIcon />
       ) : kind === "repeating_payment" ? (
         <RepeatIcon />

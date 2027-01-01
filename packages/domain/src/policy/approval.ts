@@ -32,6 +32,8 @@ export interface HeldPayment {
   readonly nairaMinor: bigint | null;
   /** Null: the agent prepared it. */
   readonly preparedBy: string | null;
+  /** The supplier's bill it pays, if it pays one (ADR 0021). */
+  readonly bill?: { readonly recordedBy: string; readonly supplierStopped: boolean } | null;
   readonly answers: readonly GivenAnswer[];
 }
 
@@ -63,6 +65,10 @@ export type AnswerRefusal =
   | "not_an_approver"
   /** Rule 7. */
   | "prepared_it"
+  /** They recorded the bill, and aren't an owner below the two-person line. */
+  | "recorded_it"
+  /** An owner stopped the supplier after this payment was asked for. */
+  | "supplier_stopped"
   /** Already answered this payment (step 2 needs a second person). */
   | "already_answered"
   /** Rule 11: above the single-approver maximum the owner answers first. */
@@ -98,6 +104,16 @@ export function checkAnswer(input: {
   if (payment.preparedBy !== null && payment.preparedBy === answerer.userId) {
     return refuse("prepared_it");
   }
+  // ADR 0021, question 1: an owner could raise the supplier's allowance
+  // anyway, so up to what one person may approve they answer their own bill.
+  const bill = payment.bill ?? null;
+  if (
+    bill?.recordedBy === answerer.userId &&
+    (answerer.role !== "owner" ||
+      stepsNeeded(payment.nairaMinor, input.singleApproverMaxMinor) === 2)
+  ) {
+    return refuse("recorded_it");
+  }
   const next = nextStep(payment, input.singleApproverMaxMinor);
   if (next.kind === "declined") return refuse("declined");
   if (next.kind === "complete") return refuse("complete");
@@ -105,6 +121,7 @@ export function checkAnswer(input: {
   if (next.ownerOnly && answerer.role !== "owner") return refuse("owner_first");
 
   if (answer === "approve") {
+    if (bill?.supplierStopped === true) return refuse("supplier_stopped");
     const naira = payment.nairaMinor;
     if (naira === null) return refuse("no_price");
     if (

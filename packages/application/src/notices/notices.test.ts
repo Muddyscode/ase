@@ -64,6 +64,8 @@ const notice = (id: string, at: number, userId = "me"): Row => ({
   body: "Something new",
   intentId: null,
   repeatingId: null,
+  supplierId: null,
+  billId: null,
   createdAt: instant(at),
   readAt: null,
 });
