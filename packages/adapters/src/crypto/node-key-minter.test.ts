@@ -33,6 +33,12 @@ describe("claudeCostMicroUsd", () => {
     expect(claudeCostMicroUsd("unknown-model", 200_000, 0)).toBe(100_000);
   });
 
+  it("counts Gemini at its paid price, whatever longer name Google answers with", () => {
+    expect(claudeCostMicroUsd("gemini-3.5-flash-lite", 400, 60)).toBe(270); // 120 + 150
+    expect(claudeCostMicroUsd("gemini-3.5-flash-lite-001", 400, 60)).toBe(270);
+    expect(claudeCostMicroUsd("gemini-3.5-flash-lite", 200_000, 0)).toBe(60_000);
+  });
+
   it("$10 pays for about 140,000 checks of 400 tokens in and 60 out", () => {
     const perCheck = claudeCostMicroUsd("claude-haiku-5-5", 400, 60);
     expect(perCheck).toBe(70);

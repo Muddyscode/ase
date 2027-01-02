@@ -3,8 +3,9 @@
  * mock Vercel in one Node process, against APP_DATABASE_URL (ase-dev).
  * Stop it with Ctrl+C. Sandbox only: every card is a mock.
  */
-import { claudeIntentChecker, postgresDatabase, systemTimer } from "@ase/adapters";
+import { postgresDatabase, systemTimer } from "@ase/adapters";
 import { serve } from "@hono/node-server";
+import { intentCheckerFromEnv, modelFromEnv } from "../model-from-env.js";
 import { demoApp, MOCK_VERCEL_PATH } from "./demo-app.js";
 
 const env = process.env;
@@ -17,17 +18,16 @@ if (env["NODE_ENV"] === "production" || env["VERCEL"] === "1") {
   console.error("The demo runs mocks; it never runs hosted.");
   process.exit(1);
 }
-const apiKey = env["ANTHROPIC_API_KEY"] ?? "";
-if (apiKey === "") {
+if (modelFromEnv(env).provider === null) {
   console.warn(
-    "No ANTHROPIC_API_KEY: every intent check fails closed, so every request is held for a person.",
+    "No ANTHROPIC_API_KEY or GEMINI_API_KEY: every intent check fails closed, so every request is held for a person.",
   );
 }
 
 const port = Number(env["PORT"] ?? "3001");
 const db = postgresDatabase(url);
 const demo = demoApp(db, {
-  checker: claudeIntentChecker({ apiKey: apiKey === "" ? null : apiKey }),
+  checker: intentCheckerFromEnv(env),
   env,
 });
 if (demo.worker.receiptKeyEphemeral) {
