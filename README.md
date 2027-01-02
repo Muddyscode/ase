@@ -22,9 +22,10 @@ recorded in [`docs/adr/`](docs/adr/), and each unit's story in
 - Web app and operations console: Next.js App Router
 - Agents: an MCP server (MCP TypeScript SDK), run locally or reached at the
   API's `/mcp`, with an agent key or OAuth
-- AI: the Claude API (Anthropic SDK) checks each payment's reason against its
-  purpose and reads uploaded papers. The payment check can only make a decision
-  stricter, never approve what the rules block.
+- AI: the Claude API (Anthropic SDK), or Gemini when only its key is set, checks
+  each payment's reason against its purpose and reads uploaded papers. The
+  payment check can only make a decision stricter, never approve what the rules
+  block.
 - Validation: Zod (in `packages/contracts`)
 - Tests: Vitest, and Playwright for the web app in a real browser
 - Lint and format: ESLint (flat config) and Prettier
@@ -111,7 +112,7 @@ apps/
 packages/
   domain/       pure business rules: no I/O, imports nothing internal
   application/  use cases and ports; imports domain only
-  adapters/     issuers, transfers, bills, FX, Claude, database; imports
+  adapters/     issuers, transfers, bills, FX, Claude, Gemini, database; imports
                 application and domain only
   contracts/    Zod wire schemas; imports nothing internal
   db/           migration runner, and the schema and row-level security tests

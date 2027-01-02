@@ -1,22 +1,18 @@
 /**
  * Builds the app from the environment: the database only if APP_DATABASE_URL
- * is set; Claude only if ANTHROPIC_API_KEY is set (otherwise every intent
- * check is review, ADR 0007); the FX rate from the mock (ADR 0008).
+ * is set; Claude or Gemini by whichever key is set (ADR 0022; with neither,
+ * every intent check is review, ADR 0007); the FX rate from the mock (ADR 0008).
  */
-import {
-  claudeIntentChecker,
-  mockFxProvider,
-  parseNairaPerDollar,
-  postgresDatabase,
-} from "@ase/adapters";
+import { mockFxProvider, parseNairaPerDollar, postgresDatabase } from "@ase/adapters";
 import type { Hono } from "hono";
 import { createApp } from "./create-app.js";
 import { buildDeps } from "./deps.js";
+import { intentCheckerFromEnv } from "./model-from-env.js";
 
 export function appFromEnv(env: NodeJS.ProcessEnv = process.env): Hono {
   const url = env["APP_DATABASE_URL"];
   if (url === undefined || url === "") return createApp(undefined);
-  const checker = claudeIntentChecker({ apiKey: env["ANTHROPIC_API_KEY"] ?? null });
+  const checker = intentCheckerFromEnv(env);
   // Sandbox only: a fixed rate, N1,600.00 unless MOCK_FX_NGN_PER_USD says otherwise (ADR 0008, A2).
   const rateText = env["MOCK_FX_NGN_PER_USD"];
   const fx = mockFxProvider(

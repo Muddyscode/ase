@@ -47,7 +47,6 @@ import {
   fetchWebhookSender,
   nodeWebhookCrypto,
   randomInvitationTokens,
-  claudePaperReader,
   nodeBytesHasher,
   postgresPaperReadOutbox,
   supabaseFileFetcher,
@@ -201,6 +200,7 @@ import {
 } from "@ase/application";
 import { IntentId, instant, type FxUnavailableReason } from "@ase/domain";
 import { receiptKeyring, sha256Hex, workerDeps } from "@ase/worker/wiring";
+import { paperReaderFromEnv } from "./model-from-env.js";
 
 /** Agents connect with OAuth (ADR 0019 (a), unit 60). */
 export interface OAuthRouteDeps {
@@ -264,7 +264,7 @@ export interface ApiDeps {
   readonly webhooks: WebhooksDeps;
   /**
    * Reading uploaded papers in the worker tick (unit 30). Null without
-   * ANTHROPIC_API_KEY or SUPABASE_SECRET_KEY: papers wait, unread.
+   * a model key (ADR 0022) or SUPABASE_SECRET_KEY: papers wait, unread.
    */
   readonly papers: { readonly read: ((deadlineMs: number) => Promise<PaperReadReport>) | null };
   /** The console API (ADR 0018, 4.10): operators only. */
@@ -481,7 +481,7 @@ export interface BuildOptions {
     readonly sender?: WebhookSender;
     readonly sealer?: SecretSealer | null;
   };
-  /** Paper reading, for tests: defaults to Claude and Supabase Storage from env. */
+  /** Paper reading, for tests: defaults to the env's model (ADR 0022) and Supabase Storage. */
   readonly papers?: {
     readonly reader?: PaperReader;
     readonly files?: FileFetcher;
@@ -735,10 +735,8 @@ export function buildDeps(db: Database, options: BuildOptions = {}): ApiDeps {
       };
     })(),
     papers: (() => {
-      const apiKey = env["ANTHROPIC_API_KEY"] ?? "";
       const secretKey = env["SUPABASE_SECRET_KEY"] ?? "";
-      const reader =
-        options.papers?.reader ?? (apiKey === "" ? null : claudePaperReader({ apiKey }));
+      const reader = options.papers?.reader ?? paperReaderFromEnv(env);
       const files =
         options.papers?.files ??
         (secretKey === "" ? null : supabaseFileFetcher({ url: storageUrl(env), secretKey }));

@@ -6,6 +6,9 @@ export { postgresIntentStore } from "./postgres/intent-store";
 export { postgresDatabase } from "./postgres/postgres-js";
 export type { Database, Sql } from "./postgres/sql";
 export { INTENT_MODEL, claudeIntentChecker, renderQuestion } from "./claude/intent-checker";
+export { GEMINI_MODEL } from "./gemini/generate";
+export { geminiIntentChecker } from "./gemini/intent-checker";
+export { geminiPaperReader } from "./gemini/paper-reader";
 export { systemTimer } from "./system-timer";
 export { noChargeBilling } from "./billing/no-charge-billing";
 export {
